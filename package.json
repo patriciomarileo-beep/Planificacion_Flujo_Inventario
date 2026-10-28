@@ -1,0 +1,25 @@
+{
+  "name": "plan-flujo-financiero",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --webpack -p 3002",
+    "build": "next build --webpack",
+    "start": "next start -p 3002",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google-cloud/bigquery": "8.1.1",
+    "lucide-react": "^0.562.0",
+    "next": "^16.1.1",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.0.2",
+    "typescript": "5.9.3"
+  }
+}

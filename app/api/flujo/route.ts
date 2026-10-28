@@ -1,0 +1,105 @@
+import { NextRequest, NextResponse } from 'next/server';
+
+import { readSessionEmail, SESSION_COOKIE_NAME } from '@/lib/auth';
+import { getFlujoInventario, updateExecutiveOtbPct, updateExecutiveTc } from '@/lib/bigquery';
+import type { DashboardFilters } from '@/types';
+
+export const runtime = 'nodejs';
+
+function getApiErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+
+  if (message.includes('invalid_grant') || message.includes('invalid_rapt')) {
+    return 'La sesión de Google Cloud expiró. Ejecuta gcloud.cmd auth application-default login y vuelve a refrescar la aplicación.';
+  }
+
+  return error instanceof Error ? error.message : 'No se pudieron cargar los datos.';
+}
+
+function getApiErrorStatus(error: unknown): number {
+  const message = error instanceof Error ? error.message : String(error);
+
+  if (
+    message.startsWith('Selecciona ') ||
+    message.startsWith('El porcentaje ') ||
+    message.startsWith('El TC ') ||
+    message.startsWith('Colección no válida')
+  ) {
+    return 400;
+  }
+
+  return 500;
+}
+
+export async function GET(request: NextRequest) {
+  const email = readSessionEmail(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  const filters: DashboardFilters = {
+    marca: request.nextUrl.searchParams.get('marca') || undefined,
+    clase: request.nextUrl.searchParams.get('clase') || undefined,
+    anio: request.nextUrl.searchParams.get('anio') || undefined,
+  };
+
+  if (!email) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  try {
+    const data = await getFlujoInventario(email, filters);
+    return NextResponse.json(data);
+  } catch (error) {
+    console.error('Flujo financiero API Error:', getApiErrorMessage(error));
+    return NextResponse.json(
+      { error: getApiErrorMessage(error) },
+      { status: getApiErrorStatus(error) },
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const email = readSessionEmail(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+
+  if (!email) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const body = await request.json().catch(() => null) as {
+    filters?: DashboardFilters;
+    collection?: 'INVIERNO' | 'VERANO';
+    year?: number;
+    pctOtb?: number;
+    tc?: number;
+  } | null;
+
+  if (!body?.filters || !body.collection || body.year === undefined || (body.pctOtb === undefined && body.tc === undefined)) {
+    return NextResponse.json(
+      { error: 'Faltan datos para actualizar el cálculo.' },
+      { status: 400 },
+    );
+  }
+
+  try {
+    if (body.tc !== undefined) {
+      await updateExecutiveTc({
+        filters: body.filters,
+        collection: body.collection,
+        year: Number(body.year),
+        tc: Number(body.tc),
+      });
+    } else {
+      await updateExecutiveOtbPct({
+        filters: body.filters,
+        collection: body.collection,
+        year: Number(body.year),
+        pctOtb: Number(body.pctOtb),
+      });
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error('Flujo financiero API Error:', getApiErrorMessage(error));
+    return NextResponse.json(
+      { error: getApiErrorMessage(error) },
+      { status: getApiErrorStatus(error) },
+    );
+  }
+}
