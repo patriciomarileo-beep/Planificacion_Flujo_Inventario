@@ -24,6 +24,8 @@ export interface SimulationInputs {
   adjustments: Record<string, number>;
   monthlySales?: Record<string, number>;
   monthlyMargins?: Record<string, number>;
+  yearSalesBase?: { year: number; origin: string; values: Record<number, number | null> };
+  yearMarginBase?: { year: number; origin: string; values: Record<number, number | null>; origins?: Record<number, string> };
 }
 
 export interface ScenarioMonth {
@@ -36,6 +38,7 @@ export interface ScenarioMonth {
   adjustments: number | null;
   cost: number | null;
   margin: number | null;
+  marginOrigin?: string;
   closing: number | null;
   salesOrigin: string;
   receiptsOrigin: string;
@@ -121,7 +124,11 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
     const suggestedSales = salesBase !== undefined && Number.isFinite(salesBase) && salesBase >= 0 && salesYear !== undefined && growthValid
       ? finiteRound(salesBase * (1 + inputs.growth! / 100) ** (year - salesYear)) : null;
     const monthlySale = inputs.monthlySales?.[key];
-    const sales = monthlySale === undefined ? suggestedSales
+    const yearBase = inputs.yearSalesBase?.year === year ? inputs.yearSalesBase : undefined;
+    const baseValue = yearBase?.values[month];
+    // Preserve source precision; display rounding must not change the annual Toolbox total.
+    const sourceSales = yearBase ? baseValue !== null && baseValue !== undefined && Number.isFinite(baseValue) && baseValue >= 0 ? baseValue : null : suggestedSales;
+    const sales = monthlySale === undefined ? sourceSales
       : Number.isFinite(monthlySale) && monthlySale >= 0 ? finiteRound(monthlySale) : null;
     const receiptOverride = inputs.receipts[key];
     const candidateReceiptReference = context.receiptReferences[month];
@@ -130,7 +137,10 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
     const receipts = receiptValue !== undefined && Number.isFinite(receiptValue) && receiptValue >= 0 ? receiptValue : null;
     const adjustmentOverride = inputs.adjustments[key];
     const adjustments = adjustmentOverride === undefined ? 0 : Number.isFinite(adjustmentOverride) ? adjustmentOverride : null;
-    const marginValue = inputs.monthlyMargins?.[key] ?? inputs.margin;
+    const yearMarginBase = inputs.yearMarginBase?.year === year ? inputs.yearMarginBase : undefined;
+    const marginValue = inputs.monthlyMargins?.[key] ?? (yearMarginBase ? yearMarginBase.values[month] : inputs.margin);
+    const marginOrigin = inputs.monthlyMargins?.[key] !== undefined ? 'Supuesto manual mensual'
+      : yearMarginBase ? yearMarginBase.origins?.[month] ?? yearMarginBase.origin : 'Supuesto general';
     const margin = marginValue !== null && Number.isFinite(marginValue) && marginValue >= 0 && marginValue <= 100 ? marginValue : null;
     const cost = sales !== null && margin !== null ? finiteRound(sales * (1 - margin / 100)) : null;
     const opening = closing;
@@ -144,8 +154,8 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
       ? finiteRound(opening + receipts + adjustments - cost) : null;
     if (closing === null && missing.length === 0) missing.push('resultado fuera de rango');
     const item: ScenarioMonth = {
-      year, month, phase, opening, sales, receipts, adjustments, cost, closing, margin,
-      salesOrigin: monthlySale !== undefined ? `Supuesto mensual ${year}` : salesOverride !== undefined ? `Supuesto manual, base ${manualReferenceYear}` : salesReference ? `BigQuery ${salesReference.year}` : 'Sin referencia',
+      year, month, phase, opening, sales, receipts, adjustments, cost, closing, margin, marginOrigin,
+      salesOrigin: monthlySale !== undefined ? `Supuesto mensual ${year}` : yearBase ? yearBase.origin : salesOverride !== undefined ? `Supuesto manual, base ${manualReferenceYear}` : salesReference ? `BigQuery ${salesReference.year}` : 'Sin referencia',
       receiptsOrigin: receiptOverride !== undefined ? 'Supuesto manual' : receiptReference ? `Patrón BigQuery ${receiptReference.year}` : 'Sin referencia',
       missing,
     };

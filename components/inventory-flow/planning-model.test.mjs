@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { historicalMargin, salesFromVariation, summarizePlan, variationFromSales } from './planning-model.ts';
+import { availableHistoricalYears, historicalComparison, historicalMargin, salesFromVariation, summarizePlan, variationFromSales } from './planning-model.ts';
 import { buildProjectionContext, simulateInventory } from './projection-model.ts';
 
 const history = Array.from({ length: 12 }, (_, index) => ({
@@ -57,4 +57,96 @@ test('missing references and invalid assumptions stay pending, while negative st
   const overflow = simulateInventory(context, { ...inputs, monthlySales: { '2027-3': 1e308 } });
   assert.equal(get(overflow, 2027, 3).sales, null);
   assert.equal(get(overflow, 2027, 4).opening, null);
+});
+
+test('comparison years come only from loaded BigQuery rows, sorted without duplicates', () => {
+  assert.deepEqual(availableHistoricalYears([
+    ...history, { ...history[0], year: 2024 }, { ...history[1], year: 2025 },
+    { ...history[0], year: 2023, source: 'demo-history' },
+  ]), [2026, 2025, 2024]);
+  assert.deepEqual(availableHistoricalYears([]), []);
+});
+
+test('historical comparisons use monthly aggregates, and never change scenario references or overrides', () => {
+  const references = [...history, { ...history[0], year: 2025, sales: 200, cost: 150, closing: 250 }];
+  const before = structuredClone(references);
+  const scenarioInputs = { ...inputs, monthlySales: { '2027-3': 333 } };
+  const scenarioBefore = simulateInventory(buildProjectionContext(references), scenarioInputs);
+  assert.equal(historicalComparison(references, 2025, 1, 'sales').value, 200);
+  assert.equal(historicalComparison(references, 2025, 1, 'margin').value, 25);
+  assert.equal(historicalComparison(references, 2025, 1, 'closing').value, 250);
+  for (const year of availableHistoricalYears(references)) {
+    for (const field of ['sales', 'margin', 'receipts', 'cost', 'closing']) historicalComparison(references, year, 3, field);
+  }
+  assert.deepEqual(references, before);
+  assert.deepEqual(simulateInventory(buildProjectionContext(references), scenarioInputs), scenarioBefore);
+});
+
+test('missing rows, skeletons, duplicate monthly rows and unproven zeros stay missing', () => {
+  const row = history[0];
+  assert.equal(historicalComparison([], 2026, 1, 'sales').value, null);
+  assert.equal(historicalComparison([row, row], 2026, 1, 'sales').value, null);
+  for (const field of ['sales', 'margin', 'receipts', 'cost', 'closing']) {
+    assert.equal(historicalComparison([{ ...row, quality: 'unverified' }], 2026, 1, field).value, null);
+  }
+  assert.equal(historicalComparison([{ ...row, receipts: 0, receiptsEvidence: 0 }], 2026, 1, 'receipts').value, null);
+  assert.equal(historicalComparison([{ ...row, sales: 0, salesEvidence: 0 }], 2026, 1, 'sales').value, null);
+  assert.equal(historicalComparison([{ ...row, cost: 0 }], 2026, 1, 'cost').value, null);
+  assert.equal(historicalComparison([{ ...row, closing: 0 }], 2026, 1, 'closing').value, null);
+  assert.equal(historicalComparison([{ ...row, cost: 110 }], 2026, 1, 'margin').comparable, false);
+  assert.equal(historicalComparison([{ ...row, source: 'demo-history' }], 2026, 1, 'sales').value, null);
+});
+
+test('Toolbox feeds 2027 once, preserves precision and manual priority without changing 2028-2029 sales rules', () => {
+  const base = { year: 2027, origin: 'Estimado 2027_E — Toolbox', values: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, 117.123456])) };
+  const original = simulateInventory(context, inputs);
+  const toolbox = simulateInventory(context, { ...inputs, yearSalesBase: base });
+  assert.equal(get(toolbox, 2027, 1).sales, 117.123456);
+  assert.equal(get(toolbox, 2027, 1).cost, 70.27);
+  assert.equal(get(toolbox, 2027, 1).receipts, get(original, 2027, 1).receipts);
+  assert.equal(get(toolbox, 2027, 1).margin, get(original, 2027, 1).margin);
+  assert.equal(get(toolbox, 2028, 1).sales, get(original, 2028, 1).sales);
+  assert.equal(get(toolbox, 2029, 1).sales, get(original, 2029, 1).sales);
+  assert.notEqual(get(toolbox, 2029, 12).closing, get(original, 2029, 12).closing);
+  assert.ok(Math.abs(summarizePlan(toolbox.months, 2027).sales - 1405.481472) < 1e-9);
+  const manual = simulateInventory(context, { ...inputs, yearSalesBase: base, monthlySales: { '2027-3': 200 } });
+  assert.equal(get(manual, 2027, 3).sales, 200);
+  for (let i = 1; i < manual.months.length; i++) assert.equal(manual.months[i].opening, manual.months[i - 1].closing);
+});
+
+test('Toolbox missing months never fall back to history and source zeros stay mathematically valid', () => {
+  const missing = simulateInventory(context, { ...inputs, yearSalesBase: { year: 2027, origin: 'Toolbox', values: { 1: 100 } } });
+  assert.equal(get(missing, 2027, 2).sales, null);
+  assert.equal(get(missing, 2027, 3).opening, null);
+  const zeros = simulateInventory(context, { ...inputs, yearSalesBase: { year: 2027, origin: 'Toolbox', values: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, 0])) } });
+  assert.equal(get(zeros, 2027, 1).sales, 0);
+  assert.equal(get(zeros, 2027, 1).cost, 0);
+  assert.equal(get(zeros, 2027, 1).closing, get(zeros, 2027, 1).opening + 60);
+  assert.equal(variationFromSales(0, 100), null);
+  assert.equal(salesFromVariation(0, 10), null);
+});
+
+test('monthly Toolbox margin uses one stock engine, preserves manual priority and does not alter later-year margin rules', () => {
+  const yearSalesBase = { year: 2027, origin: 'Toolbox', values: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, 100])) };
+  const yearMarginBase = { year: 2027, origin: 'Margen Toolbox', values: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, 55.123456789])) };
+  const before = simulateInventory(context, { ...inputs, yearSalesBase });
+  const based = simulateInventory(context, { ...inputs, yearSalesBase, yearMarginBase });
+  assert.equal(get(based, 2027, 3).margin, 55.123456789);
+  assert.equal(get(based, 2027, 3).cost, 44.88);
+  assert.equal(get(based, 2028, 3).margin, get(before, 2028, 3).margin);
+  assert.equal(get(based, 2029, 3).sales, get(before, 2029, 3).sales);
+  const manual = { '2027-3': 50 };
+  const after = simulateInventory(context, { ...inputs, yearSalesBase, yearMarginBase, monthlyMargins: manual, monthlySales: { '2027-3': 200 } });
+  assert.equal(get(after, 2027, 3).cost, 100);
+  assert.equal(get(after, 2027, 3).marginOrigin, 'Supuesto manual mensual');
+  assert.equal(get(after, 2027, 4).opening, get(after, 2027, 3).closing);
+  for (let i = 1; i < after.months.length; i++) assert.equal(after.months[i].opening, after.months[i - 1].closing);
+  assert.deepEqual(manual, { '2027-3': 50 });
+  const refreshed = simulateInventory(context, { ...inputs, yearSalesBase, yearMarginBase: { ...yearMarginBase, values: { 3: 65 } }, monthlyMargins: manual });
+  assert.equal(get(refreshed, 2027, 3).margin, 50);
+  const restored = simulateInventory(context, { ...inputs, yearSalesBase, yearMarginBase, monthlyMargins: {} });
+  assert.equal(get(restored, 2027, 3).margin, 55.123456789);
+  const missing = simulateInventory(context, { ...inputs, yearSalesBase, yearMarginBase: { ...yearMarginBase, values: {} } });
+  assert.equal(get(missing, 2027, 1).margin, null);
+  assert.equal(get(missing, 2027, 1).cost, null);
 });
