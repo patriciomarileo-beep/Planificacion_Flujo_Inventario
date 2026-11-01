@@ -1,12 +1,10 @@
-import { BigQuery } from '@google-cloud/bigquery';
 import { NextRequest, NextResponse } from 'next/server';
 import { readSessionEmail, SESSION_COOKIE_NAME } from '@/lib/auth';
 import { parseBudgetFilters } from '@/lib/inventory-budget';
-import { BudgetReadError, createBudgetReader } from './reader';
+import { BudgetReadError } from './reader';
+import { readInventoryBudget as readBudget } from './service';
 
 export const runtime = 'nodejs';
-const bigquery = new BigQuery({ projectId: process.env.GOOGLE_CLOUD_PROJECT || 'forus-analitica-test-datalake' });
-const readBudget = createBudgetReader(bigquery, process.env.BIGQUERY_LOCATION || 'us-east4');
 const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: NextRequest) {

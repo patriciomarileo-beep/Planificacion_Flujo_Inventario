@@ -4,11 +4,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { Activity, BookOpenText, ChartNoAxesCombined, ClipboardList, DatabaseZap } from 'lucide-react';
 import { ALL_BRANDS_VALUE, ALL_CLASSES_LABEL, ALL_CLASSES_VALUE } from '@/lib/inventory-history-filter';
 import type { ConsolidationInfo } from '@/lib/inventory-history-filter';
+import { TOTAL_BRAND_VALUE } from '@/lib/inventory-brand-plan';
+import { BrandPlanningPanel } from './brand-plan';
 import type { InventoryMonth } from './demo-data';
 import { BrandCombobox } from './brand-combobox';
 import { FinancialDetail } from './financial-detail';
 import { HistoryPanel } from './history-panel';
 import { ProjectionWorkspace } from './projection-workspace';
+import { PlanningDisplayProvider } from './planning-display';
 import styles from './inventory-flow.module.css';
 
 type InventoryTab = 'history' | 'planning' | 'projection' | 'detail';
@@ -40,6 +43,9 @@ const TABS = [
 
 export function InventoryFlow() {
   const [tab, setTab] = useState<InventoryTab>('history');
+  const [totalBrand, setTotalBrand] = useState(false);
+  const [individualHasEdits, setIndividualHasEdits] = useState(false);
+  const isBrandTotal = tab === 'planning' && totalBrand;
   const [brand, setBrand] = useState('KEDS');
   const [className, setClassName] = useState('CALZADO');
   const [allBrands, setAllBrands] = useState(false);
@@ -137,7 +143,7 @@ export function InventoryFlow() {
     return () => controller.abort();
   }, [tab, catalog, selectedBrand, selectedClass, selectedYear]);
 
-  return <div className={styles.module}>
+  return <PlanningDisplayProvider><div className={styles.module}>
     <header className={styles.moduleHeader}>
       <div><span className={styles.miniLabel}>Nuevo módulo</span><h2>Flujo de Inventario</h2><p>Consulta histórica y simulación de inventario</p></div>
       <span className={styles.demoBadge}><DatabaseZap size={15} aria-hidden={'true'} />{tab === 'history' ? 'Datos históricos — BigQuery' : tab === 'projection' || tab === 'planning' ? 'SIMULACIÓN — SIN GUARDADO' : 'MODELO CONCEPTUAL'}</span>
@@ -154,14 +160,21 @@ export function InventoryFlow() {
           disabled={catalogLoading || Boolean(catalogError) || brands.length === 0}
           placeholder={catalogLoading ? 'Cargando marcas...' : catalogError ? 'Error de conexion' : 'Sin marcas disponibles'}
           onChange={(value) => {
+            if ((tab === 'planning' || tab === 'projection') && value !== selectedBrand && individualHasEdits
+              && !window.confirm('Cambiar marca reinicia la planificación individual actual. ¿Continuar?')) return;
             if (value === ALL_BRANDS_VALUE) { if (!isAllClasses) setAllClassName(selectedClass); setAllBrands(true); }
             else { setBrand(value); if (tab === 'history') setAllBrands(false); }
           }} />
-        <label>Clase<select value={selectedClass} disabled={catalogLoading || Boolean(catalogError) || classes.length === 0} onChange={(event) => {
+        <label>Clase<select value={isBrandTotal ? TOTAL_BRAND_VALUE : selectedClass} disabled={catalogLoading || Boolean(catalogError) || classes.length === 0} onChange={(event) => {
           const value = event.target.value;
+          if (value === TOTAL_BRAND_VALUE) { setTotalBrand(true); return; }
+          if ((tab === 'planning' || tab === 'projection') && value !== projectionClass && individualHasEdits
+            && !window.confirm('Cambiar clase reinicia la planificación individual actual. Total marca no guarda sus ediciones. ¿Continuar?')) return;
+          setTotalBrand(false);
           if (value === ALL_CLASSES_VALUE) setAllClasses(true);
           else { if (isAllBrands) setAllClassName(value); else setClassName(value); setAllClasses(false); }
         }}>
+          {tab === 'planning' && classes.length > 0 && <option value={TOTAL_BRAND_VALUE}>Total marca</option>}
           {classes.length === 0 && <option value={''}>{catalogLoading ? 'Cargando clases...' : catalogError ? 'Error de conexion' : 'Sin clases disponibles'}</option>}
           {tab === 'history' && classes.length > 0 && <option value={ALL_CLASSES_VALUE}>{ALL_CLASSES_LABEL}</option>}
           {classes.map((item) => <option key={item} value={item}>{item}</option>)}
@@ -198,9 +211,12 @@ export function InventoryFlow() {
       )}
     </div>}
     <div id={`inventory-panel-${tab === 'planning' ? 'planning' : 'projection'}`} role="tabpanel" aria-labelledby={`inventory-tab-${tab === 'planning' ? 'planning' : 'projection'}`} hidden={tab !== 'projection' && tab !== 'planning'}>
-      <ProjectionWorkspace key={`${selectedIndividualBrand}|${projectionClass}`} active={tab === 'projection' || tab === 'planning'} view={tab === 'planning' ? 'planning' : 'projection'} brand={selectedIndividualBrand} className={projectionClass}
+      <div hidden={isBrandTotal}>
+      <ProjectionWorkspace key={`${selectedIndividualBrand}|${projectionClass}`} active={(tab === 'projection' || tab === 'planning') && !isBrandTotal} onEditsChange={setIndividualHasEdits} view={tab === 'planning' ? 'planning' : 'projection'} brand={selectedIndividualBrand} className={projectionClass}
         historicalYears={projectionHistoricalYears} selectedYear={projectionYear}
         catalogLoading={catalogLoading} catalogError={catalogError} />
+      </div>
+      <div hidden={!isBrandTotal}><BrandPlanningPanel active={isBrandTotal} brand={selectedIndividualBrand} year={projectionYear} expectedClasses={individualClasses} /></div>
     </div>
-  </div>;
+  </div></PlanningDisplayProvider>;
 }

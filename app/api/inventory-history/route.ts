@@ -1,9 +1,12 @@
 import { BigQuery } from '@google-cloud/bigquery';
+import { aggregateFinancialDays, FINANCIAL_DAYS_SELECT } from '../../../lib/inventory-financial-days';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { readSessionEmail, SESSION_COOKIE_NAME } from '@/lib/auth';
 import { ALL_BRANDS_VALUE, ALL_CLASSES_VALUE } from '@/lib/inventory-history-filter';
 import { consolidateHistory } from './consolidation';
+import { historyDaysEvidence, readHistoryVersion, stableHistorySource } from '@/lib/inventory-history-evidence';
+import type { HistoryDaysQueryEvidence } from '@/lib/inventory-history-evidence';
 
 export const runtime = 'nodejs';
 
@@ -11,7 +14,7 @@ const TABLE = 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_
 const MAX_BYTES = 100_000_000;
 const bigquery = new BigQuery({ projectId: process.env.GOOGLE_CLOUD_PROJECT || 'forus-analitica-test-datalake' });
 
-interface QueryRow {
+interface QueryRow extends HistoryDaysQueryEvidence {
   month: number;
   collections: number;
   opening: number | null;
@@ -32,13 +35,17 @@ interface ConsolidatedQueryRow extends QueryRow {
 }
 
 const QUERY = `
-  SELECT MES AS month, COUNT(*) AS collections,
+  SELECT MES AS month, COUNT(*) AS collections, COUNT(DISTINCT COLECCION) AS distinctCollections,
+    ${FINANCIAL_DAYS_SELECT},
     SUM(STOCK_INICIAL_VNUEVO) AS opening,
     SUM(CTO_ACUM_INGRESO) AS receipts,
     SUM(CALCULO_AJUSTE_STOCK) AS adjustments,
     SUM(COSTO) AS cost,
     SUM(STOCK_FINAL_VNUEVO) AS closing,
     SUM(VENTA_NETA) AS sales,
+    COUNTIF(COSTO IS NULL) AS costNullRows, COUNTIF(STOCK_FINAL_VNUEVO IS NULL) AS closingNullRows,
+    COUNTIF(COSTO IS NOT NULL AND COSTO != 0) AS costNonzeroRows,
+    COUNTIF(STOCK_FINAL_VNUEVO IS NOT NULL AND STOCK_FINAL_VNUEVO != 0) AS closingNonzeroRows,
     COUNTIF(VENTA_NETA IS NOT NULL AND VENTA_NETA != 0) AS salesEvidence,
     COUNTIF(CTO_ACUM_INGRESO IS NOT NULL AND CTO_ACUM_INGRESO != 0) AS receiptsEvidence,
     COUNTIF(STOCK_INICIAL_VNUEVO != 0 OR STOCK_FINAL_VNUEVO != 0
@@ -51,12 +58,16 @@ const QUERY = `
 const CONSOLIDATED_SELECT = `
   SELECT MES AS month, UPPER(TRIM(MARCA)) AS brand, UPPER(TRIM(CLASE)) AS className,
     COUNT(*) AS collections, COUNT(DISTINCT COLECCION) AS distinctCollections,
+    ${FINANCIAL_DAYS_SELECT},
     SUM(STOCK_INICIAL_VNUEVO) AS opening,
     SUM(CTO_ACUM_INGRESO) AS receipts,
     SUM(CALCULO_AJUSTE_STOCK) AS adjustments,
     SUM(COSTO) AS cost,
     SUM(STOCK_FINAL_VNUEVO) AS closing,
     SUM(VENTA_NETA) AS sales,
+    COUNTIF(COSTO IS NULL) AS costNullRows, COUNTIF(STOCK_FINAL_VNUEVO IS NULL) AS closingNullRows,
+    COUNTIF(COSTO IS NOT NULL AND COSTO != 0) AS costNonzeroRows,
+    COUNTIF(STOCK_FINAL_VNUEVO IS NOT NULL AND STOCK_FINAL_VNUEVO != 0) AS closingNonzeroRows,
     COUNTIF(VENTA_NETA IS NOT NULL AND VENTA_NETA != 0) AS salesEvidence,
     COUNTIF(CTO_ACUM_INGRESO IS NOT NULL AND CTO_ACUM_INGRESO != 0) AS receiptsEvidence,
     COUNTIF(STOCK_INICIAL_VNUEVO != 0 OR STOCK_FINAL_VNUEVO != 0
@@ -105,14 +116,17 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'La consulta excede el limite de lectura.' }, { status: 413 });
     }
 
+    const before = await readHistoryVersion(bigquery, TABLE);
     if (isConsolidated) {
       const [result] = await bigquery.query(options) as [ConsolidatedQueryRow[], unknown];
-      const consolidated = consolidateHistory(result, year, { allBrands, allClasses });
+      const sourceVersion = stableHistorySource(TABLE, before, await readHistoryVersion(bigquery, TABLE));
+      const consolidated = consolidateHistory(result, year, { allBrands, allClasses }, sourceVersion);
       if (year >= new Date().getUTCFullYear()) consolidated.warnings.push('El ano seleccionado puede estar incompleto.');
       return NextResponse.json({ source: 'bigquery', ...consolidated, complete: false, estimatedBytes: bytes });
     }
 
     const [result] = await bigquery.query(options) as [QueryRow[], unknown];
+    const sourceVersion = stableHistorySource(TABLE, before, await readHistoryVersion(bigquery, TABLE));
     const byMonth = new Map(result.map((row) => [Number(row.month), row]));
     const warnings: string[] = [];
     for (let month = 1; month <= 12; month += 1) {
@@ -125,6 +139,7 @@ export async function GET(request: NextRequest) {
       if (zeroCloseAfterStock) warnings.push(`Mes ${month}: cierre cero con apertura positiva; validar inventario de origen.`);
       else if (quality === 'unverified') warnings.push(`Mes ${month}: solo filas sin importes; podria ser esqueleto.`);
       return {
+        financialDays: aggregateFinancialDays([row], [brand + '/' + className]),
         year, month, opening: Number(row.opening ?? 0) / 1_000_000,
         receipts: Number(row.receipts ?? 0) / 1_000_000,
         adjustments: Number(row.adjustments ?? 0) / 1_000_000,
@@ -133,7 +148,7 @@ export async function GET(request: NextRequest) {
         sales: Number(row.sales ?? 0) / 1_000_000,
         salesEvidence: Number(row.salesEvidence),
         receiptsEvidence: Number(row.receiptsEvidence),
-        collections: Number(row.collections), quality,
+        collections: Number(row.collections), quality, daysEvidence: historyDaysEvidence([row], sourceVersion),
       };
     });
     for (let index = 1; index < rows.length; index += 1) {

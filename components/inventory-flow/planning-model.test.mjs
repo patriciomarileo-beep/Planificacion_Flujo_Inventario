@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { availableHistoricalYears, historicalComparison, historicalMargin, salesFromVariation, summarizePlan, variationFromSales } from './planning-model.ts';
+import { registerHooks } from 'node:module';
+registerHooks({ resolve(specifier, context, next) {
+  if (specifier.startsWith('.') && !/\.[a-z]+$/i.test(specifier)) {
+    try { return next(specifier + '.ts', context); } catch { /* normal resolution */ }
+  }
+  return next(specifier, context);
+} });
+const { availableHistoricalYears, historicalComparison, historicalMargin, salesFromVariation, summarizePlan, variationFromSales } = await import('./planning-model.ts');
 import { buildProjectionContext, simulateInventory } from './projection-model.ts';
 
 const history = Array.from({ length: 12 }, (_, index) => ({

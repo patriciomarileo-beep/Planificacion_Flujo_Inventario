@@ -1,3 +1,4 @@
+import type { BrandBudgetSource } from '../../../lib/inventory-brand-plan';
 import type { BigQuery } from '@google-cloud/bigquery';
 import { buildInventoryBudget, selectBudgetSnapshot, TOOLBOX_SCENARIO } from '../../../lib/inventory-budget';
 import type { BudgetQueryRow, BudgetSnapshot, BudgetSnapshotRow, InventoryBudget } from '../../../lib/inventory-budget';
@@ -31,6 +32,11 @@ export const MONTHLY_BUDGET_QUERY = `
   GROUP BY MES ORDER BY MES
 `;
 
+export const MONTHLY_BRAND_BUDGET_QUERY = MONTHLY_BUDGET_QUERY
+  .replace('SELECT MES AS month', 'SELECT UPPER(TRIM(CLASE)) AS className, MES AS month')
+  .replace(' AND UPPER(TRIM(CLASE)) = @className', '')
+  .replace('GROUP BY MES ORDER BY MES', 'GROUP BY className, MES ORDER BY className, MES');
+
 export class BudgetReadError extends Error {
   public status: number;
   constructor(message: string, status: number) { super(message); this.status = status; }
@@ -44,6 +50,9 @@ export function createBudgetReader(bigquery: BigQuery, location: string, now = D
   let snapshotRequest: Promise<SnapshotCache> | null = null;
   const cache = new Map<string, { expires: number; value: InventoryBudget }>();
   const requests = new Map<string, Promise<InventoryBudget>>();
+
+  const brandCache = new Map<string, { expires: number; value: BrandBudgetSource }>();
+  const brandRequests = new Map<string, Promise<BrandBudgetSource>>();
 
   async function select<T>(query: string, params: Record<string, string>) {
     const options = { query, params, location, maximumBytesBilled: String(MAX_BUDGET_BYTES) };
@@ -75,7 +84,7 @@ export function createBudgetReader(bigquery: BigQuery, location: string, now = D
     try { return await snapshotRequest; } finally { snapshotRequest = null; }
   }
 
-  return async function readBudget(brand: string, className: string): Promise<InventoryBudget> {
+  async function readBudget(brand: string, className: string): Promise<InventoryBudget> {
     const selected = await snapshot();
     const key = JSON.stringify([brand, className, selected.value?.snapshotTime ?? null]);
     const saved = cache.get(key);
@@ -98,5 +107,39 @@ export function createBudgetReader(bigquery: BigQuery, location: string, now = D
     })();
     requests.set(key, request);
     try { return structuredClone(await request); } finally { requests.delete(key); }
-  };
+  }
+﻿
+  async function readBrandBudget(brand: string): Promise<BrandBudgetSource> {
+    const selected = await snapshot();
+    const key = JSON.stringify([brand, selected.value?.snapshotTime ?? null]);
+    const saved = brandCache.get(key);
+    if (saved && saved.expires > now()) return structuredClone(saved.value);
+    if (brandRequests.has(key)) return structuredClone(await brandRequests.get(key)!);
+    const request = (async () => {
+      const result = selected.value ? await select<BudgetQueryRow & { className: string | null }>(MONTHLY_BRAND_BUDGET_QUERY, {
+        scenario: TOOLBOX_SCENARIO, snapshotTime: selected.value.snapshotTime,
+        executionDate: selected.value.executionDate, brand,
+      }) : null;
+      if (result?.rows.some((row) => !row.className?.trim())) {
+        throw new BudgetReadError('Toolbox contiene registros sin clase identificable. El total no puede certificarse.', 409);
+      }
+      const names = [...new Set(result?.rows.map((row) => row.className!) ?? [])].sort((a, b) => a.localeCompare(b, 'es-CL'));
+      const classes = names.map((className) => buildInventoryBudget(brand, className, selected.value,
+        result?.rows.filter((row) => row.className === className) ?? []));
+      const body: BrandBudgetSource = {
+        brand, snapshotTime: selected.value?.snapshotTime ?? null, executionDate: selected.value?.executionDate ?? null, classes,
+        estimatedBytes: selected.metrics.estimated + (result?.metrics.estimated ?? 0),
+        processedBytes: selected.metrics.processed + (result?.metrics.processed ?? 0),
+        billedBytes: selected.metrics.billed + (result?.metrics.billed ?? 0),
+      };
+      for (const [entryKey, entry] of brandCache) if (entry.expires <= now()) brandCache.delete(entryKey);
+      if (brandCache.size >= 30) brandCache.delete(brandCache.keys().next().value!);
+      brandCache.set(key, { expires: selected.expires, value: body });
+      return body;
+    })();
+    brandRequests.set(key, request);
+    try { return structuredClone(await request); } finally { brandRequests.delete(key); }
+  }
+  return Object.assign(readBudget, { readBrandBudget });
+
 }

@@ -2,7 +2,12 @@ export const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', '
 export const BRANDS = ['KEDS', 'ROCKFORD', 'CATERPILLAR'] as const;
 export const CLASSES = ['CALZADO', 'VESTUARIO', 'ACCESORIOS'] as const;
 
+import type { HistoryDaysEvidence } from '../../lib/inventory-history-evidence';
+import type { HistoricalFinancialMonth } from '../../lib/inventory-financial-days';
+
 export interface InventoryMonth {
+  daysEvidence?: HistoryDaysEvidence;
+  financialDays?: HistoricalFinancialMonth;
   year: number;
   month: number;
   opening: number;

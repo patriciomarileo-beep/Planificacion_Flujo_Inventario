@@ -27,6 +27,7 @@ interface Props {
   catalogLoading: boolean;
   catalogError: string | null;
   view: 'planning' | 'projection';
+  onEditsChange?: (hasEdits: boolean) => void;
 }
 
 interface HistoryResponse {
@@ -45,7 +46,7 @@ const numericOverrides = (raw: Record<string, string>): Record<string, number> =
   Object.entries(raw).map(([key, value]) => [key, value.trim() === '' ? Number.NaN : Number(value)]),
 );
 
-export function ProjectionWorkspace({ active, brand, className, historicalYears, selectedYear, catalogLoading, catalogError, view }: Props) {
+export function ProjectionWorkspace({ active, brand, className, historicalYears, selectedYear, catalogLoading, catalogError, view, onEditsChange }: Props) {
   const [history, setHistory] = useState<InventoryMonth[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loadedKey, setLoadedKey] = useState('');
@@ -121,6 +122,8 @@ export function ProjectionWorkspace({ active, brand, className, historicalYears,
   const negativeCount = simulation.completed.filter((row) => row.closing < 0).length;
   const hasEdits = [monthlySales, monthlyMargins, receipts, adjustments, salesBases].some((values) => Object.keys(values).length > 0)
     || growth !== '0' || marginOverride !== null || manualOpening !== '' || missingMarginChoice !== 'pending' || missingManualMargin !== '';
+
+  useEffect(() => { onEditsChange?.(hasEdits); }, [hasEdits, onEditsChange]);
 
   const updateSalesBase = (month: number, value: string) => setSalesBases((current) => {
     const next = { ...current };

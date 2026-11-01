@@ -1,5 +1,7 @@
 import type { ScenarioMonth } from './projection-model';
 import type { InventoryMonth } from './demo-data';
+import { historicalInventoryDays } from './historical-days';
+import type { HistoricalDaysComparison } from './historical-days';
 
 const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -22,14 +24,15 @@ export function historicalMargin(sales: number | undefined, cost: number | undef
   return round((1 - cost / sales) * 100);
 }
 
-export type HistoricalIndicator = 'sales' | 'margin' | 'receipts' | 'cost' | 'closing';
+export type HistoricalIndicator = 'sales' | 'margin' | 'receipts' | 'cost' | 'closing' | 'days';
 
 export function availableHistoricalYears(history: InventoryMonth[]): number[] {
   return [...new Set(history.filter((row) => row.source === 'bigquery' && Number.isInteger(row.year))
     .map((row) => row.year))].sort((a, b) => b - a);
 }
 
-export function historicalComparison(history: InventoryMonth[], year: number, month: number, indicator: HistoricalIndicator) {
+export function historicalComparison(history: InventoryMonth[], year: number, month: number, indicator: HistoricalIndicator): HistoricalDaysComparison {
+  if (indicator === 'days') return historicalInventoryDays(history, year, month);
   const matches = history.filter((row) => row.source === 'bigquery' && row.year === year && row.month === month);
   const missing = (reason: string, comparable = true) => ({ value: null, reason, comparable });
   if (matches.length === 0) return missing('Sin registro mensual en el histórico disponible.');

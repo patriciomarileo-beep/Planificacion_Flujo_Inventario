@@ -1,6 +1,9 @@
+import { aggregateFinancialDays } from '../../../lib/inventory-financial-days';
 import type { ConsolidationInfo } from '@/lib/inventory-history-filter';
+import { historyDaysEvidence } from '../../../lib/inventory-history-evidence';
+import type { HistoryDaysQueryEvidence, HistorySourceVersion } from '../../../lib/inventory-history-evidence';
 
-interface BrandMonthRow {
+interface BrandMonthRow extends HistoryDaysQueryEvidence {
   month: number;
   brand: string;
   className: string;
@@ -19,7 +22,7 @@ interface BrandMonthRow {
 
 const amount = (value: number | null) => Number(value ?? 0);
 
-export function consolidateHistory(result: BrandMonthRow[], year: number, filters: { allBrands: boolean; allClasses: boolean }) {
+export function consolidateHistory(result: BrandMonthRow[], year: number, filters: { allBrands: boolean; allClasses: boolean }, historySource?: HistorySourceVersion) {
   const brands = [...new Set(result.map((row) => row.brand))].sort((a, b) => a.localeCompare(b, 'es-CL'));
   const contributingBrands = brands.filter((brand) => result.some((row) => row.brand === brand && Number(row.signalRows) > 0));
   const classes = [...new Set(result.map((row) => row.className))].sort((a, b) => a.localeCompare(b, 'es-CL'));
@@ -61,6 +64,8 @@ export function consolidateHistory(result: BrandMonthRow[], year: number, filter
     return {
       year,
       month,
+      financialDays: aggregateFinancialDays(brandRows, brandRows.map(row => row.brand + '/' + row.className)),
+      ...(historySource ? { daysEvidence: historyDaysEvidence(brandRows, historySource, missing === 0 && duplicates === 0) } : {}),
       opening: opening / 1_000_000,
       receipts: sum('receipts') / 1_000_000,
       adjustments: sum('adjustments') / 1_000_000,

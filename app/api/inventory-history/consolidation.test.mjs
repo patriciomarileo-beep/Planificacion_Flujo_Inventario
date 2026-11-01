@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { consolidateHistory } from './consolidation.ts';
+import { registerHooks } from 'node:module';
+registerHooks({ resolve(specifier, context, next) {
+  if (specifier.startsWith('.') && !/\.[a-z]+$/i.test(specifier)) {
+    try { return next(specifier + '.ts', context); } catch { /* normal resolution */ }
+  }
+  return next(specifier, context);
+} });
+const { consolidateHistory } = await import('./consolidation.ts');
 
 function row(brand, month, values = {}) {
   return {

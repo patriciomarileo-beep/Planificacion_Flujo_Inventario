@@ -526,44 +526,50 @@
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .planLegend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 10px 0; color: var(--muted); font-size: 11px; }
 .planLegend span { display: inline-flex; align-items: center; gap: 5px; }
-.planScroll { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 5px; }
+.planScroll { width: 100%; min-width: 0; overflow: visible; container: inventory-plan / inline-size; border: 1px solid var(--border); border-radius: 5px; }
 .planScroll:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
-.planTable { width: 1640px; table-layout: fixed; border-spacing: 0; color: var(--ink); font-size: 12px; font-variant-numeric: tabular-nums; }
-.planConceptColumn { width: 224px; }
-.planTable th, .planTable td { padding: 5px 8px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); text-align: right; vertical-align: middle; overflow-wrap: anywhere; }
+.planTable { width: 100%; min-width: 0; table-layout: fixed; border-spacing: 0; color: var(--ink); font-size: 11px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.planConceptColumn { width: 148px; }
+.planTable th, .planTable td { padding: 4px 3px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); text-align: right; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
 .planTable th:first-child { position: sticky; left: 0; z-index: 2; background: var(--paper); text-align: left; }
 .planTable thead th { position: sticky; top: 0; z-index: 3; background: var(--paper-muted); text-align: left; }
 .planTable thead th:first-child { z-index: 4; background: var(--paper-muted); }
-.planTable small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 500; line-height: 1.3; }
+.planTable small { display: block; margin-top: 1px; color: var(--muted); font-size: 9px; font-weight: 500; line-height: 1.2; }
 .planTable th small svg { vertical-align: middle; }
-.planTable .planGroup th, .planTable .planGroup td { padding-top: 7px; padding-bottom: 7px; background: var(--paper-muted); color: var(--accent-strong); font-size: 10px; letter-spacing: 0.04em; text-align: left; }
-.planTable .planEditable { padding: 3px 5px; }
+.planTable .planGroup th, .planTable .planGroup td { padding-top: 5px; padding-bottom: 5px; background: var(--paper-muted); color: var(--accent-strong); font-size: 10px; letter-spacing: 0.04em; text-align: left; }
+.planTable .planEditable { padding: 2px 1px; }
 .planCell { position: relative; min-width: 0; border-radius: 3px; }
-.planCell input { box-sizing: border-box; width: 100%; min-width: 0; height: 30px; padding: 4px 10px 4px 5px; border: 1px solid transparent; border-bottom: 1px dotted #9aaab6; border-radius: 3px; background: transparent; color: transparent; font: inherit; font-weight: inherit; text-align: right; appearance: textfield; -moz-appearance: textfield; }
+.planCell input { box-sizing: border-box; width: 100%; min-width: 0; height: 26px; padding: 2px 1px; border: 1px solid transparent; border-bottom: 1px dotted #9aaab6; border-radius: 3px; background: transparent; color: transparent; font: inherit; font-weight: inherit; text-align: right; appearance: textfield; -moz-appearance: textfield; }
 .planCell input::-webkit-inner-spin-button, .planCell input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .planCell input:hover { background: var(--paper-muted); }
 .planCellActive input { background: var(--paper); color: var(--ink); border: 1px solid var(--info); outline: 2px solid var(--info-soft); outline-offset: 0; }
 .planCell input[aria-invalid=true] { border-bottom: 1px dashed var(--danger); }
-.planCellDisplay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding: 4px 11px 4px 6px; pointer-events: none; white-space: nowrap; }
-.planCell input[aria-invalid=true] ~ .planCellDisplay { color: var(--danger); font-size: 11px; }
+.planCellDisplay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding: 2px 1px; pointer-events: none; white-space: nowrap; }
+.planCell input[aria-invalid=true] ~ .planCellDisplay { color: var(--danger); font-size: 10px; }
+.planCell input[aria-invalid=true] ~ .planCellDisplay .planCellNumber,
+.planCell input:disabled ~ .planCellDisplay .planCellNumber { white-space: normal; overflow-wrap: anywhere; line-height: 1.1; }
 .planCell input:disabled { cursor: not-allowed; border-bottom-color: transparent; }
-.planCell input:disabled ~ .planCellDisplay { color: var(--muted); font-size: 11px; }
-.planManualMark { position: absolute; top: 0; right: 1px; color: var(--accent-strong); font-size: 13px; line-height: 1; pointer-events: none; }
-.planCellWithRestore input { padding-right: 24px; }
-.planCellWithRestore .planCellDisplay { padding-right: 25px; }
+.planCell input:disabled ~ .planCellDisplay { color: var(--muted); font-size: 10px; }
+.planManualMark { position: absolute; top: -2px; left: 1px; color: var(--accent-strong); font-size: 12px; line-height: 1; pointer-events: none; }
+.planCellWithRestore input { padding-right: 3px; }
+.planCellWithRestore .planCellDisplay { padding-right: 3px; }
 .planCellWithRestore .planManualMark { left: 2px; right: auto; }
-.planCellRestore { position: absolute; right: 2px; top: 5px; display: grid; place-items: center; width: 18px; height: 20px; padding: 0; border: 0; border-radius: 3px; color: var(--accent-strong); background: transparent; }
+.planCellRestore { position: absolute; left: 0; top: 3px; display: grid; place-items: center; width: 16px; height: 20px; padding: 0; border: 0; border-radius: 3px; color: var(--accent-strong); background: var(--paper); opacity: 0; pointer-events: none; }
+.planCellWithRestore:hover .planCellRestore, .planCellWithRestore:focus-within .planCellRestore { opacity: 1; pointer-events: auto; }
 .planCellRestore:hover { background: var(--accent-soft); }
 .planCellRestore:focus-visible { outline: 2px solid var(--info); }
 .planTable .planSales th, .planTable .planSales td { background: #f5f9f8; font-weight: 700; }
 .planTable .planClosing th, .planTable .planClosing td { background: var(--accent-soft); font-weight: 800; }
 .planTable .planDays th, .planTable .planDays td { background: var(--paper-muted); }
-.planDaysValue { cursor: help; text-decoration: underline dotted; text-underline-offset: 4px; }
+.planDaysValue { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 1px 2px; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.planDaysUnit { color: var(--muted); font-size: 9px; }
+.planCellNumber, .planCalculatedValue, .planHistoryValue { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.planHistoryUnavailable { display: block; overflow-wrap: anywhere; white-space: normal; }
 .planDaysValue:focus-visible { outline: 2px solid var(--info); outline-offset: 3px; }
 .planTable .planNegative { color: var(--danger); background: var(--danger-soft) !important; }
 .planTable .planNegative small { color: var(--danger); }
-.planMonthHeading { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.planMonthHeading button { display: grid; place-items: center; width: 26px; height: 26px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: var(--paper); color: var(--accent-strong); }
+.planMonthHeading { display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 10px; }
+.planMonthHeading button { display: grid; place-items: center; width: 18px; height: 20px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: var(--paper); color: var(--accent-strong); }
 .planMonthHeading button:disabled { opacity: 0.35; cursor: not-allowed; }
 .planMonthHeading button:focus-visible { outline: 2px solid var(--info); }
 .planFootnote { color: var(--muted); font-size: 12px; line-height: 1.5; }
@@ -574,8 +580,9 @@
 .planComparisons input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .planComparisons input:focus-visible { outline: 2px solid var(--info); outline-offset: 3px; }
 .planComparisons p, .planComparisons > div > span { margin: 4px 0 0; font-size: 11px; color: var(--muted); line-height: 1.4; }
-.planTable .planHistoryRow th, .planTable .planHistoryRow td { padding: 4px 8px; background: #f8fafc; color: #586775; font-size: 11px; font-weight: 400; }
-.planHistoryRow th > span:first-child { display: inline-flex; align-items: center; gap: 5px; padding-left: 10px; }
+.planTable .planHistoryRow th, .planTable .planHistoryRow td { padding: 3px; background: #f8fafc; color: #586775; font-size: 10px; font-weight: 400; }
+.planTable .planHistoryRow td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.planHistoryRow th > span:first-child { display: inline-flex; align-items: center; gap: 3px; padding-left: 4px; }
 .planProvenance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px 24px; margin: 12px 0 0; font-size: 12px; line-height: 1.5; }
 .planProvenance > div { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .planProvenance dt { font-weight: 700; margin-bottom: 4px; }
@@ -652,6 +659,20 @@
 .conceptList dt { margin-bottom: 4px; font-size: 13px; font-weight: 800; }
 .conceptList dd { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 
+/* Fit all twelve months in the desktop content area; narrow screens keep touch scrolling. */
+@container inventory-plan (max-width: 850px) {
+  .planConceptColumn { width: 140px; }
+  .planTable { font-size: 10.5px; }
+}
+
+@media (max-width: 980px) {
+  .planScroll { overflow-x: auto; }
+  .planTable { width: 1120px; min-width: 100%; font-size: 11px; }
+  .planConceptColumn { width: 168px; }
+  .planCell input { height: 30px; }
+  .planCellRestore { top: 5px; }
+}
+
 @media (max-width: 1050px) {
   .kpiGrid,
   .assumptionGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -678,3 +699,32 @@
   .sectionHeading { flex-wrap: wrap; }
   .formulaBand h3 { font-size: 18px; }
 }
+
+.brandPlanHeading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.brandPlanHeading h3 { margin: 0 0 4px; font-size: 17px; }
+.brandPlanHeading p, .brandPlanNotice { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.brandPlanNotice { padding-left: 10px; border-left: 3px solid var(--border); }
+.brandClassRow th { padding-left: 10px !important; }
+.brandClassRow th svg { vertical-align: middle; }
+
+.planTable .planHistoryRow td.planNegative { color: var(--danger); }
+
+.planTable td.planSemesterCell, .planTable th.planSemesterCell { background: var(--info-soft); font-weight: 700; border-left: 2px solid var(--border); }
+.planTable th.planSemesterCell { color: var(--accent-strong); font-size: 10px; letter-spacing: 0.02em; text-align: center; }
+@media (max-width: 1359px) {
+  .planScroll { overflow-x: auto; }
+  .planTable { width: 1120px; min-width: 100%; font-size: 11px; }
+  .planConceptColumn { width: 168px; }
+}
+
+/* Presentation precision is shared by monthly grids, independent of scenarios. */
+.planHeadingActions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.planDecimals { display: inline-flex; align-items: center; flex-shrink: 0; gap: 3px; color: var(--muted); font-size: 11px; }
+.planDecimals > span { margin-right: 3px; }
+.planDecimals button { min-width: 27px; height: 27px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 4px; background: var(--paper); color: var(--ink); font: inherit; cursor: pointer; }
+.planDecimals button[aria-pressed=true] { border-color: var(--accent-strong); background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; }
+.planDecimals button:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+
+/* The final annual column is distinct from the blue semester columns. */
+.planTable td.planAnnualCell, .planTable th.planAnnualCell { background: var(--accent-soft); font-weight: 800; border-left: 2px solid var(--accent-strong); }
+.planTable th.planAnnualCell { color: var(--accent-strong); font-size: 10px; letter-spacing: 0.02em; text-align: center; }
