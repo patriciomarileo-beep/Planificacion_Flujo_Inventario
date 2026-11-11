@@ -1,0 +1,80 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AnnualInventoryPlan, AnnualPlanMonth } from '@/lib/inventory-annual-plan';
+
+interface Entry { plan: AnnualInventoryPlan | null; signature: string }
+export function useAnnualInventoryPlan(active: boolean, brand: string, className: string, year: number, signature: string) {
+  const [entries, setEntries] = useState<Record<number, Entry>>({});
+  const [readError, setReadError] = useState<{ year: number; message: string } | null>(null);
+  const [saveError, setSaveError] = useState<{ year: number; message: string } | null>(null);
+  const [savingYear, setSavingYear] = useState<number | null>(null);
+  const [readState, setReadState] = useState<{ key: string; loading: boolean } | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const signatureRef = useRef(signature);
+  signatureRef.current = signature;
+  const writeRevision = useRef<Record<number, number>>({});
+  const selectionKey = JSON.stringify([brand, className, year]);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  useEffect(() => {
+    if (!active || !brand || !className) return;
+    const controller = new AbortController();
+    const revision = writeRevision.current[year] ?? 0;
+    setReadState({ key: selectionKey, loading: true });
+    setReadError(null);
+    const params = new URLSearchParams({ marca: brand, clase: className, anio: String(year) });
+    fetch(`/api/inventory-annual-plan?${params}`, { signal: controller.signal, cache: 'no-store' })
+      .then(async response => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || 'No se pudo consultar el plan anual guardado.');
+        if (body.source !== 'bigquery' || (body.plan !== null && (!body.plan || body.plan.year !== year
+          || body.plan.brand !== brand || body.plan.className !== className || !Array.isArray(body.plan.months)))) {
+          throw new Error('Respuesta del plan anual inválida.');
+        }
+        if (!controller.signal.aborted && revision === (writeRevision.current[year] ?? 0)) {
+          const loadedSignature = signatureRef.current;
+          setEntries(current => ({ ...current, [year]: {
+            plan: body.plan, signature: current[year]?.signature ?? loadedSignature,
+          } }));
+        }
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted && revision === (writeRevision.current[year] ?? 0)) setReadError({ year, message: error instanceof Error ? error.message : 'No se pudo consultar el plan anual.' });
+      })
+      .finally(() => { if (!controller.signal.aborted) setReadState({ key: selectionKey, loading: false }); });
+    return () => controller.abort();
+  }, [active, brand, className, year, selectionKey, retryCount]);
+
+  async function save(months: AnnualPlanMonth[]) {
+    if (!entries[year] || savingYear !== null) return;
+    const submittedSignature = signature;
+    setSavingYear(year);
+    setSaveError(null);
+    try {
+      const response = await fetch('/api/inventory-annual-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, brand, className, months, expectedId: entries[year].plan?.id ?? null }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'No se pudo guardar la hoja mensual.');
+      if (mounted.current) {
+        writeRevision.current[year] = (writeRevision.current[year] ?? 0) + 1;
+        setEntries(current => ({ ...current, [year]: { plan: body.plan, signature: submittedSignature } }));
+      }
+    } catch (error) {
+      if (mounted.current) setSaveError({ year, message: error instanceof Error ? error.message : 'No se pudo guardar el plan anual.' });
+    } finally { if (mounted.current) setSavingYear(null); }
+  }
+
+  const entry = entries[year];
+  const error = readError?.year === year ? readError.message : null;
+  const savedMonths = useMemo(() => Object.values(entries).flatMap(value => value.plan?.months ?? []), [entries]);
+  return { plan: entry?.plan ?? null,
+    savedMonths,
+    loading: active && Boolean(brand && className) && (readState?.key !== selectionKey || readState.loading) && !error,
+    readError: error, saveError: saveError?.year === year ? saveError.message : null,
+    saving: savingYear !== null, pristine: Boolean(entry?.plan && entry.signature === signature),
+    dirty: Boolean(entry?.plan && entry.signature !== signature), save,
+    retry: () => setRetryCount(value => value + 1),
+  };
+}

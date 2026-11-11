@@ -42,6 +42,8 @@ const TABS = [
 ];
 
 export function InventoryFlow() {
+  const currentYear = new Date().getFullYear();
+  const projectionYears = Array.from({ length: 4 }, (_, index) => currentYear + index);
   const [tab, setTab] = useState<InventoryTab>('history');
   const [totalBrand, setTotalBrand] = useState(false);
   const [individualHasEdits, setIndividualHasEdits] = useState(false);
@@ -52,7 +54,7 @@ export function InventoryFlow() {
   const [allClasses, setAllClasses] = useState(false);
   const [allClassName, setAllClassName] = useState('CALZADO');
   const [historyYear, setHistoryYear] = useState(2024);
-  const [projectionYear, setProjectionYear] = useState(2027);
+  const [projectionYear, setProjectionYear] = useState(currentYear);
   const [catalog, setCatalog] = useState<HistoryOption[] | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -183,7 +185,7 @@ export function InventoryFlow() {
           {years.length === 0 && <option value={''}>{catalogLoading ? 'Cargando años...' : catalogError ? 'Error de conexion' : 'Sin años disponibles'}</option>}
           {years.map((year) => <option key={year} value={year}>{year}</option>)}
         </select></label> : <label>{tab === 'planning' ? 'Año planificado' : 'Año proyectado'}<select value={projectionYear} onChange={(event) => setProjectionYear(Number(event.target.value))}>
-          {[2027, 2028, 2029].map((year) => <option key={year} value={year}>{year}</option>)}
+          {projectionYears.map((year) => <option key={year} value={year}>{year}</option>)}
         </select></label>}
         {tab === 'history' && selectedOption && <p className={styles.filterStatus} role={'status'}>
           {selectedOption.rowCount} registros en la tabla; {selectedOption.monthsWithMovements} meses con ingresos o costo.

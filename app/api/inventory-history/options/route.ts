@@ -1,13 +1,17 @@
-import { BigQuery } from '@google-cloud/bigquery';
+import { inventoryBigQuery as bigquery } from '@/lib/inventory-bigquery';
 import { NextRequest, NextResponse } from 'next/server';
 
-import { readSessionEmail, SESSION_COOKIE_NAME } from '@/lib/auth';
+import { SESSION_COOKIE_NAME } from '@/lib/auth';
+import { getSessionAccess } from '@/lib/auth-service';
+import { createInventoryResponseCache } from '@/lib/inventory-source-cache';
+import { readInventoryVersions } from '@/lib/inventory-source-service';
+import { createInventoryDiskStore } from '@/lib/inventory-persistent-cache';
 
 export const runtime = 'nodejs';
 
 const MAX_BYTES = 100_000_000;
 const TABLE = 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO';
-const bigquery = new BigQuery({ projectId: process.env.GOOGLE_CLOUD_PROJECT || 'forus-analitica-test-datalake' });
+const cached = createInventoryResponseCache(readInventoryVersions, ['history'], 1, createInventoryDiskStore('catalog-v1', 1));
 
 interface CatalogRow {
   brand: string;
@@ -31,8 +35,9 @@ const QUERY = `
 `;
 
 export async function GET(request: NextRequest) {
-  if (!readSessionEmail(request.cookies.get(SESSION_COOKIE_NAME)?.value)) {
-    return NextResponse.json({ error: 'Sesion no autorizada.' }, { status: 401 });
+  const access = await getSessionAccess(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  if (!access.user) {
+    return NextResponse.json({ error: access.error }, { status: access.status, headers: { 'Cache-Control': 'private, no-store' } });
   }
 
   const options = {
@@ -42,6 +47,7 @@ export async function GET(request: NextRequest) {
     maximumBytesBilled: String(MAX_BYTES),
   };
 
+  return cached('catalog', async () => {
   try {
     const [dryRun] = await bigquery.createQueryJob({ ...options, dryRun: true });
     const bytes = Number(dryRun.metadata.statistics?.totalBytesProcessed);
@@ -61,4 +67,5 @@ export async function GET(request: NextRequest) {
     console.error('Inventory history options read error:', error);
     return NextResponse.json({ error: 'No se pudieron cargar los filtros desde BigQuery.' }, { status: 502 });
   }
+  }, request.nextUrl.searchParams.get('actualizar') === '1');
 }

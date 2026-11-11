@@ -1,0 +1,381 @@
+'use client';
+
+import { useState } from 'react';
+import { LoaderCircle, Save } from 'lucide-react';
+import type { AnnualInventoryPlan, AnnualPlanMonth } from '@/lib/inventory-annual-plan';
+import { validateBusinessPlan } from '@/lib/inventory-business-plan';
+import type { BusinessField, BusinessMonthPlans, BusinessPlanEntry } from '@/lib/inventory-business-plan';
+import type { InventoryBudget, SalesSource } from '@/lib/inventory-budget';
+import type { InventoryMonth } from './demo-data';
+import { MONTHS } from './demo-data';
+import { formatPlanningMargin } from './planning-number-format';
+import { PlanningCharts } from './planning-charts';
+import { calculatePlanningFinancialDays, planningFinancialDaysCell, planningFinancialPeriodCells, PLANNING_FINANCIAL_DAYS_FORMULA } from './planning-financial-days';
+import { availableHistoricalYears, historicalComparison, salesFromVariation, summarizePlan, variationFromSales } from './planning-model';
+import type { SemesterRule, SemesterSeries } from './semester-totals';
+import { MonthlyPlanningGrid } from './monthly-planning-grid';
+import type { MonthlyGridCell, MonthlyGridRow, MonthlyReferenceRow, MonthlyValueCell } from './monthly-planning-grid';
+import { PlanningHistoryRows } from './planning-history-rows';
+import { ToolboxReferenceRow } from './toolbox-reference-row';
+import type { ProjectionContext, ScenarioMonth } from './projection-model';
+import type { CalendarScenarioMonth } from './scenario-year';
+import type { SourcedSalesValues, ToolboxSalesResponse, SalesMarginBases } from '@/lib/flujo-inventario-sales';
+import { planningBusinessBreakdown, historicalToolboxSales, historicalToolboxCosts } from '@/lib/flujo-inventario-sales';
+import { previousYearSalesReference } from './scenario-year';
+import { INVENTORY_ADJUSTMENT_FORMULA } from './projection-model';
+import { useSalesBusinessDetails } from './use-sales-business-details';
+import styles from './flujo-inventario.module.css';
+
+interface PlanningSheetProps {
+  businessMonths: BusinessMonthPlans;
+  editedBusinessMonths: string[];
+  onBusinessChange: (key: string, name: string | null, field: BusinessField, raw: string, entries: BusinessPlanEntry[]) => void;
+  persistence?: {
+    plan: AnnualInventoryPlan | null; pristine: boolean; dirty: boolean; saving: boolean; error: string | null;
+    onSave: (months: AnnualPlanMonth[]) => Promise<void>;
+  };
+  sourcedSales?: SourcedSalesValues;
+  sourcedCosts?: SourcedSalesValues;
+  salesSourceResponse: ToolboxSalesResponse | null;
+  salesScenario: string;
+  year: number;
+  rows: CalendarScenarioMonth[];
+  scenarioMonths: ScenarioMonth[];
+  history: InventoryMonth[];
+  context: ProjectionContext;
+  monthlySales: Record<string, string>;
+  monthlyMargins: Record<string, string>;
+  monthlyCosts: Record<string, string>;
+  salesMarginBases: SalesMarginBases;
+  receipts: Record<string, string>;
+  comparisonYears: number[];
+  onComparisonYearsChange: (years: number[]) => void;
+  salesSource: SalesSource;
+  budget: InventoryBudget | null;
+  showToolboxReference: boolean;
+  onToolboxReferenceChange: (visible: boolean) => void;
+  showToolboxMarginReference: boolean;
+  onToolboxMarginReferenceChange: (visible: boolean) => void;
+  onSalesChange: (key: string, value: string) => void;
+  onMarginChange: (key: string, value: string) => void;
+  onResetMargin: (key: string) => void;
+  onCostChange: (key: string, value: string) => void;
+  onResetCost: (key: string) => void;
+  onReceiptChange: (key: string, value: string) => void;
+  onResetMonth: (key: string) => void;
+}
+
+const format = (value: number | null | undefined) => value === null || value === undefined || !Number.isFinite(value)
+  ? 'Pendiente' : new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(value);
+const inputSuggestion = (value: number | null) => value === null ? '' : Number(value.toFixed(2));
+
+export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
+  const { persistence } = props;
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const { year, rows, scenarioMonths, history, context, monthlySales, monthlyMargins, monthlyCosts, salesMarginBases, receipts,
+    comparisonYears, onComparisonYearsChange, salesSource, budget, showToolboxReference, onToolboxReferenceChange,
+    showToolboxMarginReference, onToolboxMarginReferenceChange,
+    onSalesChange, onMarginChange, onResetMargin, onCostChange, onResetCost, onReceiptChange, onResetMonth } = props;
+  const [variationDrafts, setVariationDrafts] = useState<Record<string, string>>({});
+  const [showBusinessDetails, setShowBusinessDetails] = useState(false);
+  const [showMarginDetails, setShowMarginDetails] = useState(false);
+  const [showCostDetails, setShowCostDetails] = useState(false);
+  const businessDetails = useSalesBusinessDetails(showBusinessDetails || showMarginDetails || showCostDetails, props.salesSourceResponse, props.salesScenario);
+  const editedSalesRows = rows.filter(row => !row.readOnly && (persistence?.plan || monthlySales[`${row.year}-${row.month}`] !== undefined));
+  const { sales: adjustedBusinessDetails, margins: marginDetails, costs: costDetails } = planningBusinessBreakdown(businessDetails.rows, businessDetails.costs, {
+    salesTotals: Object.fromEntries(editedSalesRows.map(row => [`${row.year}-${row.month}`, row.sales])),
+    salesCosts: Object.fromEntries(editedSalesRows.map(row => [`${row.year}-${row.month}`, row.cost])),
+    marginTotals: Object.fromEntries(rows.filter(row => !row.readOnly
+      && (monthlyMargins[`${row.year}-${row.month}`] !== undefined || row.marginOrigin?.includes('manual general')))
+      .map(row => [`${row.year}-${row.month}`, row.margin])),
+    costTotals: Object.fromEntries(rows.filter(row => !row.readOnly && (persistence?.plan || monthlyCosts[`${row.year}-${row.month}`] !== undefined))
+      .map(row => [`${row.year}-${row.month}`, row.cost])), marginBases: salesMarginBases,
+  });
+  const businessNames = [...new Set([
+    ...adjustedBusinessDetails.map(detail => detail.businessDetail),
+    ...Object.entries(props.businessMonths).filter(([key]) => key.startsWith(year + '-')).flatMap(([, entries]) => entries.map(entry => entry.name)),
+  ])].sort((a, b) => (a ?? 'Sin negocio informado').localeCompare(b ?? 'Sin negocio informado', 'es-CL'));
+  const businessFigures = (key: string): BusinessPlanEntry[] => businessNames.map(name => {
+    const saved = props.businessMonths[key];
+    if (saved) return saved.find(entry => entry.name === name) ?? { name, sales: 0, cost: 0, margin: null };
+    const fromSource = (details: typeof adjustedBusinessDetails) => {
+      const detail = details.find(detail => detail.businessDetail === name);
+      return detail ? detail.months[key]?.value ?? null
+        : details.length && details.every(item => typeof item.months[key]?.value === 'number' && Number.isFinite(item.months[key].value)) ? 0 : null;
+    };
+    return { name, sales: fromSource(adjustedBusinessDetails), cost: fromSource(costDetails),
+      margin: marginDetails.find(detail => detail.businessDetail === name)?.months[key]?.value ?? null };
+  });
+  const summary = summarizePlan(rows, year);
+  const availableYears = availableHistoricalYears(history).filter((historicalYear) => historicalYear < year);
+  const visibleYears = availableYears.filter((historicalYear) => comparisonYears.includes(historicalYear));
+  const usesToolbox = salesSource === 'toolbox' && year === 2027;
+  const historicalRows = (indicator: 'sales' | 'margin' | 'receipts' | 'cost' | 'closing' | 'days', concept: string) => (
+    <PlanningHistoryRows years={visibleYears} months={rows.map((row) => row.month)} history={history} indicator={indicator} label={concept}
+      comparison={indicator === 'sales' || indicator === 'cost' ? (historicalYear, month, kind) => historicalYear === 2024 || historicalYear === 2025
+        ? kind === 'cost' ? historicalToolboxCosts(props.sourcedCosts, historicalYear, month) : historicalToolboxSales(props.sourcedSales, historicalYear, month)
+        : historicalComparison(history, historicalYear, month, kind) : undefined} />
+  );
+  const referenceFor = (month: number) => {
+    const reference = context.salesReferences[month];
+    return reference ? history.find((row) => row.year === reference.year && row.month === month) : undefined;
+  };
+  const variationReferenceFor = (month: number) => {
+    const stored = persistence?.plan?.months.find(row => row.month === month);
+    return stored ? stored.previousYearSales === null ? null : { year: year - 1, month, value: stored.previousYearSales, origin: 'Referencia del plan guardado en BigQuery' }
+      : previousYearSalesReference(scenarioMonths, history, year, month, props.sourcedSales);
+  };
+  const forgetDraft = (key: string) => setVariationDrafts((current) => {
+    const next = { ...current }; delete next[key]; return next;
+  });
+  const label = (concept: string, row: ScenarioMonth) => `${concept} ${MONTHS[row.month - 1]} ${row.year}`;
+  const kpis = [
+    { label: 'Venta proyectada del año', value: summary.sales, unit: 'MM CLP' },
+    { label: 'Margen estimado del año', value: summary.margin, unit: '%', detail: 'Derivado de venta y costo anual' },
+    { label: 'Ingresos previstos del año', value: summary.receipts, unit: 'MM CLP' },
+    { label: 'Stock final de diciembre', value: summary.closing, unit: 'MM CLP' },
+  ];
+
+  const value = (amount: number | null | undefined, provenance: string, extra: Partial<MonthlyValueCell> = {}): MonthlyValueCell =>
+    ({ kind: 'value', value: amount, provenance, ...extra });
+  const businessRows = (field: BusinessField): MonthlyReferenceRow[] => businessNames.map(name => {
+    const concept = field === 'sales' ? 'Venta neta' : field === 'cost' ? 'Salidas a costo' : 'Margen';
+    const series = (column: 'sales' | 'cost') => rows.map(row => ({ month: row.month,
+      value: businessFigures(`${row.year}-${row.month}`).find(entry => entry.name === name)![column] }));
+    return { id: JSON.stringify([field + '-business', name]), label: name ?? 'Sin negocio informado', hierarchy: true,
+      description: `${concept} por negocio. Editar un mes actualiza el total mensual y los saldos posteriores.`,
+      note: 'Editable por mes', months: rows.map(row => row.month),
+      attributes: { 'data-business-detail': name ?? '__MISSING__', 'data-business-indicator': field },
+      cells: rows.map((row): MonthlyGridCell => {
+        const key = `${row.year}-${row.month}`;
+        const entries = businessFigures(key), entry = entries.find(item => item.name === name)!;
+        const origin = props.businessMonths[key] ? 'Plan por negocio · Incluido en el total mensual' : 'Detalle de Toolbox · ' + (name ?? 'Sin negocio informado');
+        if (row.readOnly) return value(entry[field], origin + ' · Histórico de solo lectura', { unit: field === 'margin' ? 'margin' : 'money' });
+        const derivedOutsideRange = entry.drafts?.[field] === undefined && entry[field] !== null
+          && (entry[field]! < 0 || (field === 'margin' && entry[field]! > 100));
+        return { kind: 'editable', props: { label: `${concept} ${name ?? 'Sin negocio informado'} ${MONTHS[row.month - 1]} ${year}`,
+          unit: field === 'margin' ? 'margin' : 'money', min: derivedOutsideRange ? undefined : 0,
+          max: field === 'margin' && !derivedOutsideRange ? 100 : undefined,
+          manual: entry.drafts?.[field] !== undefined, value: entry.drafts?.[field] ?? entry[field] ?? '',
+          exactValue: field === 'margin' ? undefined : entry[field], origin,
+          onChange: raw => props.onBusinessChange(key, name, field, raw, entries) } };
+      }),
+      semester: field === 'margin' ? { rule: 'margin', sales: series('sales'), cost: series('cost') }
+        : { rule: 'sum', values: series(field) },
+    };
+  });
+  const gridRows: MonthlyGridRow[] = [
+    { id: 'sales', label: 'Venta neta proyectada', unit: 'Total · MM CLP', kind: 'editable', groupStart: 'commercial', emphasis: 'sales',
+      disclosure: { expanded: showBusinessDetails, onToggle: () => setShowBusinessDetails(current => !current), label: 'Desplegar detalle de Venta neta proyectada por NEGOCIO_DETALLE' },
+      breakdown: showBusinessDetails ? businessRows('sales') : undefined,
+      breakdownNote: businessDetails.loading ? 'Cargando detalle por negocio...'
+        : businessDetails.error ? <span role="alert">No se pudo cargar el detalle por negocio: {businessDetails.error}{' '}
+          <button type="button" className={styles.targetButton} onClick={businessDetails.retry}>Reintentar detalle</button></span>
+        : businessNames.length === 0 ? 'Sin detalle por negocio disponible para estos filtros y escenarios.'
+        : 'Puedes editar cada negocio: el total mensual suma sus ventas. Editar una venta conserva el margen de ese negocio y recalcula su costo. Editar el total distribuye la venta proporcionalmente; Restaurar mes recupera la base.',
+      cells: rows.map((row) => {
+        const key = row.year + '-' + row.month;
+        return { kind: 'editable', props: { label: label('Venta neta', row) + ' en MM CLP', min: 0, manual: monthlySales[key] !== undefined,
+          value: monthlySales[key] ?? row.sales ?? '', origin: monthlySales[key] !== undefined ? 'Manual mensual'
+            : row.salesOrigin.startsWith('Plan guardado en BigQuery') ? row.salesOrigin : 'Sugerida: ' + row.salesOrigin,
+          exactValue: row.sales, onChange: (raw) => { forgetDraft(key); onSalesChange(key, raw); } } };
+      }), references: <>{showToolboxReference && <ToolboxReferenceRow budget={budget} months={rows.map((row) => row.month)} />}{historicalRows('sales', 'Venta neta')}</> },
+    { id: 'variation', label: 'Variación vs. referencia',
+      unit: `% · Año anterior ${year - 1}`, kind: 'editable',
+      description: '((Venta neta del año planificado / venta neta del mismo mes del año anterior) - 1) × 100.',
+      cells: rows.map((row) => {
+        const key = row.year + '-' + row.month;
+        const reference = variationReferenceFor(row.month);
+        const zeroBase = reference?.value === 0;
+        const variation = variationFromSales(reference?.value, row.sales);
+        return { kind: 'editable', props: { unit: 'percent', label: label('Variacion de venta', row) + ' en porcentaje', min: -100,
+          disabled: !reference || zeroBase, manual: monthlySales[key] !== undefined,
+          value: variationDrafts[key] ?? variation ?? '', placeholder: zeroBase ? 'No calculable' : reference ? 'Pendiente' : 'Sin referencia',
+          origin: zeroBase ? 'No calculable: la venta neta del año anterior es cero. Ingrese la venta por monto.' : reference
+            ? '((Venta neta ' + row.year + ' / venta neta ' + reference.year + ') - 1) × 100. Base ' + MONTHS[row.month - 1] + ' ' + reference.year + ': ' + format(reference.value)
+              + ' MM CLP. Origen: ' + reference.origin
+            : 'Sin venta neta del mismo mes del año anterior; ingresar la venta por monto',
+          onBlur: () => forgetDraft(key), onChange: (raw) => {
+            setVariationDrafts((current) => ({ ...current, [key]: raw }));
+            const sales = salesFromVariation(reference?.value, raw.trim() === '' ? null : Number(raw));
+            onSalesChange(key, sales === null ? '' : String(sales));
+          } } };
+      }) },
+    { id: 'margin', label: 'Margen estimado (%)', unit: 'Provisional', kind: 'editable',
+      disclosure: { expanded: showMarginDetails, onToggle: () => setShowMarginDetails(current => !current), label: 'Desplegar detalle de Margen estimado por NEGOCIO_DETALLE' },
+      breakdown: showMarginDetails ? businessRows('margin') : undefined,
+      breakdownNote: businessDetails.loading ? 'Cargando detalle de margen por negocio...'
+        : businessDetails.error ? <span role="alert">No se pudo cargar el detalle por negocio: {businessDetails.error}{' '}
+          <button type="button" className={styles.targetButton} onClick={businessDetails.retry}>Reintentar detalle</button></span>
+        : businessNames.length === 0 ? 'Sin detalle por negocio disponible para estos filtros y escenarios.'
+        : 'Editar el margen de un negocio recalcula su costo. El margen total usa (suma de ventas - suma de costos) / suma de ventas; los porcentajes no se suman. Los totales semestrales y anuales siguen la misma regla.',
+      cells: rows.map((row) => {
+        const key = row.year + '-' + row.month;
+        const costIsManual = monthlyCosts[key] !== undefined;
+        const hasHeldMargin = salesMarginBases[key] !== undefined || (row.margin !== null && (row.margin < 0 || row.margin > 100));
+        return { kind: 'editable', props: { unit: 'margin', label: label('Margen estimado', row) + ' en porcentaje', min: costIsManual || hasHeldMargin ? undefined : 0, max: costIsManual || hasHeldMargin ? undefined : 100,
+          manual: !costIsManual && (hasHeldMargin || monthlyMargins[key] !== undefined), value: costIsManual || hasHeldMargin ? row.margin ?? '' : monthlyMargins[key] ?? row.margin ?? '', origin: row.marginOrigin ?? 'Supuesto general',
+          placeholder: usesToolbox && monthlyMargins[key] === undefined && row.margin === null ? 'No calculable' : 'Pendiente',
+          onRestore: !props.businessMonths[key] && !costIsManual && (hasHeldMargin || monthlyMargins[key] !== undefined) ? () => onResetMargin(key) : undefined,
+          restoreLabel: label('Restaurar margen sugerido', row), onChange: (raw) => onMarginChange(key, raw) } };
+      }), references: <>{showToolboxMarginReference && <ToolboxReferenceRow budget={budget} months={rows.map((row) => row.month)} kind="margin" />}{historicalRows('margin', 'Margen referencial')}</> },
+    { id: 'opening', label: 'Stock inicial', unit: 'MM CLP · Apertura', kind: 'calculated', groupStart: 'inventory',
+      cells: rows.map((row) => value(row.opening, row.sourceLabel ?? 'Cierre del mes anterior.')) },
+    { id: 'receipts', label: 'Ingresos previstos', unit: 'MM CLP · Recepciones', kind: 'editable',
+      cells: rows.map((row) => {
+        const key = row.year + '-' + row.month;
+        return { kind: 'editable', props: { label: label('Ingresos previstos', row) + ' en MM CLP', min: 0, manual: receipts[key] !== undefined,
+          value: receipts[key] ?? inputSuggestion(row.receipts), origin: row.receiptsOrigin, exactValue: row.receipts,
+          onChange: (raw) => onReceiptChange(key, raw) } };
+      }), references: historicalRows('receipts', 'Ingresos de mercadería') },
+    { id: 'adjustments', label: 'Ajustes previstos', unit: 'MM CLP · Calculado', kind: 'calculated',
+      description: INVENTORY_ADJUSTMENT_FORMULA,
+      cells: rows.map((row) => value(row.adjustments, INVENTORY_ADJUSTMENT_FORMULA)) },
+    { id: 'cost', label: 'Salidas a costo', unit: 'Total · MM CLP', kind: 'editable', description: 'Base: -SUM(VENTA_COSTO) de Toolbox; sin REAL se usa el escenario de ventas del mes. Al editar la venta se conserva el margen y se recalcula el costo como Venta neta proyectada × (1 - Margen estimado / 100). Editar el costo directamente tiene prioridad hasta la siguiente edición de venta o margen.',
+      disclosure: { expanded: showCostDetails, onToggle: () => setShowCostDetails(current => !current), label: 'Desplegar detalle de Salidas a costo por NEGOCIO_DETALLE' },
+      breakdown: showCostDetails ? businessRows('cost') : undefined,
+      breakdownNote: businessDetails.loading ? 'Cargando detalle de salidas a costo por negocio...'
+        : businessDetails.error ? <span role="alert">No se pudo cargar el detalle por negocio: {businessDetails.error}{' '}
+          <button type="button" className={styles.targetButton} onClick={businessDetails.retry}>Reintentar detalle</button></span>
+        : businessNames.length === 0 ? 'Sin detalle por negocio disponible para estos filtros y escenarios.'
+        : 'El total mensual suma las salidas a costo de los negocios. Editar un costo recalcula el margen del negocio y del total, además del stock y los Días Financieros. Restaurar mes recupera la base.',
+      cells: rows.map(row => {
+        const key = `${row.year}-${row.month}`;
+        return { kind: 'editable', props: { label: label('Salidas a costo', row) + ' en MM CLP', min: monthlyCosts[key] !== undefined || row.cost === null || row.cost >= 0 ? 0 : undefined,
+          manual: monthlyCosts[key] !== undefined, value: monthlyCosts[key] ?? row.cost ?? '', exactValue: row.cost,
+          origin: row.costOrigin ?? 'Venta × (1 - margen / 100).', onChange: raw => onCostChange(key, raw),
+          onRestore: !props.businessMonths[key] && monthlyCosts[key] !== undefined ? () => onResetCost(key) : undefined,
+          restoreLabel: label('Restaurar salidas a costo sugeridas', row) } };
+      }), references: historicalRows('cost', 'Salidas a costo') },
+    { id: 'closing', label: 'Stock final proyectado', unit: 'MM CLP · Cierre', kind: 'calculated', emphasis: 'closing',
+      cells: rows.map((row) => value(row.closing, 'Saldo mensual.', {
+        negative: row.closing !== null && row.closing < 0,
+        warning: [row.closing !== null && row.closing < 0 ? 'Stock negativo' : '', row.missing.length > 0 ? 'Pendiente: ' + row.missing.join(', ') : ''].filter(Boolean).join(' · '),
+      })), references: historicalRows('closing', 'Stock final') },
+  ];
+
+  // Historical and unavailable calendar months must not expose edits ignored by the engine.
+  for (const gridRow of gridRows) {
+    gridRow.cells = gridRow.cells.map((cell, index) => {
+      const row = rows[index];
+      if (!row.readOnly) return cell;
+      if (gridRow.id === 'adjustments') return cell;
+      const provenance = row.sourceLabel ?? 'Solo lectura';
+      if (gridRow.id === 'variation') {
+        const reference = variationReferenceFor(row.month);
+        return value(variationFromSales(reference?.value, row.sales), `((Venta neta ${year} / venta neta ${year - 1}) - 1) × 100. ${provenance}`, {
+          unit: 'percent', emptyLabel: reference?.value === 0 ? 'No calculable' : 'Pendiente',
+        });
+      }
+      const field = gridRow.id as 'sales' | 'margin' | 'opening' | 'receipts' | 'adjustments' | 'cost' | 'closing';
+      const origin = field === 'sales' ? row.salesOrigin : field === 'receipts' ? row.receiptsOrigin : field === 'cost' ? row.costOrigin ?? provenance : field === 'margin' ? row.marginOrigin ?? provenance : provenance;
+      return value(row[field], origin, { unit: field === 'margin' ? 'margin' : 'money' });
+    });
+  }
+
+  const series = (field: 'sales' | 'cost' | 'receipts' | 'adjustments' | 'opening' | 'closing'): SemesterSeries => rows.map((row) => ({ month: row.month, value: row[field] }));
+  const semesterRows = gridRows.map((gridRow) => {
+    let semester: SemesterRule | undefined;
+    if (gridRow.id === 'margin') semester = { rule: 'margin', sales: series('sales'), cost: series('cost') };
+    else if (gridRow.id === 'variation') semester = { rule: 'variation', sales: series('sales'), reference: rows.map((row) => {
+      return { month: row.month, value: variationReferenceFor(row.month)?.value };
+    }) };
+    else if (gridRow.id === 'opening' || gridRow.id === 'closing') semester = { rule: gridRow.id, values: series(gridRow.id) };
+    else if (gridRow.id === 'sales' || gridRow.id === 'cost' || gridRow.id === 'receipts' || gridRow.id === 'adjustments') semester = { rule: 'sum', values: series(gridRow.id) };
+    return { ...gridRow, semester };
+  });
+  const financialDays = (month: number) => calculatePlanningFinancialDays(rows, year, month);
+  const financialDaysRow: MonthlyGridRow = {
+    id: 'financial-days', label: 'Días Financieros', unit: 'Días · Acumulado enero–mes', kind: 'calculated',
+    description: PLANNING_FINANCIAL_DAYS_FORMULA,
+    cells: rows.map(row => planningFinancialDaysCell(financialDays(row.month), `financial-days-${year}-${row.month}`)),
+    periodCells: planningFinancialPeriodCells(financialDays),
+  };
+  const additionalIndicators: MonthlyGridRow[] = [
+    { id: 'coverage-days', label: 'Días Cobertura', days: true },
+    { id: 'gmroi', label: 'GMROI', days: false },
+  ].map(indicator => {
+    const pending = value(null, `${indicator.label}: fórmula pendiente de definición.`, {
+      ...(indicator.days ? { unit: 'days' as const } : {}), emptyLabel: 'Pendiente',
+    });
+    return { id: indicator.id, label: indicator.label, unit: indicator.days ? 'Días' : 'Indicador', kind: 'calculated',
+      description: 'Fórmula pendiente de definición.', cells: rows.map(row => {
+        const stored = persistence?.plan?.months.find(month => month.month === row.month);
+        const amount = stored ? indicator.days ? stored.coverageDays : stored.gmroi : null;
+        return amount === null ? pending : value(amount, 'Valor del plan guardado en BigQuery.', indicator.days ? { unit: 'days' } : {});
+      }),
+      periodCells: { 1: pending, 2: pending, year: pending } };
+  });
+
+  const saveSheet = () => {
+    try {
+      Object.entries(props.businessMonths).filter(([key]) => key.startsWith(year + '-')).forEach(([, entries]) => validateBusinessPlan(entries));
+    } catch (error) { setValidationError(error instanceof Error ? error.message : 'Corrige el detalle por negocio antes de guardar.'); return; }
+    const invalid = [
+      { values: monthlySales, min: 0, max: Number.MAX_VALUE }, { values: monthlyMargins, min: 0, max: 100 },
+      { values: receipts, min: 0, max: Number.MAX_VALUE }, { values: monthlyCosts, min: 0, max: Number.MAX_VALUE },
+    ].some(({ values, min, max }) => Object.entries(values).some(([key, raw]) => key.startsWith(year + '-')
+      && raw.trim() !== '' && (!Number.isFinite(Number(raw)) || Number(raw) < min || Number(raw) > max)));
+    if (invalid) { setValidationError('Corrige los valores inválidos antes de guardar. Ventas e ingresos deben ser no negativos y el margen debe estar entre 0% y 100%.'); return; }
+    setValidationError(null);
+    const days = financialDaysRow.cells;
+    void persistence?.onSave(rows.map((row, index) => ({ ...row,
+      businessDetails: props.businessMonths[`${row.year}-${row.month}`],
+      previousYearSales: variationReferenceFor(row.month)?.value ?? null,
+      variation: variationFromSales(variationReferenceFor(row.month)?.value, row.sales),
+      inventoryDays: days[index].kind === 'value' ? days[index].value ?? null : null,
+      coverageDays: persistence?.plan?.months.find(month => month.month === row.month)?.coverageDays ?? null,
+      gmroi: persistence?.plan?.months.find(month => month.month === row.month)?.gmroi ?? null,
+    })));
+  };
+
+  return <div className={styles.panelStack}>
+    <section aria-label={`Resumen de planificacion ${year}`} className={styles.kpiGrid}>
+      {kpis.map((kpi) => <div key={kpi.label} className={styles.kpi}>
+        <span className={styles.kpiLabel}>{kpi.label}</span>
+        <strong>{kpi.unit === '%' && kpi.value !== null ? formatPlanningMargin(kpi.value) : format(kpi.value)} {kpi.value !== null && <small>{kpi.unit}</small>}</strong>
+        <span className={styles.kpiDetail}>{kpi.value === null ? 'Información insuficiente' : kpi.detail ?? `Simulación ${year}`}</span>
+      </div>)}
+    </section>
+
+    <MonthlyPlanningGrid mode="class" year={year} rows={[...semesterRows, financialDaysRow, ...additionalIndicators]}
+      actions={persistence && <button type="button" className={styles.planSaveButton} disabled={persistence.saving} aria-busy={persistence.saving} onClick={saveSheet}>
+        {persistence.saving ? <LoaderCircle size={19} className={styles.planSaveSpinner} aria-hidden="true" /> : <Save size={19} aria-hidden="true" />}
+        {persistence.saving ? 'Guardando...' : persistence.plan ? 'Guardar cambios en BigQuery' : 'Guardar en BigQuery'}
+      </button>}
+      status={persistence && <div aria-live="polite">
+        <p className={styles.planFootnote}>{persistence.plan
+          ? `Plan guardado · ${new Date(persistence.plan.updatedAt).toLocaleString('es-CL')} · ${persistence.plan.updatedBy}.`
+          : 'Sin plan guardado para este año, marca y clase. Se utiliza la lógica de cálculo habitual.'}
+          {' '}Se guardan los 12 meses de {year}; los pendientes se conservan sin completar con ceros.
+          {persistence.dirty && ' Hay cambios en el escenario posteriores a la carga o al último guardado.'}</p>
+        {(validationError || persistence.error) && <p className={styles.scenarioMissing} role="alert">{validationError || persistence.error}</p>}
+      </div>}
+      months={rows.map((row) => ({ month: row.month, edited: props.editedBusinessMonths.includes(row.year + '-' + row.month)
+        || [monthlySales, monthlyMargins, monthlyCosts, receipts].some((values) => values[row.year + '-' + row.month] !== undefined) }))}
+      regionLabel={'Hoja mensual editable ' + year}
+      onRestoreMonth={(month) => { const key = year + '-' + month; onResetMonth(key); forgetDraft(key); }}
+      comparisons={{ availableYears, selectedYears: visibleYears, onYearsChange: onComparisonYearsChange,
+        toolbox: { enabled: Boolean(budget && budget.availability !== 'missing'), visible: showToolboxReference, onChange: onToolboxReferenceChange },
+        toolboxMargin: { enabled: Boolean(budget && budget.availability !== 'missing'), visible: showToolboxMarginReference, onChange: onToolboxMarginReferenceChange },
+      }} />
+
+    <details className={styles.projectionReferences}>
+      <summary>Procedencia de los supuestos · Solo lectura</summary>
+      <p>Referencias históricas del motor, independientes de los años visibles en la hoja. Pueden incluir fallback de ventas y meses incompletos.
+        {usesToolbox && ' En 2027, la venta sugerida utiliza Toolbox; estos históricos permanecen como comparación. Los ingresos conservan su referencia histórica.'}</p>
+      <dl className={styles.planProvenance}>{rows.map((row) => {
+        const sale = referenceFor(row.month);
+        const receipt = context.receiptReferences[row.month];
+        return <div key={row.month}><dt>{MONTHS[row.month - 1]} {year}</dt>
+          <dd>Venta: {sale ? `${MONTHS[row.month - 1]} ${sale.year} · ${format(sale.sales)} MM CLP` : 'Sin referencia histórica'}.</dd>
+          <dd>Costo / stock de esa referencia: {format(sale?.cost)} / {format(sale?.closing)} MM CLP.</dd>
+          <dd>Ingresos: {receipt ? `${MONTHS[row.month - 1]} ${receipt.year} · ${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 6 }).format(receipt.value)} MM CLP` : 'Sin referencia histórica'}.</dd>
+          <dd>Escenario: venta {row.salesOrigin}; ingresos {row.receiptsOrigin}. Margen: {row.marginOrigin ?? 'del supuesto general'}.</dd>
+        </div>;
+      })}</dl>
+    </details>
+
+    <PlanningCharts rows={rows} year={year} />
+  </div>;
+}

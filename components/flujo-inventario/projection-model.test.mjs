@@ -1,0 +1,222 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildProjectionContext, calculateInventoryAdjustment, simulateInventory } from './projection-model.ts';
+
+const row = (year, month, overrides = {}) => ({
+  year, month, opening: 100, receipts: 60, adjustments: 0, sales: 100,
+  margin: 40, cost: 60, closing: 100, source: 'bigquery', quality: 'observed',
+  salesEvidence: 1, receiptsEvidence: 1, ...overrides,
+});
+const history = [
+  ...Array.from({ length: 12 }, (_, index) => row(2025, index + 1)),
+  row(2026, 7, { closing: 110, receipts: 70 }),
+  row(2026, 8, { opening: 110, closing: 0, receipts: 0, sales: 0, quality: 'unverified', salesEvidence: 0, receiptsEvidence: 0 }),
+];
+const inputs = { growth: 5, margin: 40, manualOpening: null, salesBases: {}, receipts: {}, adjustments: {} };
+const get = (months, year, month) => months.find((item) => item.year === year && item.month === month);
+
+test('adjustments are the residual of final stock, opening stock, receipts and cost, preserving genuine precision and signs', () => {
+  assert.equal(calculateInventoryAdjustment(120,100,40,30),10);
+  assert.equal(calculateInventoryAdjustment(90,100,40,30),-20);
+  assert.equal(calculateInventoryAdjustment(0,0,0,0),0);
+  assert.ok(Math.abs(calculateInventoryAdjustment(120,100,40,30.123456)-10.123456)<1e-12);
+  assert.equal(calculateInventoryAdjustment(0.1+0.2,0.1,0.2,0),0);
+  for (const invalid of [null,undefined,NaN,Infinity,-Infinity]) {
+    for (let index=0;index<4;index++) {
+      const values=[120,100,40,30]; values[index]=invalid;
+      assert.equal(calculateInventoryAdjustment(...values),null);
+    }
+  }
+});
+
+test('simulated adjustments reconcile the actual rounded closing without changing closing stock or carry-forward', () => {
+  const context=buildProjectionContext(history);
+  const cost=45.123456;
+  const result=simulateInventory(context,{...inputs,sourcedCosts:{'2026-8':{value:cost,origin:'Toolbox'}}});
+  const august=get(result.months,2026,8);
+  assert.equal(august.closing,124.88);
+  assert.equal(august.adjustments,calculateInventoryAdjustment(124.88,110,60,cost));
+  assert.equal(get(result.months,2026,9).opening,124.88);
+  for(const month of result.months){
+    assert.equal(month.adjustments,calculateInventoryAdjustment(month.closing,month.opening,month.receipts,month.cost));
+  }
+  assert.equal(result.completed[0].adjustments,august.adjustments);
+  const pending=simulateInventory(context,{...inputs,sourcedCosts:{'2026-8':{value:null,origin:'Toolbox'}}});
+  assert.equal(get(pending.months,2026,8).adjustments,null);
+});
+
+test('uses July 2026 as candidate and simulates August-December as bridge', () => {
+  const context = buildProjectionContext(history);
+  assert.equal(context.base?.year, 2026);
+  assert.equal(context.base?.month, 7);
+  assert.ok(context.baseWarnings.some((warning) => warning.includes('candidato')));
+  const result = simulateInventory(context, inputs);
+  assert.equal(result.months.filter((month) => month.phase === 'bridge').length, 5);
+  const august = get(result.months, 2026, 8);
+  assert.equal(august.opening, 110);
+  assert.equal(august.sales, 105);
+  assert.equal(august.cost, 63);
+  assert.equal(august.closing, 107);
+});
+
+test('compounds from reference year once and carries each closing across years', () => {
+  const result = simulateInventory(buildProjectionContext(history), inputs);
+  assert.equal(get(result.months, 2027, 1).sales, 110.25);
+  assert.equal(get(result.months, 2028, 1).sales, 115.76);
+  for (let index = 1; index < result.months.length; index += 1) {
+    assert.equal(result.months[index].opening, result.months[index - 1].closing);
+  }
+  assert.equal(get(result.months, 2028, 1).opening, get(result.months, 2027, 12).closing);
+  assert.equal(get(result.months, 2029, 1).opening, get(result.months, 2028, 12).closing);
+  for (const month of result.months) {
+    assert.equal(month.closing, Math.round((month.opening + month.receipts + month.adjustments - month.cost) * 100) / 100);
+  }
+});
+
+test('missing sales blocks the scenario until a manual monthly base is entered', () => {
+  const missingFebruary = history.map((item) => item.year === 2025 && item.month === 2
+    ? { ...item, salesEvidence: 0 } : item);
+  const context = buildProjectionContext(missingFebruary);
+  const blocked = simulateInventory(context, inputs);
+  assert.equal(get(blocked.months, 2027, 2).closing, null);
+  assert.ok(get(blocked.months, 2027, 2).missing.includes('venta base o crecimiento'));
+  const filled = simulateInventory(context, { ...inputs, salesBases: { 2: 100 } });
+  assert.notEqual(get(filled.months, 2027, 2).closing, null);
+});
+
+test('missing arrivals default to zero; changing one month recalculates successors', () => {
+  const noAugustReceipt = history.map((item) => item.year === 2025 && item.month === 8
+    ? { ...item, receiptsEvidence: 0 } : item);
+  const context = buildProjectionContext(noAugustReceipt);
+  const august = get(simulateInventory(context, inputs).months, 2026, 8);
+  assert.equal(august.receipts, 0);
+  assert.equal(august.closing, 47);
+  assert.ok(!august.missing.includes('ingresos previstos'));
+  const laterAugust = { '2027-8': 60, '2028-8': 60, '2029-8': 60 };
+  const first = simulateInventory(context, { ...inputs, receipts: { ...laterAugust, '2026-8': 60 } });
+  const second = simulateInventory(context, { ...inputs, receipts: { ...laterAugust, '2026-8': 70 } });
+  assert.equal(get(second.months, 2026, 8).closing - get(first.months, 2026, 8).closing, 10);
+  assert.equal(get(second.months, 2029, 12).closing - get(first.months, 2029, 12).closing, 10);
+});
+
+test('April without receipt data uses zero and preserves valid and invalid manual inputs', () => {
+  const context = buildProjectionContext(history.map(item => item.month === 4
+    ? { ...item, receiptsEvidence: 0 } : item));
+  const april = get(simulateInventory(context, inputs).months, 2027, 4);
+  assert.equal(april.receipts, 0);
+  assert.equal(april.receiptsOrigin, 'Sin datos de ingresos: 0');
+  assert.equal(april.closing, Math.round((april.opening - april.cost) * 100) / 100);
+  for (const value of [0, 75, Number.NaN, -1]) {
+    const month = get(simulateInventory(context, { ...inputs, receipts: { '2027-4': value } }).months, 2027, 4);
+    assert.equal(month.receipts, Number.isFinite(value) && value >= 0 ? value : null);
+  }
+  assert.equal(get(simulateInventory(context, inputs).months, 2027, 3).receipts, 60);
+});
+
+test('without a candidate, a labelled manual December 2026 closing is required', () => {
+  const emptyContext = buildProjectionContext([]);
+  assert.equal(simulateInventory(emptyContext, inputs).months[0].closing, null);
+  const manualInputs = {
+    ...inputs, manualOpening: 50,
+    salesBases: Object.fromEntries(Array.from({ length: 12 }, (_, index) => [index + 1, 100])),
+    receipts: Object.fromEntries(Array.from({ length: 36 }, (_, index) => {
+      const year = 2027 + Math.floor(index / 12);
+      return [`${year}-${index % 12 + 1}`, 60];
+    })),
+  };
+  const result = simulateInventory(emptyContext, manualInputs);
+  assert.equal(result.months[0].year, 2027);
+  assert.equal(result.months[0].opening, 50);
+  assert.equal(result.completed.length, 36);
+});
+
+test('manual sales base uses the candidate year when the bridge begins before 2026', () => {
+  const context = buildProjectionContext([row(2024, 12)]);
+  const result = simulateInventory(context, { ...inputs, salesBases: { 1: 100 }, receipts: { '2025-1': 60 } });
+  const january = get(result.months, 2025, 1);
+  assert.equal(january.sales, 105);
+  assert.equal(january.salesOrigin, 'Supuesto manual, base 2024');
+});
+
+test('Toolbox cost takes precedence over sales times margin, preserves precision and carries stock forward', () => {
+  const context=buildProjectionContext(history);
+  const source={value:45.123456,origin:'Toolbox SUM(VENTA_COSTO) ANO_2 2026_E'};
+  const result=simulateInventory(context,{...inputs,sourcedCosts:{'2026-8':source}});
+  const august=get(result.months,2026,8);
+  assert.equal(august.cost,45.123456);
+  assert.equal(august.costOrigin,source.origin);
+  assert.equal(august.closing,124.88);
+  assert.equal(get(result.months,2026,9).opening,august.closing);
+  const edited=simulateInventory(context,{...inputs,sourcedCosts:{'2026-8':source},monthlySales:{'2026-8':200},monthlyMargins:{'2026-8':90}});
+  assert.equal(get(edited.months,2026,8).cost,200*(1-90/100));
+  assert.equal(get(edited.months,2026,8).closing,150);
+  for(const value of [null,Number.NaN]){
+    const missing=get(simulateInventory(context,{...inputs,sourcedCosts:{'2026-8':{...source,value}}}).months,2026,8);
+    assert.equal(missing.cost,null);
+    assert.equal(missing.closing,null);
+    assert.ok(missing.missing.includes('salidas a costo Toolbox'));
+  }
+  const zero=get(simulateInventory(context,{...inputs,margin:null,sourcedCosts:{'2026-8':{...source,value:0}}}).months,2026,8);
+  assert.equal(zero.cost,0);
+  assert.equal(zero.closing,170);
+});
+
+test('manual monthly margin replaces Toolbox cost, follows edited sales and restores the original source when removed', () => {
+  const context=buildProjectionContext(history);
+  const sourcedCosts={'2026-8':{value:45.123456,origin:'Toolbox'},'2026-9':{value:55.123456,origin:'Toolbox'}};
+  const baseline=simulateInventory(context,{...inputs,sourcedCosts});
+  const changes={...inputs,sourcedCosts,monthlyMargins:{'2026-8':70}};
+  const edited=simulateInventory(context,changes);
+  const august=get(edited.months,2026,8);
+  assert.equal(august.cost,august.sales*(1-70/100));
+  assert.ok(august.costOrigin.includes('Supuesto manual mensual'));
+  assert.equal(august.closing,138.5);
+  assert.equal(august.adjustments,calculateInventoryAdjustment(august.closing,august.opening,august.receipts,august.cost));
+  assert.equal(get(edited.months,2026,9).cost,55.123456);
+  assert.equal(get(edited.months,2026,9).opening,august.closing);
+  assert.notEqual(get(edited.months,2029,12).closing,get(baseline.months,2029,12).closing);
+  const saleEdited=simulateInventory(context,{...changes,monthlySales:{'2026-8':200}});
+  assert.equal(get(saleEdited.months,2026,8).cost,200*(1-70/100));
+  assert.deepEqual(simulateInventory(context,{...changes,monthlyMargins:{}}),baseline);
+  for (const margin of [0,100,NaN,-1,101]) {
+    const row=get(simulateInventory(context,{...inputs,sourcedCosts,monthlyMargins:{'2026-8':margin}}).months,2026,8);
+    const valid=Number.isFinite(margin)&&margin>=0&&margin<=100;
+    assert.equal(row.cost,valid?row.sales*(1-margin/100):null);
+    if(!valid){assert.equal(row.closing,null);assert.ok(row.missing.includes('margen'));}
+  }
+  const unavailable=simulateInventory(context,{...changes,sourcedCosts:{'2026-8':{value:null,origin:'Toolbox'}}});
+  assert.equal(get(unavailable.months,2026,8).cost,august.cost);
+});
+
+test('general manual margin recalculates costs and monthly edits retain priority', () => {
+  const context=buildProjectionContext(history);
+  const sourcedCosts={'2026-8':{value:45.123456,origin:'Toolbox'},'2026-9':{value:55.123456,origin:'Toolbox'}};
+  const result=simulateInventory(context,{...inputs,sourcedCosts,margin:60,manualMargin:true,monthlyMargins:{'2026-9':80}});
+  const august=get(result.months,2026,8),september=get(result.months,2026,9);
+  assert.equal(august.cost,august.sales*(1-60/100));
+  assert.equal(september.cost,september.sales*(1-80/100));
+  const invalid=get(simulateInventory(context,{...inputs,sourcedCosts,margin:null,manualMargin:true}).months,2026,8);
+  assert.equal(invalid.cost,null);
+  assert.ok(invalid.missing.includes('margen'));
+});
+
+test('suggested Toolbox margin replaces the general reference only for sourced months and manual margins take priority',()=>{
+  const context=buildProjectionContext(history);
+  const sourcedMargins={'2026-8':{value:37.5,origin:'Toolbox 2026FR sin REAL'}};
+  const base={...inputs,sourcedMargins,sourcedCosts:{'2026-8':{value:45.123456,origin:'Toolbox'}}};
+  const suggested=get(simulateInventory(context,base).months,2026,8);
+  assert.equal(suggested.margin,37.5);
+  assert.equal(suggested.marginOrigin,sourcedMargins['2026-8'].origin);
+  assert.equal(suggested.cost,45.123456);
+  assert.equal(get(simulateInventory(context,base).months,2026,9).margin,40);
+  const manual=get(simulateInventory(context,{...base,monthlyMargins:{'2026-8':60}}).months,2026,8);
+  assert.equal(manual.margin,60);
+  assert.equal(manual.cost,manual.sales*(1-60/100));
+  const general=get(simulateInventory(context,{...base,manualMargin:true,margin:70}).months,2026,8);
+  assert.equal(general.margin,70);
+  assert.equal(general.cost,general.sales*(1-70/100));
+  assert.deepEqual(get(simulateInventory(context,{...base,monthlyMargins:{}}).months,2026,8),suggested);
+  const pending=get(simulateInventory(context,{...base,sourcedMargins:{'2026-8':{value:null,origin:'Toolbox incompleto'}}}).months,2026,8);
+  assert.equal(pending.margin,null);
+  assert.equal(pending.cost,45.123456);
+});

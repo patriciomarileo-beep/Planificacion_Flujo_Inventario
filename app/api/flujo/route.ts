@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { readSessionEmail, SESSION_COOKIE_NAME } from '@/lib/auth';
+import { SESSION_COOKIE_NAME } from '@/lib/auth';
+import { getSessionAccess } from '@/lib/auth-service';
 import { getFlujoInventario, updateExecutiveOtbPct, updateExecutiveTc } from '@/lib/bigquery';
 import type { DashboardFilters } from '@/types';
 
@@ -32,7 +33,8 @@ function getApiErrorStatus(error: unknown): number {
 }
 
 export async function GET(request: NextRequest) {
-  const email = readSessionEmail(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  const access = await getSessionAccess(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  const email = access.user?.email;
   const filters: DashboardFilters = {
     marca: request.nextUrl.searchParams.get('marca') || undefined,
     clase: request.nextUrl.searchParams.get('clase') || undefined,
@@ -40,7 +42,7 @@ export async function GET(request: NextRequest) {
   };
 
   if (!email) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json({ error: access.error }, { status: access.status, headers: { 'Cache-Control': 'private, no-store' } });
   }
 
   try {
@@ -56,10 +58,11 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const email = readSessionEmail(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  const access = await getSessionAccess(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  const email = access.user?.email;
 
   if (!email) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json({ error: access.error }, { status: access.status, headers: { 'Cache-Control': 'private, no-store' } });
   }
 
   const body = await request.json().catch(() => null) as {

@@ -8,7 +8,9 @@ registerHooks({ resolve(specifier, context, next) {
   return next(specifier, context);
 } });
 const { availableHistoricalYears, historicalComparison, historicalMargin, salesFromVariation, summarizePlan, variationFromSales } = await import('./planning-model.ts');
+const { buildInventoryBudget, provisionalSalesBase } = await import('../../lib/inventory-budget.ts');
 import { buildProjectionContext, simulateInventory } from './projection-model.ts';
+import { previousYearSalesReference } from './scenario-year.ts';
 
 const history = Array.from({ length: 12 }, (_, index) => ({
   year: 2026, month: index + 1, opening: 100, closing: 100, receipts: 60,
@@ -27,6 +29,44 @@ test('amount and percentage use the identified raw historical reference once', (
   assert.equal(get(result, 2027, 3).cost, 66);
   assert.equal(get(result, 2027, 4).sales, 105);
   assert.equal(get(result, 2028, 3).sales, 110.25);
+});
+
+test('year-over-year variation uses the same month of the immediately preceding year, without fallback', () => {
+  const references = [...history, { ...history[0], year: 2025, sales: 80 }, { ...history[1], year: 2024, sales: 40 }];
+  const january = previousYearSalesReference([], references, 2026, 1);
+  assert.equal(january.year, 2025);
+  assert.equal(january.value, 80);
+  assert.equal(variationFromSales(january.value, 100), 25);
+  assert.equal(previousYearSalesReference([], references, 2026, 2), null);
+  assert.equal(previousYearSalesReference([], references, 2024, 1), null);
+  assert.equal(previousYearSalesReference([], [{ ...references.at(-2), quality: 'unverified' }], 2026, 1), null);
+});
+
+test('later planned years compare against prior-year simulated sales, including manual and Toolbox amounts', () => {
+  const result = simulateInventory(context, { ...inputs,
+    yearSalesBase: { year: 2027, origin: 'Toolbox', values: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, 200])) },
+    monthlySales: { '2027-3': 300, '2028-3': 330 },
+  });
+  const january = previousYearSalesReference(result.months, history, 2028, 1);
+  assert.equal(january.value, 200);
+  assert.equal(january.origin, 'Toolbox');
+  const march = previousYearSalesReference(result.months, history, 2028, 3);
+  assert.equal(march.year, 2027);
+  assert.equal(march.value, 300);
+  assert.equal(variationFromSales(march.value, get(result, 2028, 3).sales), 10);
+  assert.equal(salesFromVariation(march.value, 10), 330);
+  const toolboxYear = previousYearSalesReference(result.months, history, 2027, 1);
+  assert.equal(toolboxYear.value, 100);
+  assert.equal(variationFromSales(toolboxYear.value, get(result, 2027, 1).sales), 100);
+});
+
+test('year-over-year variation guards missing and zero prior sales and permits a current-year zero', () => {
+  const prior = [{ ...history[0], year: 2025, sales: 0 }];
+  const reference = previousYearSalesReference([], prior, 2026, 1);
+  assert.equal(reference.value, 0);
+  assert.equal(variationFromSales(reference.value, 100), null);
+  assert.equal(variationFromSales(undefined, 100), null);
+  assert.equal(variationFromSales(100, 0), -100);
 });
 
 test('monthly sale, margin and arrivals recalculate all subsequent balances through 2029', () => {
@@ -131,6 +171,32 @@ test('Toolbox missing months never fall back to history and source zeros stay ma
   assert.equal(get(zeros, 2027, 1).closing, get(zeros, 2027, 1).opening + 60);
   assert.equal(variationFromSales(0, 100), null);
   assert.equal(salesFromVariation(0, 10), null);
+});
+
+test('automatic next-year PPTO supplies exact sales without growth and preserves other years and manual edits', () => {
+  const budget = buildInventoryBudget('KEDS', 'CALZADO', null, Array.from({ length: 12 }, (_, index) => ({
+    month: index + 1, records: 1, sales: 200.123456, nullRecords: 0, zeroRecords: 0, negativeRecords: 0,
+    costSigned: -80, nullCostRecords: 0, positiveCostRecords: 0,
+  })));
+  const original = simulateInventory(context, inputs);
+  const based = simulateInventory(context, { ...inputs, yearSalesBase: provisionalSalesBase(budget, 2026) });
+  assert.ok(based.months.filter(row => row.year === 2027).every(row => row.sales === 200.123456 && row.salesOrigin === '2027 PPTO (provisorio)'));
+  for (const year of [2028, 2029]) {
+    for (let month = 1; month <= 12; month++) {
+      assert.equal(get(based, year, month).sales, get(original, year, month).sales);
+      assert.equal(get(based, year, month).margin, get(original, year, month).margin);
+    }
+  }
+  const manual = simulateInventory(context, { ...inputs, yearSalesBase: provisionalSalesBase(budget, 2026), monthlySales: { '2027-3': 350 } });
+  assert.equal(get(manual, 2027, 3).sales, 350);
+  assert.equal(get(manual, 2027, 4).opening, get(manual, 2027, 3).closing);
+  const missing = simulateInventory(context, { ...inputs, yearSalesBase: provisionalSalesBase(null, 2026) });
+  assert.equal(get(missing, 2027, 1).sales, null);
+  const partial = simulateInventory(context, { ...inputs, yearSalesBase: provisionalSalesBase({ ...budget, rows: budget.rows.slice(1) }, 2026) });
+  assert.equal(get(partial, 2027, 1).sales, null);
+  assert.equal(get(partial, 2027, 2).sales, 200.123456);
+  const zero = simulateInventory(context, { ...inputs, yearSalesBase: provisionalSalesBase({ ...budget, rows: budget.rows.map(row => ({ ...row, sales: 0, status: 'zero' })) }, 2026) });
+  assert.equal(get(zero, 2027, 1).sales, 0);
 });
 
 test('monthly Toolbox margin uses one stock engine, preserves manual priority and does not alter later-year margin rules', () => {

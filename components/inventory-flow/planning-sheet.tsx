@@ -17,11 +17,13 @@ import { calculateInventoryDays } from './inventory-target-model';
 import { HISTORICAL_DAYS_NOTE } from './historical-days';
 import { calculateProjectedFinancialDays, projectedFinancialDaysCell, projectedFinancialPeriodCells } from './projected-financial-days';
 import type { ProjectionContext, ScenarioMonth } from './projection-model';
+import type { CalendarScenarioMonth } from './scenario-year';
+import { previousYearSalesReference } from './scenario-year';
 import styles from './inventory-flow.module.css';
 
 interface PlanningSheetProps {
   year: number;
-  rows: ScenarioMonth[];
+  rows: CalendarScenarioMonth[];
   scenarioMonths: ScenarioMonth[];
   completed: InventoryMonth[];
   history: InventoryMonth[];
@@ -58,7 +60,7 @@ export function PlanningSheet(props: PlanningSheetProps) {
     onSalesChange, onMarginChange, onResetMargin, onReceiptChange, onAdjustmentChange, onResetMonth, inventoryTarget } = props;
   const [variationDrafts, setVariationDrafts] = useState<Record<string, string>>({});
   const summary = summarizePlan(rows, year);
-  const availableYears = availableHistoricalYears(history);
+  const availableYears = availableHistoricalYears(history).filter((historicalYear) => historicalYear < year);
   const visibleYears = availableYears.filter((historicalYear) => comparisonYears.includes(historicalYear));
   const usesToolbox = salesSource === 'toolbox' && year === 2027;
   const historicalRows = (indicator: 'sales' | 'margin' | 'receipts' | 'cost' | 'closing' | 'days', concept: string) => (
@@ -68,6 +70,7 @@ export function PlanningSheet(props: PlanningSheetProps) {
     const reference = context.salesReferences[month];
     return reference ? history.find((row) => row.year === reference.year && row.month === month) : undefined;
   };
+  const variationReferenceFor = (month: number) => previousYearSalesReference(scenarioMonths, history, year, month);
   const forgetDraft = (key: string) => setVariationDrafts((current) => {
     const next = { ...current }; delete next[key]; return next;
   });
@@ -92,22 +95,21 @@ export function PlanningSheet(props: PlanningSheetProps) {
           value: monthlySales[key] ?? row.sales ?? '', origin: monthlySales[key] !== undefined ? 'Manual mensual' : 'Sugerida: ' + row.salesOrigin,
           exactValue: row.sales, onChange: (raw) => { forgetDraft(key); onSalesChange(key, raw); } } };
       }), references: <>{showToolboxReference && <ToolboxReferenceRow budget={budget} months={rows.map((row) => row.month)} />}{historicalRows('sales', 'Venta neta')}</> },
-    { id: 'variation', label: usesToolbox ? 'Variación vs. Toolbox' : 'Variación vs. referencia',
-      unit: usesToolbox ? '% · Base 2027_E' : '% · Base histórica', kind: 'editable',
+    { id: 'variation', label: 'Variación vs. referencia',
+      unit: `% · Año anterior ${year - 1}`, kind: 'editable',
+      description: '((Venta neta del año planificado / venta neta del mismo mes del año anterior) - 1) × 100.',
       cells: rows.map((row) => {
         const key = row.year + '-' + row.month;
-        const toolboxMonth = budget?.rows.find((item) => item.month === row.month);
-        const usableToolbox = toolboxMonth && (toolboxMonth.status === 'available' || toolboxMonth.status === 'zero') && toolboxMonth.sales !== null;
-        const reference = usesToolbox ? usableToolbox ? { year: 2027, value: toolboxMonth.sales! } : undefined : context.salesReferences[row.month];
+        const reference = variationReferenceFor(row.month);
         const zeroBase = reference?.value === 0;
         const variation = variationFromSales(reference?.value, row.sales);
         return { kind: 'editable', props: { unit: 'percent', label: label('Variacion de venta', row) + ' en porcentaje', min: -100,
           disabled: !reference || zeroBase, manual: monthlySales[key] !== undefined,
           value: variationDrafts[key] ?? variation ?? '', placeholder: zeroBase ? 'No calculable' : reference ? 'Pendiente' : 'Sin referencia',
-          origin: zeroBase ? 'No calculable: el estimado de referencia es cero. Ingrese la venta por monto.' : reference
-            ? 'Variación respecto de ' + (usesToolbox ? 'Toolbox 2027_E' : 'histórico ' + reference.year) + ' ' + MONTHS[row.month - 1] + ': ' + format(reference.value)
-              + ' MM CLP' + (usesToolbox ? '; estimado provisional, no OP' : '; puede incluir fallback histórico')
-            : 'Sin base disponible; ingresar la venta por monto',
+          origin: zeroBase ? 'No calculable: la venta neta del año anterior es cero. Ingrese la venta por monto.' : reference
+            ? '((Venta neta ' + row.year + ' / venta neta ' + reference.year + ') - 1) × 100. Base ' + MONTHS[row.month - 1] + ' ' + reference.year + ': ' + format(reference.value)
+              + ' MM CLP. Origen: ' + reference.origin
+            : 'Sin venta neta del mismo mes del año anterior; ingresar la venta por monto',
           onBlur: () => forgetDraft(key), onChange: (raw) => {
             setVariationDrafts((current) => ({ ...current, [key]: raw }));
             const sales = salesFromVariation(reference?.value, raw.trim() === '' ? null : Number(raw));
@@ -166,15 +168,32 @@ export function PlanningSheet(props: PlanningSheetProps) {
       }), references: historicalRows('days', 'Días de inventario históricos') },
   ];
 
+  // Historical and unavailable calendar months must not expose edits ignored by the engine.
+  for (const gridRow of gridRows) {
+    gridRow.cells = gridRow.cells.map((cell, index) => {
+      const row = rows[index];
+      if (!row.readOnly) return cell;
+      const provenance = row.sourceLabel ?? 'Solo lectura';
+      if (gridRow.id === 'variation') {
+        const reference = variationReferenceFor(row.month);
+        return value(variationFromSales(reference?.value, row.sales), `((Venta neta ${year} / venta neta ${year - 1}) - 1) × 100. ${provenance}`, {
+          unit: 'percent', emptyLabel: reference?.value === 0 ? 'No calculable' : 'Pendiente',
+        });
+      }
+      if (gridRow.id === 'days') {
+        return value(null, provenance, { unit: 'days' });
+      }
+      const field = gridRow.id as 'sales' | 'margin' | 'opening' | 'receipts' | 'adjustments' | 'cost' | 'closing';
+      return value(row[field], provenance, { unit: field === 'margin' ? 'margin' : 'money' });
+    });
+  }
 
   const series = (field: 'sales' | 'cost' | 'receipts' | 'adjustments' | 'opening' | 'closing'): SemesterSeries => rows.map((row) => ({ month: row.month, value: row[field] }));
   const semesterRows = gridRows.map((gridRow) => {
     let semester: SemesterRule | undefined;
     if (gridRow.id === 'margin') semester = { rule: 'margin', sales: series('sales'), cost: series('cost') };
     else if (gridRow.id === 'variation') semester = { rule: 'variation', sales: series('sales'), reference: rows.map((row) => {
-      const item = budget?.rows.find((item) => item.month === row.month);
-      const usable = item && (item.status === 'available' || item.status === 'zero') && item.sales !== null;
-      return { month: row.month, value: usesToolbox ? usable ? item.sales : null : context.salesReferences[row.month]?.value };
+      return { month: row.month, value: variationReferenceFor(row.month)?.value };
     }) };
     else if (gridRow.id === 'days') semester = { rule: 'days', values: gridRow.cells.map((cell, index) => ({ month: rows[index].month, value: cell.kind === 'value' ? cell.value : null })) };
     else if (gridRow.id === 'opening' || gridRow.id === 'closing') semester = { rule: gridRow.id, values: series(gridRow.id) };

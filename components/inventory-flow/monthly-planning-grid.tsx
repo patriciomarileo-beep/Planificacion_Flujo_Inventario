@@ -8,7 +8,7 @@ import { calculateAnnual, calculateSemester, planningColumns } from './semester-
 import type { PlanningPeriod, SemesterRule } from './semester-totals';
 import { PlanningCell } from './planning-cell';
 import { PlanningDecimalsControl, usePlanningDisplay } from './planning-display';
-import { formatPlanningMargin, formatPlanningMoney } from './planning-number-format';
+import { formatPlanningMargin, formatPlanningMoney, formatPlanningPercent } from './planning-number-format';
 import type { PlanningCellProps } from './planning-cell';
 import { PLANNING_BUDGET_DESCRIPTION, PLANNING_BUDGET_LABEL, PLANNING_MARGIN_REFERENCE_LABEL } from './planning-reference-labels';
 import { PROJECTED_FINANCIAL_DAYS_NOTE } from './projected-financial-days';
@@ -80,7 +80,7 @@ const format = (value: number) => new Intl.NumberFormat('es-CL', { maximumFracti
 export function MonthlyReadonlyCell({ cell, reference = false, period }: { cell: MonthlyValueCell; reference?: boolean; period?: PlanningPeriod }) {
   const { moneyDecimals } = usePlanningDisplay();
   const valid = cell.value !== null && cell.value !== undefined && Number.isFinite(cell.value);
-  const text = valid ? (cell.unit === 'margin' ? formatPlanningMargin(cell.value!) : cell.unit === 'days' && cell.dayDecimals === 2 ? new Intl.NumberFormat('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cell.value!) : cell.unit === 'percent' || cell.unit === 'days' ? format(cell.value!) : formatPlanningMoney(cell.value!, moneyDecimals)) : cell.emptyLabel ?? 'Pendiente';
+  const text = valid ? (cell.unit === 'margin' ? formatPlanningMargin(cell.value!) : cell.unit === 'percent' ? formatPlanningPercent(cell.value!) : cell.unit === 'days' && cell.dayDecimals === 2 ? new Intl.NumberFormat('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cell.value!) : cell.unit === 'days' ? format(cell.value!) : formatPlanningMoney(cell.value!, moneyDecimals)) : cell.emptyLabel ?? 'Pendiente';
   const unit = cell.unit === 'percent' || cell.unit === 'margin' ? '%' : cell.unit === 'days' ? 'días' : 'MM CLP';
   const display = text + (valid && cell.unit === 'percent' ? '%' : '');
   const help = (period === 'year' ? 'TOTAL ANUAL. ' : period ? 'TOTAL H' + period + '. ' : '') + display + (valid && (unit !== '%' || cell.unit === 'margin') ? ' ' + unit : '') + '. ' + cell.provenance;

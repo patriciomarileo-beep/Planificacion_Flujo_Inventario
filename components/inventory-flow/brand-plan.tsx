@@ -41,7 +41,7 @@ export function BrandPlanningPanel({ active, brand, year, expectedClasses }: Pro
   const [showToolboxMarginReference, setShowToolboxMarginReference] = useState(false);
   const key = brand + '|' + String(year) + '|' + String(attempt);
   const plan = useMemo(() => source ? buildBrandReferencePlan(source, expectedClasses) : null, [source, expectedClasses]);
-  const availableYears = useMemo(() => plan ? brandHistoricalYears(plan) : [], [plan]);
+  const availableYears = useMemo(() => plan ? brandHistoricalYears(plan).filter((historicalYear) => historicalYear < year) : [], [plan, year]);
   const toolboxReference = useMemo(() => plan && source ? brandToolboxReference(plan, source) : null, [plan, source]);
   useEffect(() => {
     if (!active || !brand || year !== 2027 || loadedKey === key) return;

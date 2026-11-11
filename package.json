@@ -4,13 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "next dev --webpack -p 3002",
+    "dev": "next dev --webpack -p 3000",
     "build": "next build --webpack",
-    "start": "next start -p 3002",
+    "start": "next start --hostname 0.0.0.0",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
     "@google-cloud/bigquery": "8.1.1",
+    "google-auth-library": "10.9.1",
     "lucide-react": "^0.562.0",
     "next": "^16.1.1",
     "react": "^19.2.6",

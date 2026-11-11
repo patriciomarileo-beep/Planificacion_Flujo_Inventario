@@ -7,9 +7,12 @@ const moneyFormats = {
 export function formatPlanningMoney(value: number, decimals: MoneyDecimals): string {
   return moneyFormats[decimals].format(Object.is(value, -0) ? 0 : value);
 }
-const marginFormat = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const percentFormat = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export function formatPlanningPercent(value: number): string {
+  return percentFormat.format(Object.is(value, -0) ? 0 : value);
+}
 export function formatPlanningMargin(value: number): string {
-  return marginFormat.format(Object.is(value, -0) ? 0 : value);
+  return formatPlanningPercent(value);
 }
 // Display precision never participates in editing or scenario calculations.
 export function planningEditValue(value: string | number, exactValue: number | null | undefined, manual: boolean): string | number {

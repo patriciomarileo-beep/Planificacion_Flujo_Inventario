@@ -3,7 +3,7 @@
 import { useId, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { usePlanningDisplay } from './planning-display';
-import { formatPlanningMargin, formatPlanningMoney, planningEditValue } from './planning-number-format';
+import { formatPlanningMargin, formatPlanningMoney, formatPlanningPercent, planningEditValue } from './planning-number-format';
 import styles from './inventory-flow.module.css';
 
 export interface PlanningCellProps {
@@ -42,7 +42,7 @@ export function PlanningCell({ label, unit = 'money', value, origin, min, max, e
         value={editValue} placeholder={placeholder} onFocus={() => setFocused(true)}
         onBlur={() => { setFocused(false); onBlur?.(); }} onChange={(event) => onChange(event.target.value)} />
       {!focused && <span className={styles.planCellDisplay} aria-hidden="true">
-        <span className={styles.planCellNumber}>{invalid ? placeholder : unit === 'money' ? formatPlanningMoney(number, moneyDecimals) : unit === 'margin' ? formatPlanningMargin(number) : new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(Object.is(number, -0) ? 0 : number)}</span>
+        <span className={styles.planCellNumber}>{invalid ? placeholder : unit === 'money' ? formatPlanningMoney(number, moneyDecimals) : unit === 'margin' ? formatPlanningMargin(number) : formatPlanningPercent(number)}</span>
       </span>}
       {manual && <span className={styles.planManualMark} aria-label="Modificado manualmente">•</span>}
       {onRestore && <button className={styles.planCellRestore} type="button" aria-label={restoreLabel} title={restoreLabel}

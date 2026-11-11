@@ -22,12 +22,15 @@ import {
   TrendingUp,
   Trash2,
   XCircle,
+  Warehouse,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
 import { formatCompact, formatDate, formatNumber } from '@/lib/format';
 import { InventoryFlow } from '@/components/inventory-flow/inventory-flow';
+import { FlujoInventario } from '@/components/flujo-inventario/flujo-inventario';
+import { preloadInventoryEntry } from '@/components/flujo-inventario/planning-preload';
 import type {
   DashboardFilters,
   ExecutiveSeasonSummary,
@@ -41,7 +44,7 @@ import type {
   ProjectionSaveRow,
 } from '@/types';
 
-type ActiveMenu = 'resumen' | 'tendencia' | 'segmentos' | 'proyecciones' | 'datos' | 'nuevo';
+type ActiveMenu = 'resumen' | 'tendencia' | 'segmentos' | 'proyecciones' | 'datos' | 'nuevo' | 'flujo-inventario';
 type FilterKey = keyof DashboardFilters;
 
 interface DashboardShellProps {
@@ -57,6 +60,7 @@ const MENU_ITEMS: Array<{ id: ActiveMenu; label: string; icon: LucideIcon }> = [
   { id: 'segmentos', label: 'Segmentos', icon: BarChart3 },
   { id: 'datos', label: 'Datos base', icon: Table2 },
   { id: 'nuevo', label: 'Nuevo módulo', icon: Package },
+  { id: 'flujo-inventario', label: 'Flujo Inventario', icon: Warehouse },
 ];
 const SUBTOTAL_ROW_KEYS = new Set(['total_initial_inventory', 'total_exits', 'total_final_stock', 'final_stock_usd']);
 const PERCENT_ROW_KEYS = new Set(['final_stock_purchase_ratio', 'stock_initial_purchase_pct', 'collection_surplus_pct']);
@@ -290,6 +294,7 @@ export function DashboardShell({ email }: DashboardShellProps) {
   const loadRequestIdRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
   const [activeMenu, setActiveMenu] = useState<ActiveMenu>('resumen');
+  const isInventoryModule = activeMenu === 'nuevo' || activeMenu === 'flujo-inventario';
   const [data, setData] = useState<FlujoInventarioResponse | null>(null);
   const [projectionData, setProjectionData] = useState<ProjectionPlannerResponse | null>(null);
   const [projectionDrafts, setProjectionDrafts] = useState<ProjectionDrafts>({});
@@ -694,13 +699,13 @@ export function DashboardShell({ email }: DashboardShellProps) {
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
-    router.push('/login');
-    router.refresh();
+    window.location.assign('/login');
   }
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('modulo') === 'nuevo') {
-      setActiveMenu('nuevo');
+    const requestedModule = new URLSearchParams(window.location.search).get('modulo');
+    if (requestedModule === 'nuevo' || requestedModule === 'flujo-inventario') {
+      setActiveMenu(requestedModule);
       setIsLoading(false);
       return;
     }
@@ -781,9 +786,11 @@ export function DashboardShell({ email }: DashboardShellProps) {
                 key={item.id}
                 type="button"
                 className={`nav-button ${activeMenu === item.id ? 'active' : ''}`}
+                onMouseEnter={() => { if (item.id === 'flujo-inventario') void preloadInventoryEntry(); }}
+                onFocus={() => { if (item.id === 'flujo-inventario') void preloadInventoryEntry(); }}
                 onClick={() => {
                   setActiveMenu(item.id);
-                  if (item.id !== 'nuevo' && !data && !isLoading) void loadData(filters);
+                  if (item.id !== 'nuevo' && item.id !== 'flujo-inventario' && !data && !isLoading) void loadData(filters);
                 }}
               >
                 <Icon size={16} aria-hidden="true" />
@@ -797,11 +804,11 @@ export function DashboardShell({ email }: DashboardShellProps) {
       <main className="main">
         <header className="topbar">
           <div>
-            <h1>Flujo financiero de inventario</h1>
-            <p>{activeMenu === 'nuevo' ? 'Prototipo con datos demostrativos' : `${email} · ${data ? `Actualizado ${formatDate(data.updatedAt)}` : 'Cargando datos'}`}</p>
+            <h1>{activeMenu === 'flujo-inventario' ? 'Flujo de Inventario' : 'Flujo financiero de inventario'}</h1>
+            <p>{activeMenu === 'flujo-inventario' ? `${email} · Histórico, planificación y proyecciones` : activeMenu === 'nuevo' ? 'Prototipo con datos demostrativos' : `${email} · ${data ? `Actualizado ${formatDate(data.updatedAt)}` : 'Cargando datos'}`}</p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-              {activeMenu !== 'nuevo' && (
+              {!isInventoryModule && (
                 <button className="secondary-button" type="button" onClick={() => loadData(filters, { force: true })} disabled={isLoading}>
                   <RefreshCw size={16} aria-hidden="true" />
                   Actualizar
@@ -815,7 +822,9 @@ export function DashboardShell({ email }: DashboardShellProps) {
         </header>
 
         <div className="content">
-          {activeMenu === 'nuevo' ? (
+          {activeMenu === 'flujo-inventario' ? (
+            <FlujoInventario />
+          ) : activeMenu === 'nuevo' ? (
             <InventoryFlow />
           ) : isLoading && !data ? (
             <div className="state">

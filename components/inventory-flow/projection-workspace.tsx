@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useReducer, useState } from 'react';
-import { salesAfterSourceChange, toolboxMarginBase, toolboxSalesValues, TOOLBOX_LABEL } from '@/lib/inventory-budget';
+import { provisionalSalesBase, toolboxMarginBase } from '@/lib/inventory-budget';
 import type { MissingMarginChoice, SalesSource } from '@/lib/inventory-budget';
 import type { InventoryMonth } from './demo-data';
 import { MONTHS, summarizePeriod } from './demo-data';
 import { FlowChart } from './flow-chart';
 import { buildProjectionContext, simulateInventory } from './projection-model';
+import { scenarioYearMonths } from './scenario-year';
 import { ScenarioMonthTable } from './scenario-month-table';
 import { SummaryKpis } from './summary-kpis';
 import { PlanningSheet } from './planning-sheet';
@@ -47,6 +48,8 @@ const numericOverrides = (raw: Record<string, string>): Record<string, number> =
 );
 
 export function ProjectionWorkspace({ active, brand, className, historicalYears, selectedYear, catalogLoading, catalogError, view, onEditsChange }: Props) {
+  const currentYear = new Date().getFullYear();
+  const budgetYear = currentYear + 1;
   const [history, setHistory] = useState<InventoryMonth[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loadedKey, setLoadedKey] = useState('');
@@ -62,12 +65,13 @@ export function ProjectionWorkspace({ active, brand, className, historicalYears,
   const [monthlySales, setMonthlySales] = useState<Record<string, string>>({});
   const [monthlyMargins, setMonthlyMargins] = useState<Record<string, string>>({});
   const [comparisonYears, setComparisonYears] = useState<number[]>([]);
-  const [salesSource, setSalesSource] = useState<SalesSource>('history');
+  const [marginSource, setMarginSource] = useState<SalesSource>('history');
   const [showToolboxReference, setShowToolboxReference] = useState(false);
   const [showToolboxMarginReference, setShowToolboxMarginReference] = useState(false);
   const [missingMarginChoice, setMissingMarginChoice] = useState<MissingMarginChoice>('pending');
   const [missingManualMargin, setMissingManualMargin] = useState('');
   const toolbox = useInventoryBudget(active && !catalogLoading && !catalogError, brand, className);
+  const nextYearBudget = toolbox.budget?.year === budgetYear ? toolbox.budget : null;
   const receipts = receiptPlan.values;
 
   const yearsKey = historicalYears.join(',');
@@ -108,14 +112,14 @@ export function ProjectionWorkspace({ active, brand, className, historicalYears,
     adjustments: numericOverrides(adjustments),
     monthlySales: numericOverrides(monthlySales),
     monthlyMargins: numericOverrides(monthlyMargins),
-    yearSalesBase: salesSource === 'toolbox' ? { year: 2027, origin: TOOLBOX_LABEL, values: toolboxSalesValues(toolbox.budget) } : undefined,
-    yearMarginBase: salesSource === 'toolbox' ? toolboxMarginBase(toolbox.budget, {
+    yearSalesBase: provisionalSalesBase(toolbox.budget, currentYear),
+    yearMarginBase: marginSource === 'toolbox' ? { ...toolboxMarginBase(nextYearBudget, {
       choice: missingMarginChoice, historical: context.suggestedMargin, manual: parse(missingManualMargin, 0, 100),
       generalOverride: marginOverride === null ? undefined : parse(marginOverride, 0, 100),
-    }) : undefined,
-  }), [growth, marginOverride, manualOpening, salesBases, receipts, adjustments, monthlySales, monthlyMargins, context, salesSource, toolbox.budget, missingMarginChoice, missingManualMargin]);
+    }), year: budgetYear } : undefined,
+  }), [growth, marginOverride, manualOpening, salesBases, receipts, adjustments, monthlySales, monthlyMargins, context, marginSource, toolbox.budget, nextYearBudget, currentYear, budgetYear, missingMarginChoice, missingManualMargin]);
   const simulation = useMemo(() => simulateInventory(context, inputs), [context, inputs]);
-  const selectedMonths = simulation.months.filter((row) => row.year === selectedYear);
+  const selectedMonths = scenarioYearMonths(simulation.months, history, selectedYear);
   const selectedCompleted = simulation.completed.filter((row) => row.year === selectedYear);
   const bridge = simulation.months.filter((row) => row.phase === 'bridge');
   const incompleteCount = simulation.months.filter((row) => row.closing === null).length;
@@ -138,18 +142,16 @@ export function ProjectionWorkspace({ active, brand, className, historicalYears,
   };
 
   const generalAssumptions = <section className={styles.assumptionBand} aria-labelledby="projection-assumptions-title">
-      <div className={styles.sectionHeading}><div><h3 id="projection-assumptions-title">{view === 'planning' ? 'Supuestos generales' : 'Supuestos editables'}</h3><p>{salesSource === 'toolbox'
-        ? 'Ventas 2027 desde el estimado Toolbox, sin crecimiento adicional. El crecimiento histórico se conserva para los meses puente y 2028–2029.'
-        : 'Venta del mismo mes histórico × crecimiento anual compuesto.'} Ingresos: patrón nominal de CTO_ACUM_INGRESO, pendiente de validación; sin relación automática con OTB.</p></div></div>
+      <div className={styles.sectionHeading}><div><h3 id="projection-assumptions-title">{view === 'planning' ? 'Supuestos generales' : 'Supuestos editables'}</h3><p>Ventas {budgetYear} desde PPTO (provisorio), sin crecimiento adicional. Los demás años conservan las referencias históricas y el crecimiento anual compuesto. Ingresos: patrón nominal de CTO_ACUM_INGRESO, pendiente de validación; sin relación automática con OTB.</p></div></div>
       <div className={styles.assumptionGrid}>
         <label className={styles.assumptionField}>Crecimiento anual de ventas, %
           <input type="number" min="-100" max="200" step="any" value={growth} onChange={(event) => setGrowth(event.target.value)} />
           <small>Hipótesis inicial: 0%. Editable; no es regla oficial.</small>
         </label>
-        <label className={styles.assumptionField}>{salesSource === 'toolbox' ? 'Margen general / manual, %' : 'Margen estimado, %'}
-          <input type="number" min="0" max="100" step="any" aria-label={salesSource === 'toolbox' ? 'Margen general / manual, %' : 'Margen estimado, %'} aria-describedby="general-margin-description"
+        <label className={styles.assumptionField}>{marginSource === 'toolbox' ? 'Margen general / manual, %' : 'Margen estimado, %'}
+          <input type="number" min="0" max="100" step="any" aria-label={marginSource === 'toolbox' ? 'Margen general / manual, %' : 'Margen estimado, %'} aria-describedby="general-margin-description"
             placeholder="Ingresar margen" value={marginOverride ?? context.suggestedMargin ?? ''} onChange={(event) => setMarginOverride(event.target.value)} />
-          <small id="general-margin-description">{salesSource === 'toolbox' && marginOverride === null ? 'Referencia general de puente y 2028–2029. En 2027 se usan márgenes mensuales Toolbox. Editar aquí aplica un supuesto manual general, salvo ediciones mensuales.' : marginOverride === null && context.suggestedMargin !== null
+          <small id="general-margin-description">{marginSource === 'toolbox' && marginOverride === null ? `Referencia general para los demás años. En ${budgetYear} se usan márgenes mensuales Toolbox. Editar aquí aplica un supuesto manual general, salvo ediciones mensuales.` : marginOverride === null && context.suggestedMargin !== null
             ? `Sugerencia BigQuery: ${context.marginMonths} meses con venta y costo; no certificada.`
             : marginOverride === null ? 'Sin referencia suficiente; ingreso manual obligatorio.' : 'Supuesto manual editable.'}</small>
         </label>
@@ -173,13 +175,11 @@ export function ProjectionWorkspace({ active, brand, className, historicalYears,
   return <div className={styles.panelStack}>
     <p className={styles.planFootnote}>Escenario compartido: Planificación y Proyecciones conservan las mismas ediciones al cambiar de pestaña o año. Cambiar marca o clase reinicia el escenario; recargar también lo reinicia.</p>
     <div className={styles.warning} role="status">Escenario simulado. Los cambios no se guardan y no representan una proyección financiera oficial.</div>
-    {view === 'planning' ? <SalesBasePanel source={salesSource} budget={toolbox.budget} loading={toolbox.loading} error={toolbox.error}
-      hasEdits={hasEdits} onRetry={toolbox.retry} onChange={(source, keepManual) => {
-        setMonthlySales((current) => salesAfterSourceChange(current, keepManual)); setSalesSource(source);
-      }} /> : <p className={styles.planFootnote}>Ventas base 2027: {salesSource === 'toolbox' ? TOOLBOX_LABEL : 'Simulación basada en histórico'}.
-        {' '}2028–2029 mantienen sus ventas históricas simuladas y el arrastre de stock desde 2027.
-        {salesSource === 'toolbox' && (toolbox.error || !toolbox.budget) && ' La base Toolbox no está disponible; los meses 2027 sin venta manual quedan pendientes.'}</p>}
-    {view === 'planning' && salesSource === 'toolbox' && <ToolboxMarginControls budget={toolbox.budget} choice={missingMarginChoice} manual={missingManualMargin}
+    {view === 'planning' ? <SalesBasePanel year={budgetYear} marginSource={marginSource} budget={nextYearBudget} loading={toolbox.loading} error={toolbox.error}
+      onRetry={toolbox.retry} onMarginSourceChange={setMarginSource} /> : <p className={styles.planFootnote}>Ventas base {budgetYear}: PPTO (provisorio).
+        {' '}Los demás años mantienen sus ventas históricas simuladas y el arrastre de stock.
+        {(toolbox.error || !nextYearBudget) && ` La base PPTO no está disponible; los meses ${budgetYear} sin venta manual quedan pendientes.`}</p>}
+    {view === 'planning' && marginSource === 'toolbox' && <ToolboxMarginControls budget={nextYearBudget} choice={missingMarginChoice} manual={missingManualMargin}
       historical={context.suggestedMargin} generalOverride={marginOverride !== null} onChoice={setMissingMarginChoice}
       onManual={setMissingManualMargin} onResetGeneral={() => setMarginOverride(null)} />}
 
@@ -212,7 +212,7 @@ export function ProjectionWorkspace({ active, brand, className, historicalYears,
     {view === 'projection' && <details className={styles.projectionReferences} open={Object.keys(context.salesReferences).length < 12}>
       <summary>Referencia mensual de ventas ({Object.keys(context.salesReferences).length}/12 meses con señal)</summary>
       <p>VENTA_NETA agregada por mes calendario. Puede contener fallback del SQL original; cada importe es una referencia candidata. Si falta un mes, ingresa una venta base manual para {context.base?.year ?? 2026}.
-        {salesSource === 'toolbox' && ' Estas referencias no reemplazan las ventas Toolbox de 2027; siguen alimentando los meses puente y 2028–2029.'}</p>
+        {` Estas referencias no reemplazan las ventas PPTO de ${budgetYear}; siguen alimentando los demás años.`}</p>
       <div className={styles.salesReferenceGrid}>{MONTHS.map((monthName, index) => {
         const month = index + 1;
         const reference = context.salesReferences[month];
@@ -225,13 +225,14 @@ export function ProjectionWorkspace({ active, brand, className, historicalYears,
 
     {incompleteCount > 0 && <div className={styles.warning} role="status">{incompleteCount} meses sin cierre calculable. Completa las referencias o supuestos pendientes; no se muestran KPI anuales incompletos.</div>}
     {negativeCount > 0 && <div className={styles.warning} role="status">Stock negativo en {negativeCount} meses simulados. No se aplicó corrección automática.</div>}
+    {selectedMonths.some((row) => row.readOnly) && <p className={styles.planFootnote}>Se muestran enero a diciembre. Los meses anteriores al inicio de la simulación muestran el histórico disponible en solo lectura; los meses sin datos quedan pendientes.</p>}
 
     {view === 'projection' && bridgeSection}
 
     {view === 'planning' ? <PlanningSheet year={selectedYear} rows={selectedMonths} scenarioMonths={simulation.months} completed={selectedCompleted}
       history={history} context={context} monthlySales={monthlySales} monthlyMargins={monthlyMargins}
       comparisonYears={comparisonYears} onComparisonYearsChange={setComparisonYears}
-      salesSource={salesSource} budget={toolbox.budget} showToolboxReference={showToolboxReference} onToolboxReferenceChange={setShowToolboxReference}
+      salesSource={marginSource} budget={nextYearBudget} showToolboxReference={showToolboxReference} onToolboxReferenceChange={setShowToolboxReference}
       showToolboxMarginReference={showToolboxMarginReference} onToolboxMarginReferenceChange={setShowToolboxMarginReference}
       inventoryTarget={<InventoryTarget year={selectedYear} months={simulation.months} context={context} inputs={inputs}
         receiptPlan={receiptPlan} settings={objectiveSettings} onSettingsChange={setObjectiveSettings} onReceiptAction={dispatchReceipts} />}

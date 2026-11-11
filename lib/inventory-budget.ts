@@ -174,6 +174,11 @@ export function toolboxSalesValues(budget: InventoryBudget | null): Record<numbe
     row.status === 'available' || row.status === 'zero' ? row.sales : null]));
 }
 
+export function provisionalSalesBase(budget: InventoryBudget | null, currentYear: number) {
+  const year = currentYear + 1;
+  return { year, origin: `${year} PPTO (provisorio)`, values: toolboxSalesValues(budget?.year === year ? budget : null) };
+}
+
 export function toolboxMarginBase(budget: InventoryBudget | null, fallback: {
   choice: MissingMarginChoice; historical: number | null; manual: number | null; generalOverride?: number | null;
 }) {
