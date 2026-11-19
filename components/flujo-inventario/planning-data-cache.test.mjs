@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPlanningDataCache, planningSources } from './planning-data-cache.ts';
+import { createPlanningDataCache, planningSources, PlanningRequestError } from './planning-data-cache.ts';
 
 const sales = '/api/flujo-inventario-sales?marca=CATERPILLAR&clase=CALZADO&anio=2026';
 const history = '/api/inventory-history?marca=CATERPILLAR&clase=CALZADO&anio=2026';
@@ -18,6 +18,16 @@ function fixture() {
   return { state, cache: createPlanningDataCache(fetcher) };
 }
 const reads = state => state.calls.filter(url => !url.includes('/api/flujo-inventario-version'));
+
+test('purchase revisions invalidate receipts without discarding unrelated sales or history',async()=>{
+ const {cache,state}=fixture();state.versions.purchases='p1';const receipts='/api/inventory-receipts?marca=CATERPILLAR&clase=CALZADO';
+ const collections='/api/inventory-collection-purchases?marca=CATERPILLAR&clase=CALZADO&anio=2027';
+ assert.deepEqual(planningSources(collections),['purchases']);
+ assert.deepEqual(planningSources(receipts),['history','purchases']);await cache.poll();
+ await cache.read(receipts);await cache.read(collections);await cache.read(sales);await cache.read(history);state.amount=20;state.versions.purchases='p2';await cache.poll();
+ assert.equal((await cache.read(collections)).amount,20);
+ assert.equal((await cache.read(receipts)).amount,20);assert.equal((await cache.read(sales)).amount,10);assert.equal((await cache.read(history)).amount,10);
+});
 
 test('reselecting cached filters and reordered query parameters reuses data without an HTTP request', async () => {
   const { cache, state } = fixture();
@@ -148,4 +158,29 @@ test('a revoked corporate role clears cached data on HTTP 403 as well as HTTP 40
   await cache.poll(); await cache.read(sales);
   allowed = false; await cache.poll();
   await assert.rejects(cache.read(sales), /Acceso revocado/);
+});
+
+test('a stalled catalog request times out, releases shared pending state and can be retried', async () => {
+  let calls = 0, signal, release;
+  const cache = createPlanningDataCache(async (url, options) => {
+    calls++; signal = options.signal;
+    if (calls === 1) return new Promise(resolve => { release = resolve; });
+    return Response.json({ source: 'bigquery', combinations: [{ brand: 'CATERPILLAR' }], cacheVersion: '{"history":"h1"}' });
+  }, 15);
+  const catalog = '/api/inventory-history/options';
+  await Promise.all([cache.read(catalog), cache.read(catalog)].map(read => assert.rejects(read,
+    error => error instanceof PlanningRequestError && error.status === 408)));
+  assert.equal(calls, 1); assert.equal(signal.aborted, true);
+  assert.equal((await cache.read(catalog)).combinations[0].brand, 'CATERPILLAR');
+  release(Response.json({ source: 'bigquery', combinations: [{ brand: 'KEDS' }], cacheVersion: '{"history":"h1"}' }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await cache.read(catalog)).combinations[0].brand, 'CATERPILLAR');
+  assert.equal(calls, 2);
+});
+
+test('HTTP status survives cache errors so catalog retry never bypasses denied access', async () => {
+  for (const status of [403, 503]) {
+    const cache = createPlanningDataCache(async () => Response.json({ error: 'No disponible' }, { status }));
+    await assert.rejects(cache.read('/api/inventory-history/options'), error => error instanceof PlanningRequestError && error.status === status);
+  }
 });

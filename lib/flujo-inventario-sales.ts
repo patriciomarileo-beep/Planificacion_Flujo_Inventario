@@ -179,12 +179,8 @@ export function toolboxScenarioSalesBreakdown(response: ToolboxSalesResponse | n
   if (!response || response.year !== year) return [];
   const historical = year === 2024 || year === 2025;
   if (year < boundary.year && !historical) return [];
-  const forecast = toolboxSalesForecastForYear(year, boundary);
-  const currentYear = boundary.month === 12 ? boundary.year + 1 : boundary.year;
-  const baseScenario = historical ? String(year) : year > currentYear ? `${year}_E`
-    : !scenario || scenario === `${year}_E` ? `${year}E` : scenario;
   const selectedMonth = (month: number) => response.scenarios.find(item => item.scenario ===
-    (forecast && month >= forecast.firstMonth ? forecast.scenario : baseScenario));
+    toolboxSalesMonthScenario(scenario, year, month, boundary, response));
   const names = new Set<string | null>();
   for (let month = 1; month <= 12; month += 1) {
     for (const business of selectedMonth(month)?.businessDetails ?? []) {
@@ -210,6 +206,22 @@ export function toolboxSalesForecastForYear(year: number, boundary: { year: numb
   return { scenario: `${year}FR`, firstMonth: boundary.month === 12 ? 1 : boundary.month };
 }
 
+function toolboxSalesMonthScenario(scenario: string, year: number, month: number,
+  boundary: { year: number; month: number }, response: ToolboxSalesResponse | null): string {
+  if (year === 2024 || year === 2025) return String(year);
+  const currentYear = boundary.month === 12 ? boundary.year + 1 : boundary.year;
+  const baseScenario = year > currentYear ? `${year}_E`
+    : !scenario || scenario === `${year}_E` ? `${year}E` : scenario;
+  const forecast = toolboxSalesForecastForYear(year, boundary);
+  if (!forecast || month < forecast.firstMonth) return baseScenario;
+  const source = response?.year === year ? response : null;
+  const forecastPoint = source?.scenarios.find(item => item.scenario === forecast.scenario)?.months.find(row => row.month === month);
+  const realPoint = source?.scenarios.find(item => item.scenario === `${year}E`)?.months.find(row => row.month === month);
+  const forecastAvailable = typeof forecastPoint?.sales === 'number' && Number.isFinite(forecastPoint.sales);
+  const realAvailable = (realPoint?.realRecords ?? 0) > 0 && typeof realPoint?.sales === 'number' && Number.isFinite(realPoint.sales);
+  return !forecastAvailable && realAvailable ? `${year}E` : forecast.scenario;
+}
+
 export function toolboxScenarioCosts(response: ToolboxSalesResponse | null, scenario: string, year: number,
   boundary: { year: number; month: number }): SourcedSalesValues {
   const values = toolboxScenarioValues(response, scenario, year, boundary, 'cost');
@@ -224,25 +236,40 @@ export function toolboxScenarioMargins(response: ToolboxSalesResponse | null, sc
   boundary: { year: number; month: number }): SourcedSalesValues {
   if (year === 2024 || year === 2025 || year < boundary.year) return {};
   const source = response?.year === year ? response : null;
-  const currentYear = boundary.month === 12 ? boundary.year + 1 : boundary.year;
-  const actual = year === currentYear ? source?.scenarios.find(item => item.scenario === `${year}E`) : undefined;
-  const forecast = toolboxSalesForecastForYear(year, boundary);
-  const baseScenario = year > currentYear ? `${year}_E`
-    : !scenario || scenario === `${year}_E` ? `${year}E` : scenario;
+  const actual = source?.scenarios.find(item => item.scenario === `${year}E`);
+  const ratio = (sales: number | null | undefined, cost: number | null | undefined) => {
+    const value = sales !== null && sales !== undefined && Number.isFinite(sales) && sales !== 0
+      && cost !== null && cost !== undefined && Number.isFinite(cost) ? ((sales + cost) / sales) * 100 : null;
+    return value !== null && Number.isFinite(value) ? value : null;
+  };
   const values: SourcedSalesValues = {};
   for (let month = 1; month <= 12; month += 1) {
     // Presence of REAL records, including a confirmed zero sale, keeps the existing actual margin.
-    if ((actual?.months.find(row => row.month === month)?.realRecords ?? 0) > 0) continue;
-    const monthScenario = forecast && month >= forecast.firstMonth ? forecast.scenario : baseScenario;
-    const selected = source?.scenarios.find(item => item.scenario === monthScenario);
-    const row = selected?.months.find(item => item.month === month);
-    const sales = row?.totalSales;
-    const cost = row?.cost;
-    const ratio = sales !== null && sales !== undefined && Number.isFinite(sales) && sales !== 0
-      && cost !== null && cost !== undefined && Number.isFinite(cost) ? ((sales + cost) / sales) * 100 : null;
+    const realPoint = actual?.months.find(row => row.month === month);
+    if ((realPoint?.realRecords ?? 0) > 0) {
+      const forecast = toolboxSalesForecastForYear(year, boundary);
+      if (forecast && month >= forecast.firstMonth && toolboxSalesMonthScenario(scenario, year, month, boundary, source) === `${year}E`) {
+        values[`${year}-${month}`] = { value: ratio(realPoint?.sales, realPoint?.realCost),
+          origin: `Toolbox · ANO_2 ${year}E · ${month}/${year} · ORIGEN_DATO = REAL · Sin venta FR utilizable · ((SUM(VENTA_NETA) + SUM(VENTA_COSTO)) / SUM(VENTA_NETA)) × 100 · Ejecución ${actual?.executionDate ?? 'no disponible'}` };
+      }
+      continue;
+    }
+    let monthScenario = `${year}FR`;
+    let selected = source?.scenarios.find(item => item.scenario === monthScenario);
+    let row = selected?.months.find(item => item.month === month);
+    let value = ratio(row?.totalSales, row?.cost);
+    let condition = 'Sin registros REAL';
+    if (value === null) {
+      monthScenario = toolboxSalesMonthScenario(scenario, year, month, boundary, source);
+      selected = source?.scenarios.find(item => item.scenario === monthScenario);
+      row = selected?.months.find(item => item.month === month);
+      const realOnly = monthScenario === `${year}E`;
+      value = ratio(row?.sales, realOnly ? row?.realCost : row?.cost);
+      condition = `Sin margen FR utilizable · Misma condición que Venta neta proyectada · ${realOnly ? 'ORIGEN_DATO = REAL' : 'Sin filtro ORIGEN_DATO'}`;
+    }
     values[`${year}-${month}`] = {
-      value: ratio !== null && Number.isFinite(ratio) ? ratio : null,
-      origin: `Toolbox · ANO_2 ${monthScenario} · ${month}/${year} · Sin registros REAL · ((SUM(VENTA_NETA) + SUM(VENTA_COSTO)) / SUM(VENTA_NETA)) × 100 · Ejecución ${selected?.executionDate ?? 'no disponible'}`,
+      value,
+      origin: `Toolbox · ANO_2 ${monthScenario} · ${month}/${year} · ${condition} · ((SUM(VENTA_NETA) + SUM(VENTA_COSTO)) / SUM(VENTA_NETA)) × 100 · Ejecución ${selected?.executionDate ?? 'no disponible'}`,
     };
   }
   return values;
@@ -254,18 +281,16 @@ function toolboxScenarioValues(response: ToolboxSalesResponse | null, scenario: 
   if (year < boundary.year && !historical) return {};
   if (historical) scenario = String(year);
   const currentYear = boundary.month === 12 ? boundary.year + 1 : boundary.year;
-  const salesScenario = year > currentYear ? `${year}_E`
-    : !scenario || scenario === `${year}_E` ? `${year}E` : scenario;
   const costScenario = !historical && year <= currentYear && (!scenario || scenario === `${year}_E`) ? `${year}E` : scenario;
-  const forecast = toolboxSalesForecastForYear(year, boundary);
   const actual = response?.year === year ? response.scenarios.find(item => item.scenario === `${year}E`) : undefined;
+  const forecast = toolboxSalesForecastForYear(year, boundary);
   return Object.fromEntries(Array.from({ length: 12 }, (_, index) => index + 1)
     .map(month => {
       const noRealCost = metric === 'cost' && !historical && (actual?.months.find(row => row.month === month)?.realRecords ?? 0) === 0;
       const useSalesScenario = metric === 'sales' || noRealCost;
-      const baseScenario = useSalesScenario && !historical ? salesScenario : costScenario;
-      const monthScenario = useSalesScenario && forecast && month >= forecast.firstMonth ? forecast.scenario : baseScenario;
-      const realOrigin = monthScenario === `${year}E` ? ' · ORIGEN_DATO = REAL' : noRealCost ? ' · Sin registros REAL' : '';
+      const monthScenario = useSalesScenario ? toolboxSalesMonthScenario(scenario, year, month, boundary, response) : costScenario;
+      const recoveredReal = useSalesScenario && forecast && month >= forecast.firstMonth && monthScenario === `${year}E`;
+      const realOrigin = monthScenario === `${year}E` ? ` · ORIGEN_DATO = REAL${recoveredReal ? ' · Sin venta FR utilizable' : ''}` : noRealCost ? ' · Sin registros REAL' : '';
       const selected = response?.year === year ? response.scenarios.find(item => item.scenario === monthScenario) : undefined;
       const row = selected?.months.find(item => item.month === month);
       return [`${year}-${month}`, {

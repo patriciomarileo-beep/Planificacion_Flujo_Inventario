@@ -32,7 +32,7 @@ export function calculatePlanningFinancialDays(rows: readonly FinancialMonth[], 
 }
 
 export function planningFinancialDaysCell(indicator: ReturnType<typeof calculatePlanningFinancialDays>, testId?: string) {
-  return { kind: 'value' as const, value: indicator.value, unit: 'days' as const, dayDecimals: 2 as const,
+  return { kind: 'value' as const, value: indicator.value, unit: 'days' as const, dayDecimals: 0 as const,
     emptyLabel: indicator.status === 'not-calculable' ? 'No calculable' : 'Pendiente',
     provenance: indicator.description, negative: indicator.value !== null && indicator.value < 0, focusable: true, testId };
 }

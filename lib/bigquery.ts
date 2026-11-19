@@ -1,4 +1,5 @@
 import { BigQuery } from '@google-cloud/bigquery';
+import { bigQueryOptions } from './bigquery-auth';
 
 import type {
   DashboardFilterOptions,
@@ -23,9 +24,7 @@ const NUMERIC_TYPES = new Set(['INT64', 'INTEGER', 'FLOAT64', 'FLOAT', 'NUMERIC'
 const DATE_TYPES = new Set(['DATE', 'DATETIME', 'TIMESTAMP']);
 const DIMENSION_TYPES = new Set(['STRING', 'BOOL', 'BOOLEAN']);
 
-const bigquery = new BigQuery({
-  projectId: process.env.GOOGLE_CLOUD_PROJECT || 'forus-analitica-test-datalake',
-});
+const bigquery = new BigQuery(bigQueryOptions());
 
 interface TableParts {
   project: string;
@@ -95,7 +94,8 @@ interface FilterColumns {
 interface QueryFilterContext {
   filters: DashboardFilters;
   conditions: string[];
-  params: Record<string, string | number>;
+  params: Record<string, string | number | string[]>;
+  allowedBrands: string[] | null;
 }
 
 interface UpdateOtbPctInput {
@@ -625,11 +625,17 @@ function buildFilterContext(
   schema: SchemaColumn[],
   dateColumn: SchemaColumn | null,
   filters: DashboardFilters,
+  allowedBrands: string[] | null = null,
 ): QueryFilterContext {
   const normalizedFilters = normalizeFilters(filters);
   const filterColumns = getFilterColumns(schema);
   const conditions: string[] = [];
-  const params: Record<string, string | number> = {};
+  const params: Record<string, string | number | string[]> = {};
+  if (allowedBrands !== null) {
+    if (!filterColumns.marca) throw new Error("No se puede aplicar el permiso de marcas a esta fuente.");
+    conditions.push(allowedBrands.length ? `UPPER(TRIM(CAST(${quoteIdentifier(filterColumns.marca.name)} AS STRING))) IN UNNEST(@allowedBrands)` : "FALSE");
+    if (allowedBrands.length) params.allowedBrands = allowedBrands;
+  }
 
   if (normalizedFilters.marca && filterColumns.marca) {
     conditions.push(`CAST(${quoteIdentifier(filterColumns.marca.name)} AS STRING) = @filterMarca`);
@@ -663,6 +669,7 @@ function buildFilterContext(
 
   return {
     filters: normalizedFilters,
+    allowedBrands,
     conditions,
     params,
   };
@@ -1245,7 +1252,7 @@ function emptyExecutiveSummary(config: ExecutiveConfig): ExecutiveSeasonSummary 
   });
 }
 
-async function getApprovedCollectionBudget(config: ExecutiveConfig, filters: DashboardFilters): Promise<number | null> {
+async function getApprovedCollectionBudget(config: ExecutiveConfig, filters: DashboardFilters, allowedBrands: string[] | null): Promise<number | null> {
   const collectionPattern = `${config.collection.charAt(0)}${config.collection.slice(1).toLowerCase()} ${config.year}`;
   const conditions = [
     'UPPER(CAST(coleccion AS STRING)) LIKE UPPER(@otbCollectionPattern)',
@@ -1256,10 +1263,14 @@ async function getApprovedCollectionBudget(config: ExecutiveConfig, filters: Das
         AND presupuesto > 0
     )`,
   ];
-  const params: Record<string, string> = {
+  const params: Record<string, string | string[]> = {
     otbCollectionPattern: `%${collectionPattern}%`,
   };
 
+  if (allowedBrands !== null) {
+    conditions.push(allowedBrands.length ? 'UPPER(TRIM(CAST(marca AS STRING))) IN UNNEST(@allowedBrands)' : 'FALSE');
+    if (allowedBrands.length) params.allowedBrands = allowedBrands;
+  }
   if (filters.marca) {
     conditions.push('UPPER(CAST(marca AS STRING)) = UPPER(@otbMarca)');
     params.otbMarca = filters.marca;
@@ -1458,12 +1469,13 @@ async function getExecutiveSummaries(
           ${avgNumberExpression(seasonAverageDaysCondition, financialDaysColumn)} AS season_average_days,
           ${avgNumberExpression(seasonAverageCoverageDaysCondition, coverageDaysColumn)} AS season_average_coverage_days
         FROM ${quoteTable(tableId)}
+        ${filterContext.allowedBrands === null ? '' : filterContext.allowedBrands.length ? `WHERE UPPER(TRIM(CAST(${quoteIdentifier(getFilterColumns(schema).marca!.name)} AS STRING))) IN UNNEST(@allowedBrands)` : 'WHERE FALSE'}
       `,
       params: filterContext.params,
       location: process.env.BIGQUERY_LOCATION || 'US',
     }) as Promise<[Record<string, unknown>[], unknown]>;
     const [approvedCollectionBudget, [rows]] = await Promise.all([
-      getApprovedCollectionBudget(config, filterContext.filters),
+      getApprovedCollectionBudget(config, filterContext.filters, filterContext.allowedBrands),
       rowsPromise,
     ]);
 
@@ -1994,7 +2006,7 @@ export async function saveProjectionRows(input: SaveProjectionRowsInput): Promis
   responseCache.clear();
 }
 
-export async function getFlujoInventario(email: string, filters: DashboardFilters = {}): Promise<FlujoInventarioResponse> {
+export async function getFlujoInventario(email: string, filters: DashboardFilters = {}, allowedBrands: string[] | null = null): Promise<FlujoInventarioResponse> {
   const tableId = getTableId();
   const otbTableId = getOtbBudgetTableId();
   const normalizedFilters = normalizeFilters(filters);
@@ -2003,7 +2015,7 @@ export async function getFlujoInventario(email: string, filters: DashboardFilter
     getTableMetadata(otbTableId),
   ]);
   const signature = getCacheSignature(tableId, tableMetadata, otbTableId, otbMetadata);
-  const responseCacheKey = getResponseCacheKey(tableId, otbTableId, normalizedFilters);
+  const responseCacheKey = getResponseCacheKey(tableId, otbTableId, normalizedFilters) + JSON.stringify(allowedBrands);
   const cachedResponse = getCachedValue(responseCache, responseCacheKey, signature);
 
   if (cachedResponse) {
@@ -2024,7 +2036,7 @@ export async function getFlujoInventario(email: string, filters: DashboardFilter
   const dateColumn = schema.find((column) => DATE_TYPES.has(column.type)) ?? null;
   const dimensionColumn = schema.find((column) => DIMENSION_TYPES.has(column.type)) ?? null;
   const primaryMetric = numericColumns[0] ?? null;
-  const filterContext = buildFilterContext(schema, dateColumn, normalizedFilters);
+  const filterContext = buildFilterContext(schema, dateColumn, normalizedFilters, allowedBrands);
   const whereClause = buildWhereClause(filterContext);
 
   const numericAliases = numericColumns.slice(0, 8).map((column, index) => ({
@@ -2142,7 +2154,7 @@ export async function getFlujoInventario(email: string, filters: DashboardFilter
     segments,
     executiveSummary,
     filters: filterContext.filters,
-    filterOptions,
+    filterOptions: { ...filterOptions, marcas: filterOptions.marcas.filter(brand => allowedBrands === null || allowedBrands.includes(brand.trim().toUpperCase())) },
     schema,
     rows: sampleRows.map(serializeRow),
   };

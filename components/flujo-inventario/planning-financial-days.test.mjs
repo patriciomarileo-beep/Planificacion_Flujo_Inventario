@@ -65,7 +65,7 @@ test('original precision and signed stock or cost adjustments are retained indep
   assert.notEqual(result.value, Number(result.value.toFixed(2)));
   const cell = planningFinancialDaysCell(result, 'financial-days-2026-6');
   assert.equal(cell.value, result.value);
-  assert.equal(cell.dayDecimals, 2);
+  assert.equal(cell.dayDecimals, 0);
   assert.equal(cell.testId, 'financial-days-2026-6');
   const negative = calculatePlanningFinancialDays(yearRows(2026, 100, -1000), 2026, 6);
   assert.equal(negative.value, -300);

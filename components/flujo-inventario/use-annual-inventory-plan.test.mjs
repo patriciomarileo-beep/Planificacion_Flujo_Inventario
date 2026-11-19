@@ -28,6 +28,9 @@ globalThis.__annualPlanHooks = {
 const reactStub = 'data:text/javascript,' + encodeURIComponent('export const { useState, useRef, useMemo, useEffect } = globalThis.__annualPlanHooks;');
 registerHooks({ resolve(specifier, context, next) {
   if (specifier === 'react' && context.parentURL?.endsWith('/use-annual-inventory-plan.ts')) return { url: reactStub, shortCircuit: true };
+  if (specifier.startsWith('.') && !/\.[a-z]+$/i.test(specifier)) {
+    try { return next(specifier + '.ts', context); } catch {}
+  }
   return next(specifier, context);
 } });
 const { useAnnualInventoryPlan } = await import('./use-annual-inventory-plan.ts');
@@ -40,7 +43,7 @@ function harness(t) {
     finish: (body, status = 200) => resolve(Response.json(body, { status })) }));
   h.render = (props = {}) => {
     Object.assign(h.props, props); current = h; h.index = 0;
-    h.value = useAnnualInventoryPlan(h.props.active, 'CATERPILLAR', 'CALZADO', h.props.year, h.props.signature);
+    h.value = useAnnualInventoryPlan(h.props.active, 'CATERPILLAR', 'CALZADO', h.props.year, h.props.signature, h.props.comparisonYears ?? []);
     for (const effect of h.effects.splice(0)) effect();
     return h.value;
   };
@@ -54,7 +57,7 @@ test('reselecting a year re-reads BigQuery, including a previously absent plan',
   h.requests[0].finish({ source: 'bigquery', plan: null }); await settle();
   assert.equal(h.render().plan, null); assert.equal(h.value.loading, false);
   h.render({ year: 2027 }); h.requests[1].finish({ source: 'bigquery', plan: null }); await settle();
-  assert.equal(h.render({ year: 2026 }).loading, true);
+  assert.equal(h.render({ year: 2026 }).loading, false);
   assert.equal(h.requests.length, 3);
   assert.match(h.requests[2].url, /anio=2026/);
   h.requests[2].finish({ source: 'bigquery', plan: plan(2026, 'newly-saved') }); await settle();
@@ -67,6 +70,8 @@ test('fresh reads preserve the dirty state of pending local edits', async t => {
   h.requests[0].finish({ source: 'bigquery', plan: plan(2026, 'first') }); await settle();
   assert.equal(h.render({ signature: 'local-sale-edit' }).dirty, true);
   h.render({ active: false }); h.render({ active: true });
+  assert.equal(h.value.loading, false);
+  assert.equal(h.value.plan.id, 'first');
   h.requests[1].finish({ source: 'bigquery', plan: plan(2026, 'latest') }); await settle();
   assert.equal(h.render().plan.id, 'latest'); assert.equal(h.value.dirty, true);
 });
@@ -93,4 +98,27 @@ test('late reads cannot overwrite a successful save and another year remains ind
   h.requests[3].finish({ source: 'bigquery', plan: plan(2026, 'saved-again') }); await savingAgain;
   h.requests[4].finish({ source: 'bigquery', plan: plan(2027, 'other-year') }); await settle();
   assert.equal(h.render().plan.id, 'other-year');
+});
+
+test('comparison years load saved monthly sheets without requiring prior navigation, and failures remain distinct from absent plans', async t => {
+  const h = harness(t); h.render({ year: 2027, comparisonYears: [2026, 2025] });
+  assert.equal(h.requests.length, 3);
+  assert.deepEqual(h.value.comparisonPendingYears, [2025, 2026]);
+  const request = year => h.requests.find(item => new URL(item.url, 'http://local').searchParams.get('anio') === String(year));
+  request(2027).finish({ source: 'bigquery', plan: plan(2027, 'selected') });
+  request(2026).finish({ source: 'bigquery', plan: plan(2026, 'comparison') });
+  request(2025).finish({ error: 'No se pudo leer 2025' }, 503); await settle(); h.render();
+  assert.equal(h.value.plan.id, 'selected'); assert.equal(h.value.readError, null);
+  assert.equal(h.value.savedMonths.find(row => row.year === 2026).sales, 200);
+  assert.equal(h.value.comparisonErrors[2025], 'No se pudo leer 2025');
+  assert.deepEqual(h.value.comparisonPendingYears, []);
+  h.value.retry(); h.render();
+  const retry = h.requests.filter(item => new URL(item.url, 'http://local').searchParams.get('anio') === '2025').at(-1);
+  retry.finish({ source: 'bigquery', plan: null });
+  h.requests.filter(item => new URL(item.url, 'http://local').searchParams.get('anio') === '2027').at(-1).finish({ source: 'bigquery', plan: plan(2027, 'selected') });
+  await settle(); h.render();
+  assert.deepEqual(h.value.comparisonErrors, {}); assert.deepEqual(h.value.comparisonPendingYears, []);
+  const count = h.requests.length;
+  h.render({ year: 2028, comparisonYears: [2027, 2026] });
+  assert.equal(h.requests.length, count + 1); // Existing monthly sheets stay in the common plan state.
 });

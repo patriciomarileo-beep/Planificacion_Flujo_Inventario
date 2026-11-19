@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AnnualInventoryPlan, AnnualPlanMonth } from '@/lib/inventory-annual-plan';
+import { planningDataCache } from './planning-data-cache';
 
 interface Entry { plan: AnnualInventoryPlan | null; signature: string }
-export function useAnnualInventoryPlan(active: boolean, brand: string, className: string, year: number, signature: string) {
+export function useAnnualInventoryPlan(active: boolean, brand: string, className: string, year: number, signature: string, comparisonYears: readonly number[] = []) {
   const [entries, setEntries] = useState<Record<number, Entry>>({});
+  const [comparisonErrors, setComparisonErrors] = useState<Record<number, string>>({});
   const [readError, setReadError] = useState<{ year: number; message: string } | null>(null);
   const [saveError, setSaveError] = useState<{ year: number; message: string } | null>(null);
   const [savingYear, setSavingYear] = useState<number | null>(null);
@@ -15,6 +17,7 @@ export function useAnnualInventoryPlan(active: boolean, brand: string, className
   signatureRef.current = signature;
   const writeRevision = useRef<Record<number, number>>({});
   const selectionKey = JSON.stringify([brand, className, year]);
+  const comparisonKey = [...new Set(comparisonYears)].filter(value => value !== year).sort().join(',');
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -27,6 +30,7 @@ export function useAnnualInventoryPlan(active: boolean, brand: string, className
     const params = new URLSearchParams({ marca: brand, clase: className, anio: String(year) });
     fetch(`/api/inventory-annual-plan?${params}`, { signal: controller.signal, cache: 'no-store' })
       .then(async response => {
+        if (response.status === 401 || response.status === 403) planningDataCache.denyAccess();
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || 'No se pudo consultar el plan anual guardado.');
         if (body.source !== 'bigquery' || (body.plan !== null && (!body.plan || body.plan.year !== year
@@ -47,6 +51,35 @@ export function useAnnualInventoryPlan(active: boolean, brand: string, className
     return () => controller.abort();
   }, [active, brand, className, year, selectionKey, retryCount]);
 
+  useEffect(() => {
+    if (!active || !brand || !className || !comparisonKey) return;
+    const controller = new AbortController();
+    const years = comparisonKey.split(',').map(Number).filter(value => !entries[value]);
+    setComparisonErrors(current => Object.fromEntries(Object.entries(current).filter(([value]) => !years.includes(Number(value)))));
+    void Promise.all(years.map(async selectedYear => {
+      const revision = writeRevision.current[selectedYear] ?? 0;
+      try {
+        const params = new URLSearchParams({ marca: brand, clase: className, anio: String(selectedYear) });
+        const response = await fetch(`/api/inventory-annual-plan?${params}`, { signal: controller.signal, cache: 'no-store' });
+        if (response.status === 401 || response.status === 403) planningDataCache.denyAccess();
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || 'No se pudo consultar la hoja mensual comparada.');
+        if (body.source !== 'bigquery' || (body.plan !== null && (!body.plan || body.plan.year !== selectedYear
+          || body.plan.brand !== brand || body.plan.className !== className || !Array.isArray(body.plan.months)))) {
+          throw new Error('Hoja mensual comparada incompatible con los filtros.');
+        }
+        if (!controller.signal.aborted && revision === (writeRevision.current[selectedYear] ?? 0)) {
+          setEntries(current => current[selectedYear] ? current : { ...current,
+            [selectedYear]: { plan: body.plan, signature: signatureRef.current } });
+        }
+      } catch (reason) {
+        if (!controller.signal.aborted) setComparisonErrors(current => ({ ...current,
+          [selectedYear]: reason instanceof Error ? reason.message : 'No se pudo consultar la hoja mensual comparada.' }));
+      }
+    }));
+    return () => controller.abort();
+  }, [active, brand, className, comparisonKey, retryCount]);
+
   async function save(months: AnnualPlanMonth[]) {
     if (!entries[year] || savingYear !== null) return;
     const submittedSignature = signature;
@@ -56,6 +89,7 @@ export function useAnnualInventoryPlan(active: boolean, brand: string, className
       const response = await fetch('/api/inventory-annual-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ year, brand, className, months, expectedId: entries[year].plan?.id ?? null }) });
       const body = await response.json();
+      if (response.status === 401 || response.status === 403) planningDataCache.denyAccess();
       if (!response.ok) throw new Error(body.error || 'No se pudo guardar la hoja mensual.');
       if (mounted.current) {
         writeRevision.current[year] = (writeRevision.current[year] ?? 0) + 1;
@@ -70,8 +104,11 @@ export function useAnnualInventoryPlan(active: boolean, brand: string, className
   const error = readError?.year === year ? readError.message : null;
   const savedMonths = useMemo(() => Object.values(entries).flatMap(value => value.plan?.months ?? []), [entries]);
   return { plan: entry?.plan ?? null,
+    comparisonErrors: Object.fromEntries(Object.entries(comparisonErrors).filter(([value]) => comparisonKey.split(',').includes(value))),
+    comparisonPendingYears: active ? comparisonKey.split(',').filter(Boolean).map(Number).filter(value => !entries[value] && !comparisonErrors[value]) : [],
     savedMonths,
-    loading: active && Boolean(brand && className) && (readState?.key !== selectionKey || readState.loading) && !error,
+    hasLoaded: Boolean(entry),
+    loading: active && !entry && Boolean(brand && className) && (readState?.key !== selectionKey || readState.loading) && !error,
     readError: error, saveError: saveError?.year === year ? saveError.message : null,
     saving: savingYear !== null, pristine: Boolean(entry?.plan && entry.signature === signature),
     dirty: Boolean(entry?.plan && entry.signature !== signature), save,

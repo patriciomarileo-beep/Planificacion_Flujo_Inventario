@@ -1,3 +1,4 @@
+import { canAccessBrand } from '@/lib/company-policy';
 import { inventoryBigQuery as bigquery } from '@/lib/inventory-bigquery';
 import { aggregateFinancialDays, FINANCIAL_DAYS_SELECT } from '../../../lib/inventory-financial-days';
 import { NextRequest, NextResponse } from 'next/server';
@@ -89,6 +90,10 @@ export async function GET(request: NextRequest) {
   const className = request.nextUrl.searchParams.get('clase')?.trim().toUpperCase() ?? '';
   const year = Number(request.nextUrl.searchParams.get('anio'));
   const allBrands = brand === ALL_BRANDS_VALUE;
+  const scope = access.user.allowedBrands;
+  if ((!allBrands && !canAccessBrand(access.user, brand)) || (allBrands && scope !== null && !scope.length)) {
+    return NextResponse.json({ error: 'No tienes acceso a esta marca.' }, { status: 403, headers: { 'Cache-Control': 'private, no-store' } });
+  }
   const allClasses = className === ALL_CLASSES_VALUE;
   const isConsolidated = allBrands || allClasses;
   if (!brand || brand.length > 120 || !className || className.length > 80
@@ -102,7 +107,8 @@ export async function GET(request: NextRequest) {
     'MARCA IS NOT NULL', 'CLASE IS NOT NULL',
     'TRIM(MARCA) != @blank', 'TRIM(CLASE) != @blank',
   ];
-  const consolidatedParams: Record<string, string | number> = { year, blank: '' };
+  const consolidatedParams: Record<string, string | number | string[]> = { year, blank: '' };
+  if (allBrands && scope !== null) { predicates.push('UPPER(TRIM(MARCA)) IN UNNEST(@allowedBrands)'); consolidatedParams.allowedBrands = scope; }
   if (!allBrands) { predicates.push('UPPER(TRIM(MARCA)) = @brand'); consolidatedParams.brand = brand; }
   if (!allClasses) { predicates.push('UPPER(TRIM(CLASE)) = @className'); consolidatedParams.className = className; }
   const options = {
@@ -114,7 +120,7 @@ export async function GET(request: NextRequest) {
     maximumBytesBilled: String(MAX_BYTES),
   };
 
-  return cached(JSON.stringify([brand, className, year]), async () => {
+  return cached(JSON.stringify([brand, className, year, scope]), async () => {
   try {
     const [dryRun] = await bigquery.createQueryJob({ ...options, dryRun: true });
     const bytes = Number(dryRun.metadata.statistics?.totalBytesProcessed);
@@ -170,7 +176,7 @@ export async function GET(request: NextRequest) {
     warnings.push('Los ajustes son residuales; la tabla analitica no certifica completitud de las fuentes.');
     return NextResponse.json({ source: 'bigquery', rows, warnings, complete: false, estimatedBytes: bytes });
   } catch (error) {
-    console.error('Inventory history read error:', error);
+    console.error('Inventory history read error:', error instanceof Error ? error.message : 'Unknown error');
     return NextResponse.json({ error: 'No se pudo consultar BigQuery. Revisa credenciales y permisos.' }, { status: 502 });
   }
   }, request.nextUrl.searchParams.get('actualizar') === '1');

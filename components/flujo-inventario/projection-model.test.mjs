@@ -15,6 +15,36 @@ const history = [
 const inputs = { growth: 5, margin: 40, manualOpening: null, salesBases: {}, receipts: {}, adjustments: {} };
 const get = (months, year, month) => months.find((item) => item.year === year && item.month === month);
 
+test('2026/2027 use sourced monthly receipts with manual priority, while 2028/2029 retain the historical pattern', () => {
+  const context=buildProjectionContext(history),source={
+    '2026-8':{value:234.123456789,origin:'CTO_ACUM_INGRESO / COMPRA'},
+    '2027-1':{value:0,origin:'COMPRA cero'},'2027-2':{value:null,origin:'Lectura pendiente'},
+    '2028-1':{value:99999,origin:'No debe aplicarse'},'2029-1':{value:99999,origin:'No debe aplicarse'},
+  };
+  const base=simulateInventory(context,inputs),updated=simulateInventory(context,{...inputs,sourcedReceipts:source});
+  assert.equal(get(updated.months,2026,8).receipts,234.123456789);
+  assert.equal(get(updated.months,2027,1).receipts,0);
+  assert.equal(get(updated.months,2027,2).receipts,null);
+  assert.equal(get(updated.months,2027,2).closing,null);
+  for(const year of [2028,2029])assert.equal(get(updated.months,year,1).receipts,get(base.months,year,1).receipts);
+  const manual=simulateInventory(context,{...inputs,sourcedReceipts:source,receipts:{'2026-8':500}});
+  assert.equal(get(manual.months,2026,8).receipts,500);
+  assert.equal(get(manual.months,2026,8).receiptsOrigin,'Supuesto manual');
+});
+
+test('saved automatic receipts refresh from source; saved manual receipts remain and historical stock stays observed', () => {
+  const context=buildProjectionContext(history),saved=get(simulateInventory(context,inputs).months,2026,8);
+  const source={'2026-8':{value:500,origin:'COMPRA del mes'}};
+  const automatic=get(simulateInventory(context,{...inputs,savedMonths:[saved],sourcedReceipts:source}).months,2026,8);
+  assert.equal(automatic.receipts,500);assert.notEqual(automatic.closing,saved.closing);
+  assert.equal(automatic.receiptsOrigin,'COMPRA del mes');
+  const manual=get(simulateInventory(context,{...inputs,savedMonths:[{...saved,receipts:777,receiptsOrigin:'Plan guardado en BigQuery · Supuesto manual'}],sourcedReceipts:source}).months,2026,8);
+  assert.equal(manual.receipts,777);
+  const historical=get(simulateInventory(context,{...inputs,savedMonths:[{...saved,readOnly:true}],sourcedReceipts:source}).months,2026,8);
+  assert.equal(historical.receipts,500);assert.equal(historical.closing,saved.closing);
+  assert.equal(historical.adjustments,calculateInventoryAdjustment(historical.closing,historical.opening,500,historical.cost));
+});
+
 test('adjustments are the residual of final stock, opening stock, receipts and cost, preserving genuine precision and signs', () => {
   assert.equal(calculateInventoryAdjustment(120,100,40,30),10);
   assert.equal(calculateInventoryAdjustment(90,100,40,30),-20);

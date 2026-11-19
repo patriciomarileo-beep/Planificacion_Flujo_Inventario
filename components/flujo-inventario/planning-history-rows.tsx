@@ -6,6 +6,46 @@ import { MonthlyPlanningReferenceRow } from './monthly-planning-grid';
 import type { SemesterRule } from './semester-totals';
 import { historicalDaysStateLabel } from './historical-days';
 import type { MonthlyValueCell } from './monthly-planning-grid';
+import type { SourcedSalesValues } from '@/lib/flujo-inventario-sales';
+import { planningHistoryCalendar } from './planning-history-calendar';
+import { calculatePlanningFinancialDays, planningFinancialDaysCell, planningFinancialPeriodCells, PLANNING_FINANCIAL_DAYS_FORMULA } from './planning-financial-days';
+import { calculatePlanningCoverageDays, planningCoverageDaysCell, planningCoveragePeriodCells, PLANNING_COVERAGE_DAYS_FORMULA } from './planning-coverage-days';
+import { scenarioYearMonths } from './scenario-year';
+import type { ScenarioMonth } from './projection-model';
+
+interface DaysProps {
+  years: number[];
+  months: number[];
+  history: InventoryMonth[];
+  sourcedCosts?: SourcedSalesValues;
+  scenarioMonths?: ScenarioMonth[];
+  indicator: 'financial-days' | 'coverage-days';
+}
+
+export function PlanningDaysHistoryRows({ years, months, history, sourcedCosts, scenarioMonths, indicator }: DaysProps) {
+  return years.map(year => {
+    // Closed historical references retain their historical methodology. Later years
+    // use the same saved/simulated monthly sheet as the selected plan.
+    const sheetReference = year >= 2026 && scenarioMonths !== undefined;
+    const calendar = (target: number) => sheetReference
+      ? scenarioYearMonths(scenarioMonths, history, target, {}, sourcedCosts)
+      : planningHistoryCalendar(history, target, sourcedCosts);
+    const rows = [...calendar(year), ...(indicator === 'coverage-days' ? calendar(year + 1) : [])];
+    const financial = (month: number) => calculatePlanningFinancialDays(rows, year, month);
+    const coverage = (month: number) => calculatePlanningCoverageDays(rows, year, month);
+    const historical = (cell: MonthlyValueCell): MonthlyValueCell => ({ ...cell,
+      provenance: (sheetReference ? `Hoja mensual ${year}, solo lectura. Stock final y salidas a costo del plan guardado o escenario disponible. `
+        : `Referencia histórica ${year}, solo lectura. Stock final histórico y las mismas salidas a costo de las filas de comparación (Toolbox para 2024 y 2025; histórico BigQuery para los demás años). `) + cell.provenance,
+    });
+    const periods = indicator === 'financial-days' ? planningFinancialPeriodCells(financial) : planningCoveragePeriodCells(coverage);
+    return <MonthlyPlanningReferenceRow key={year} row={{ id: `${year}-${indicator}`, label: String(year), months,
+      description: indicator === 'financial-days' ? PLANNING_FINANCIAL_DAYS_FORMULA : PLANNING_COVERAGE_DAYS_FORMULA,
+      attributes: { 'data-history-indicator': indicator, 'data-history-year': year },
+      cells: months.map(month => historical(indicator === 'financial-days' ? planningFinancialDaysCell(financial(month)) : planningCoverageDaysCell(coverage(month)))),
+      periodCells: { 1: historical(periods[1]), 2: historical(periods[2]), year: historical(periods.year) },
+    }} />;
+  });
+}
 
 interface Props {
   years: number[];
@@ -40,7 +80,7 @@ export function PlanningHistoryRows({ years, months, history, indicator, label, 
     } : { rule: indicator === 'closing' ? 'closing' : 'sum', values: months.map((month) => ({ month, value: read(month, indicator).value })) };
     return <MonthlyPlanningReferenceRow key={year} row={{
       id: String(year) + '-' + indicator, label: String(year),
-      description: 'Referencia histórica ' + year + ': ' + label + (indicator === 'margin' ? ' (%)' : '') + ', solo lectura', months, semester,
+      description: 'Referencia de ' + year + ': ' + label + (indicator === 'margin' ? ' (%)' : '') + ', solo lectura', months, semester,
       attributes: { 'data-history-indicator': indicator, 'data-history-year': year },
       cells: months.map((month) => {
         const result = read(month, indicator);

@@ -1,3 +1,4 @@
+import { canAccessBrand } from '@/lib/company-policy';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { SESSION_COOKIE_NAME } from '@/lib/auth';
@@ -45,8 +46,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: access.error }, { status: access.status, headers: { 'Cache-Control': 'private, no-store' } });
   }
 
+  if (filters.marca && !canAccessBrand(access.user!, filters.marca)) return NextResponse.json({ error: 'No tienes acceso a esta marca.' }, { status: 403 });
+
   try {
-    const data = await getFlujoInventario(email, filters);
+    const data = await getFlujoInventario(email, filters, access.user!.allowedBrands);
     return NextResponse.json(data);
   } catch (error) {
     console.error('Flujo financiero API Error:', getApiErrorMessage(error));
@@ -79,6 +82,8 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
+
+  if (!canAccessBrand(access.user!, body.filters.marca)) return NextResponse.json({ error: 'No tienes acceso a esta marca.' }, { status: 403 });
 
   try {
     if (body.tc !== undefined) {

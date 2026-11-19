@@ -1,3 +1,4 @@
+import { canAccessBrand } from '@/lib/company-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE_NAME } from '@/lib/auth';
 import { getSessionAccess } from '@/lib/auth-service';
@@ -22,6 +23,7 @@ export async function GET(request: NextRequest) {
   try {
     const params = request.nextUrl.searchParams;
     const filters = parseAnnualPlanFilters({ year: params.get('anio'), brand: params.get('marca'), className: params.get('clase') });
+    if (!canAccessBrand(access.user, filters.brand)) return NextResponse.json({ error: 'No tienes acceso a esta marca.' }, { status: 403, headers });
     return NextResponse.json({ source: 'bigquery', plan: await store.read(filters) }, { headers });
   } catch (error) { return failure(error); }
 }
@@ -40,6 +42,7 @@ export async function POST(request: NextRequest) {
       throw new AnnualPlanValidationError('Solicitud o versión del plan inválida.');
     }
     const filters = parseAnnualPlanFilters(body);
+    if (!canAccessBrand(access.user, filters.brand)) return NextResponse.json({ error: 'No tienes acceso a esta marca.' }, { status: 403, headers });
     const plan = await store.save(filters, body.months, access.user.email, body.expectedId);
     return NextResponse.json({ source: 'bigquery', plan }, { headers });
   } catch (error) { return failure(error); }

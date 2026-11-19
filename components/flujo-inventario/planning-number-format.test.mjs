@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatPlanningMargin, formatPlanningMoney, planningEditValue } from './planning-number-format.ts';
+import { formatPlanningMargin, formatPlanningMoney, formatPlanningPercent, formatPlanningRatio, planningEditValue } from './planning-number-format.ts';
 
 test('money presentation rounds in Chilean format with exactly zero or two decimals', () => {
   assert.equal(formatPlanningMoney(2389.46, 0), '2.389');
@@ -56,4 +56,11 @@ test('formatting a margin never changes its original editable value', () => {
     assert.equal(planningEditValue(original, undefined, false), original);
   }
   assert.equal(planningEditValue('62.123456789', original, true), '62.123456789');
+});
+test('ratio display uses one decimal independently of monetary precision', () => {
+  assert.equal(formatPlanningRatio(1.24), '1,2');
+  assert.equal(formatPlanningRatio(1.25), '1,3');
+  assert.equal(formatPlanningRatio(1), '1,0');
+  assert.equal(formatPlanningRatio(-0), '0,0');
+  assert.equal(formatPlanningPercent(1.25), '1,3');
 });

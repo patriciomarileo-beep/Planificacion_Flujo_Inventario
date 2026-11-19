@@ -3,8 +3,8 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { planningDataCache, PLANNING_REVALIDATE_MS } from './planning-data-cache';
 
-export function usePlanningRevision(source: 'history' | 'toolbox' | 'all') {
-  return useSyncExternalStore(planningDataCache.subscribe, () => planningDataCache.revision(source), () => source === 'all' ? '0|0' : '0');
+export function usePlanningRevision(source: 'history' | 'toolbox' | 'purchases' | 'all') {
+  return useSyncExternalStore(planningDataCache.subscribe, () => planningDataCache.revision(source), () => source === 'all' ? '0|0|0' : '0');
 }
 
 export function usePlanningCacheUpdates(active: boolean) {

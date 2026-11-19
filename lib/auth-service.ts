@@ -3,8 +3,8 @@ import { createCompanyAccessReader } from './company-access';
 import { inventoryBigQuery } from './inventory-bigquery';
 import type { CompanyUser } from './company-policy';
 
-const processState = globalThis as typeof globalThis & { __companyAccessReader?: ReturnType<typeof createCompanyAccessReader> };
-export const readCompanyAccess = processState.__companyAccessReader ??= createCompanyAccessReader(inventoryBigQuery);
+const processState = globalThis as typeof globalThis & { __inventoryProjectAccessReaderV1?: ReturnType<typeof createCompanyAccessReader> };
+export const readCompanyAccess = processState.__inventoryProjectAccessReaderV1 ??= createCompanyAccessReader(inventoryBigQuery);
 type SessionAccess = { user: CompanyUser & { sub: string }; status: 200; error: null }
   | { user: null; status: 401 | 403 | 503; error: string };
 export async function getSessionAccess(token: string | undefined): Promise<SessionAccess> {

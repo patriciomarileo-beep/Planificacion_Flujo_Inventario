@@ -4,6 +4,7 @@ import type { BigQuery } from '@google-cloud/bigquery';
 export const INVENTORY_SOURCES = {
   history: 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO',
   toolbox: 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_CONSOLIDADA_TOOLBOX_CL',
+  purchases: 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_INGRESOS_COMPRAS_F_INV',
 } as const;
 export type InventorySource = keyof typeof INVENTORY_SOURCES;
 export type InventoryVersions = Partial<Record<InventorySource, string>>;
@@ -28,7 +29,9 @@ export function createInventoryVersionReader(client: Pick<BigQuery, 'dataset'>, 
         if (metadata.lastModifiedTime == null) return null;
         const value = createHash('sha256').update(JSON.stringify([metadata.lastModifiedTime, metadata.etag,
           metadata.numRows, metadata.streamingBuffer?.oldestEntryTime, metadata.streamingBuffer?.estimatedRows,
-          metadata.streamingBuffer?.estimatedBytes])).digest('hex');
+          metadata.streamingBuffer?.estimatedBytes,
+          // Sheet edits do not change external-table metadata. Re-read at least every five minutes.
+          metadata.externalDataConfiguration ? Math.floor(now() / 300_000) : null])).digest('hex');
         saved.set(source, { value, expires: now() + 5000 });
         return value;
       } catch { return null; }

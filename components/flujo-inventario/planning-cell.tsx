@@ -35,12 +35,12 @@ export function PlanningCell({ label, unit = 'money', value, origin, min, max, e
     : ` Importe sin redondear: ${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 6 }).format(exactValue)} MM CLP.`;
   const explanation = `${origin}.${precision}${manual ? ' Modificado en este escenario.' : ''}${invalid && !disabled ? ' Pendiente: ingresa un valor válido.' : ''}`;
 
-  return <td className={styles.planEditable}>
+  return <td data-planning-cell tabIndex={-1} className={styles.planEditable}>
     <div className={`${styles.planCell} ${focused ? styles.planCellActive : ''} ${onRestore ? styles.planCellWithRestore : ''}`} title={explanation}>
       <input type="number" step="any" inputMode="decimal" lang="es-CL" aria-label={label}
         aria-describedby={helpId} aria-invalid={!disabled && invalid} min={min} max={max} disabled={disabled}
         value={editValue} placeholder={placeholder} onFocus={() => setFocused(true)}
-        onBlur={() => { setFocused(false); onBlur?.(); }} onChange={(event) => onChange(event.target.value)} />
+        onBlur={event => { event.currentTarget.removeAttribute('data-planning-editing'); setFocused(false); onBlur?.(); }} onChange={(event) => onChange(event.target.value)} />
       {!focused && <span className={styles.planCellDisplay} aria-hidden="true">
         <span className={styles.planCellNumber}>{invalid ? placeholder : unit === 'money' ? formatPlanningMoney(number, moneyDecimals) : unit === 'margin' ? formatPlanningMargin(number) : formatPlanningPercent(number)}</span>
       </span>}

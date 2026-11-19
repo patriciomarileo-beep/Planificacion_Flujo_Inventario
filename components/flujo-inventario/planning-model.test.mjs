@@ -7,7 +7,7 @@ registerHooks({ resolve(specifier, context, next) {
   }
   return next(specifier, context);
 } });
-const { availableHistoricalYears, historicalComparison, historicalMargin, salesFromVariation, summarizePlan, variationFromSales } = await import('./planning-model.ts');
+const { availableComparisonYears, availableHistoricalYears, historicalComparison, historicalMargin, salesFromVariation, summarizePlan, variationFromSales } = await import('./planning-model.ts');
 const { buildInventoryBudget, provisionalSalesBase } = await import('../../lib/inventory-budget.ts');
 import { buildProjectionContext, simulateInventory } from './projection-model.ts';
 const { previousYearSalesReference } = await import('./scenario-year.ts');
@@ -112,6 +112,16 @@ test('comparison years come only from loaded BigQuery rows, sorted without dupli
     { ...history[0], year: 2023, source: 'demo-history' },
   ]), [2026, 2025, 2024]);
   assert.deepEqual(availableHistoricalYears([]), []);
+});
+
+test('comparisons use only the three immediately preceding years, including their available monthly plans', () => {
+  const references = [...history, { ...history[0], year: 2024 }, { ...history[0], year: 2025 }];
+  const months = [2026, 2027, 2028, 2029].map(year => ({ ...history[0], year, source: 'simulation' }));
+  assert.deepEqual(availableComparisonYears(references, months, 2028), [2027, 2026, 2025]);
+  assert.deepEqual(availableComparisonYears(references, months, 2029), [2028, 2027, 2026]);
+  assert.deepEqual(availableComparisonYears(references, [], 2029), [2026], 'An unavailable year is not substituted with an older year outside the comparison window');
+  assert.deepEqual(availableComparisonYears([], [{ ...months[0], sales: null, cost: null, closing: null }], 2028), []);
+  assert.deepEqual(availableHistoricalYears(references), [2026, 2025, 2024], 'Plans are never presented as observed BigQuery history');
 });
 
 test('historical comparisons use monthly aggregates, and never change scenario references or overrides', () => {

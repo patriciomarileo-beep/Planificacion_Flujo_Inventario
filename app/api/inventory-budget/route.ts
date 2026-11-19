@@ -1,3 +1,4 @@
+import { canAccessBrand } from '@/lib/company-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE_NAME } from '@/lib/auth';
 import { getSessionAccess } from '@/lib/auth-service';
@@ -11,7 +12,7 @@ import { inventoryBigQuery, inventoryLocation } from './service';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'private, no-store' };
-const cached = createInventoryResponseCache(readInventoryVersions, ['toolbox'], 150, createInventoryDiskStore('budget-v1'));
+const cached = createInventoryResponseCache(readInventoryVersions, ['toolbox'], 150, createInventoryDiskStore('budget-all-classes-v2'));
 const reader = createVersionedReader(() => createBudgetReader(inventoryBigQuery, inventoryLocation));
 
 export async function GET(request: NextRequest) {
@@ -21,6 +22,7 @@ export async function GET(request: NextRequest) {
   }
   const filters = parseBudgetFilters(request.nextUrl.searchParams);
   if (!filters) return NextResponse.json({ error: 'Se requiere marca y clase individuales y año 2027.' }, { status: 400, headers });
+  if (!canAccessBrand(access.user, filters.brand)) return NextResponse.json({ error: 'No tienes acceso a esta marca.' }, { status: 403, headers });
   return cached(JSON.stringify(filters), async version => {
   try {
     return NextResponse.json(await reader(version)(filters.brand, filters.className), { headers });

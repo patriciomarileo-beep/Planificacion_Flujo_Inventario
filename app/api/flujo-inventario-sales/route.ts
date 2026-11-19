@@ -1,3 +1,4 @@
+import { canAccessBrand } from '@/lib/company-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE_NAME } from '@/lib/auth';
 import { getSessionAccess } from '@/lib/auth-service';
@@ -17,6 +18,7 @@ export async function GET(request: NextRequest) {
   if (!access.user) return NextResponse.json({ error: access.error }, { status: access.status, headers });
   const filters = parseToolboxSalesFilters(request.nextUrl.searchParams);
   if (!filters) return NextResponse.json({ error: 'Marca, clase o año inválidos.' }, { status: 400, headers });
+  if (!canAccessBrand(access.user, filters.brand)) return NextResponse.json({ error: 'No tienes acceso a esta marca.' }, { status: 403, headers });
   return cached(JSON.stringify([filters, request.nextUrl.searchParams.get('detalle') === 'negocio']), async version => {
   try { return NextResponse.json(await reader(version)(filters, {
     force: true,

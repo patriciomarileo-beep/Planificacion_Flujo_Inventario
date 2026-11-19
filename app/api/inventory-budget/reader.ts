@@ -1,4 +1,5 @@
 import type { BrandBudgetSource } from '../../../lib/inventory-brand-plan';
+import { TOTAL_BRAND_VALUE } from '../../../lib/inventory-brand-plan';
 import type { BigQuery } from '@google-cloud/bigquery';
 import { buildInventoryBudget, selectBudgetSnapshot, TOOLBOX_SCENARIO } from '../../../lib/inventory-budget';
 import type { BudgetQueryRow, BudgetSnapshot, BudgetSnapshotRow, InventoryBudget } from '../../../lib/inventory-budget';
@@ -36,6 +37,9 @@ export const MONTHLY_BRAND_BUDGET_QUERY = MONTHLY_BUDGET_QUERY
   .replace('SELECT MES AS month', 'SELECT UPPER(TRIM(CLASE)) AS className, MES AS month')
   .replace(' AND UPPER(TRIM(CLASE)) = @className', '')
   .replace('GROUP BY MES ORDER BY MES', 'GROUP BY className, MES ORDER BY className, MES');
+
+export const MONTHLY_ALL_CLASSES_BUDGET_QUERY = MONTHLY_BUDGET_QUERY
+  .replace(' AND UPPER(TRIM(CLASE)) = @className', '');
 
 export class BudgetReadError extends Error {
   public status: number;
@@ -92,9 +96,11 @@ export function createBudgetReader(bigquery: BigQuery, location: string, now = D
     if (requests.has(key)) return structuredClone(await requests.get(key)!);
     const request = (async () => {
       // Year and origin are checked for every mapping at this execution date by selectBudgetSnapshot.
-      const result = selected.value ? await select<BudgetQueryRow>(MONTHLY_BUDGET_QUERY, {
+      const allClasses = className === TOTAL_BRAND_VALUE;
+      const query = allClasses ? MONTHLY_ALL_CLASSES_BUDGET_QUERY : MONTHLY_BUDGET_QUERY;
+      const result = selected.value ? await select<BudgetQueryRow>(query, {
         scenario: TOOLBOX_SCENARIO, snapshotTime: selected.value.snapshotTime,
-        executionDate: selected.value.executionDate, brand, className,
+        executionDate: selected.value.executionDate, brand, ...(allClasses ? {} : { className }),
       }) : null;
       const body = buildInventoryBudget(brand, className, selected.value, result?.rows ?? []);
       body.estimatedBytes = selected.metrics.estimated + (result?.metrics.estimated ?? 0);

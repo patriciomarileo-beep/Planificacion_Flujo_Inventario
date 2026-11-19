@@ -15,7 +15,7 @@ export function previousYearSalesReference(months: ScenarioMonth[], history: Inv
 }
 
 // Complete the displayed calendar without changing the simulation or its opening balance.
-export function scenarioYearMonths(months: ScenarioMonth[], history: InventoryMonth[], year: number, sourcedSales: SourcedSalesValues = {}, sourcedCosts: SourcedSalesValues = {}, sourcedMargins: SourcedSalesValues = {}): CalendarScenarioMonth[] {
+export function scenarioYearMonths(months: ScenarioMonth[], history: InventoryMonth[], year: number, sourcedSales: SourcedSalesValues = {}, sourcedCosts: SourcedSalesValues = {}, sourcedMargins: SourcedSalesValues = {}, sourcedReceipts: SourcedSalesValues = {}): CalendarScenarioMonth[] {
   return Array.from({ length: 12 }, (_, index) => {
     const month = index + 1;
     const simulated = months.find((row) => row.year === year && row.month === month);
@@ -28,19 +28,20 @@ export function scenarioYearMonths(months: ScenarioMonth[], history: InventoryMo
     const sales = sourced ? sourced.value : observed && (observed.salesEvidence ?? 0) > 0 ? finite(observed.sales) : null;
     const sourcedCost = sourcedCosts[`${year}-${month}`];
     const sourcedMargin = sourcedMargins[`${year}-${month}`];
+    const sourcedReceipt = year === 2026 || year === 2027 ? sourcedReceipts[`${year}-${month}`] : undefined;
     const cost = sourcedCost ? finite(sourcedCost.value ?? undefined) : finite(observed?.cost);
     const observedReceipts = observed && (observed.receiptsEvidence ?? 0) > 0 ? finite(observed.receipts) : null;
     const sourceLabel = observed ? 'Histórico BigQuery · Solo lectura' : 'Sin datos disponibles';
     const opening = finite(observed?.opening);
     const closing = finite(observed?.closing);
-    const receipts = observedReceipts ?? 0;
+    const receipts = sourcedReceipt ? finite(sourcedReceipt.value ?? undefined) : observedReceipts ?? 0;
     return {
       year, month, phase: 'bridge', readOnly: true, sourceLabel,
       opening, closing, sales, cost, costOrigin: sourcedCost?.origin ?? sourceLabel,
       adjustments: calculateInventoryAdjustment(closing, opening, receipts, cost), receipts,
       margin: sourcedMargin ? finite(sourcedMargin.value ?? undefined) : sales !== null && sales > 0 && cost !== null && cost >= 0 && cost <= sales ? (1 - cost / sales) * 100 : null,
       marginOrigin: sourcedMargin?.origin ?? sourceLabel, salesOrigin: sourced?.origin ?? sourceLabel,
-      receiptsOrigin: observedReceipts === null ? 'Sin datos de ingresos: 0' : sourceLabel,
+      receiptsOrigin: sourcedReceipt ? sourcedReceipt.origin : observedReceipts === null ? 'Sin datos de ingresos: 0' : sourceLabel,
       missing: observed ? [] : ['sin registro histórico utilizable'],
     };
   });

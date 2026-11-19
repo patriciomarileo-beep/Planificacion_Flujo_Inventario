@@ -14,7 +14,7 @@ export const ANNUAL_PLAN_SCHEMA = [
   { name: 'ANIO', type: 'INTEGER', mode: 'REQUIRED' }, { name: 'MES', type: 'INTEGER', mode: 'REQUIRED' },
   { name: 'MARCA', type: 'STRING', mode: 'REQUIRED' }, { name: 'CLASE', type: 'STRING', mode: 'REQUIRED' },
   ...Object.entries(ANNUAL_PLAN_NUMBERS).map(([key, name]) => ({ name, type: 'FLOAT', mode: 'NULLABLE',
-    description: key === 'margin' || key === 'variation' ? 'Porcentaje; se conservan márgenes derivados fuera de 0-100.' : key === 'inventoryDays' ? 'Días Financieros de Hoja mensual, acumulados enero-mes.' : key === 'coverageDays' ? 'Días Cobertura; NULL mientras su fórmula esté pendiente.' : key === 'gmroi' ? 'GMROI; NULL mientras su fórmula esté pendiente.' : 'MM CLP; NULL representa un valor pendiente.' })),
+    description: key === 'margin' || key === 'variation' ? 'Porcentaje; se conservan márgenes derivados fuera de 0-100.' : key === 'inventoryDays' ? 'Días Financieros de Hoja mensual, acumulados enero-mes.' : key === 'coverageDays' ? 'Stock final / (salidas a costo de los 12 meses siguientes / 360); NULL si faltan datos o no es calculable.' : key === 'gmroi' ? 'Margen contable anualizado / stock final promedio, acumulados enero-mes; veces; NULL si faltan datos o no es calculable.' : 'MM CLP; NULL representa un valor pendiente.' })),
   { name: 'DETALLE_JSON', type: 'STRING', mode: 'REQUIRED', description: 'Fase, procedencia, solo lectura y motivos de valores pendientes.' },
   { name: 'ID_GUARDADO', type: 'STRING', mode: 'REQUIRED' },
   { name: 'ACTUALIZADO_EN', type: 'TIMESTAMP', mode: 'REQUIRED' },

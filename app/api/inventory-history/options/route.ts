@@ -40,14 +40,15 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: access.error }, { status: access.status, headers: { 'Cache-Control': 'private, no-store' } });
   }
 
+  const scope = access.user.allowedBrands;
   const options = {
-    query: QUERY,
-    params: { blank: '' },
+    query: QUERY.replace('GROUP BY brand', `${scope === null ? '' : scope.length ? 'AND UPPER(TRIM(MARCA)) IN UNNEST(@allowedBrands)' : 'AND FALSE'} GROUP BY brand`),
+    params: { blank: '', ...(scope?.length ? { allowedBrands: scope } : {}) },
     location: process.env.BIGQUERY_LOCATION || 'us-east4',
     maximumBytesBilled: String(MAX_BYTES),
   };
 
-  return cached('catalog', async () => {
+  return cached(JSON.stringify(['catalog', scope]), async () => {
   try {
     const [dryRun] = await bigquery.createQueryJob({ ...options, dryRun: true });
     const bytes = Number(dryRun.metadata.statistics?.totalBytesProcessed);
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
       monthsWithMovements: Number(row.monthsWithMovements),
     })) });
   } catch (error) {
-    console.error('Inventory history options read error:', error);
+    console.error('Inventory history options read error:', error instanceof Error ? error.message : 'Unknown error');
     return NextResponse.json({ error: 'No se pudieron cargar los filtros desde BigQuery.' }, { status: 502 });
   }
   }, request.nextUrl.searchParams.get('actualizar') === '1');

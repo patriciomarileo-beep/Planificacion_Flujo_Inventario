@@ -3,30 +3,38 @@
 import { useState } from 'react';
 import { LoaderCircle, Save } from 'lucide-react';
 import type { AnnualInventoryPlan, AnnualPlanMonth } from '@/lib/inventory-annual-plan';
+import type { AccountingMarginResponse } from '@/lib/inventory-accounting-margin';
+import { accountingMarginRow } from './accounting-margin-row';
 import { validateBusinessPlan } from '@/lib/inventory-business-plan';
 import type { BusinessField, BusinessMonthPlans, BusinessPlanEntry } from '@/lib/inventory-business-plan';
 import type { InventoryBudget, SalesSource } from '@/lib/inventory-budget';
 import type { InventoryMonth } from './demo-data';
 import { MONTHS } from './demo-data';
 import { formatPlanningMargin } from './planning-number-format';
-import { PlanningCharts } from './planning-charts';
 import { calculatePlanningFinancialDays, planningFinancialDaysCell, planningFinancialPeriodCells, PLANNING_FINANCIAL_DAYS_FORMULA } from './planning-financial-days';
-import { availableHistoricalYears, historicalComparison, salesFromVariation, summarizePlan, variationFromSales } from './planning-model';
+import { calculatePlanningCoverageDays, planningCoverageDaysCell, planningCoveragePeriodCells, PLANNING_COVERAGE_DAYS_FORMULA } from './planning-coverage-days';
+import { calculatePlanningGmroi, planningGmroiCell, planningGmroiPeriodCells, PLANNING_GMROI_FORMULA } from './planning-gmroi';
+import { availableComparisonYears, historicalComparison, salesFromVariation, summarizePlan, variationFromSales } from './planning-model';
 import type { SemesterRule, SemesterSeries } from './semester-totals';
 import { MonthlyPlanningGrid } from './monthly-planning-grid';
 import type { MonthlyGridCell, MonthlyGridRow, MonthlyReferenceRow, MonthlyValueCell } from './monthly-planning-grid';
-import { PlanningHistoryRows } from './planning-history-rows';
+import { PlanningDaysHistoryRows, PlanningHistoryRows } from './planning-history-rows';
 import { ToolboxReferenceRow } from './toolbox-reference-row';
+import { MonthlySheetBudgetRow } from './monthly-sheet-budget-row';
+import { monthlySheetComparison } from './monthly-sheet-commercial-data';
+import type { MonthlySheetCommercialData } from './monthly-sheet-commercial-data';
 import type { ProjectionContext, ScenarioMonth } from './projection-model';
 import type { CalendarScenarioMonth } from './scenario-year';
 import type { SourcedSalesValues, ToolboxSalesResponse, SalesMarginBases } from '@/lib/flujo-inventario-sales';
 import { planningBusinessBreakdown, historicalToolboxSales, historicalToolboxCosts } from '@/lib/flujo-inventario-sales';
-import { previousYearSalesReference } from './scenario-year';
+import { previousYearSalesReference, scenarioYearMonths } from './scenario-year';
 import { INVENTORY_ADJUSTMENT_FORMULA } from './projection-model';
 import { useSalesBusinessDetails } from './use-sales-business-details';
 import styles from './flujo-inventario.module.css';
 
 interface PlanningSheetProps {
+  commercialData?: MonthlySheetCommercialData;
+  accountingMargin?: AccountingMarginResponse | null;
   businessMonths: BusinessMonthPlans;
   editedBusinessMonths: string[];
   onBusinessChange: (key: string, name: string | null, field: BusinessField, raw: string, entries: BusinessPlanEntry[]) => void;
@@ -36,6 +44,8 @@ interface PlanningSheetProps {
   };
   sourcedSales?: SourcedSalesValues;
   sourcedCosts?: SourcedSalesValues;
+  sourcedMargins?: SourcedSalesValues;
+  sourcedReceipts?: SourcedSalesValues;
   salesSourceResponse: ToolboxSalesResponse | null;
   salesScenario: string;
   year: number;
@@ -107,14 +117,25 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       margin: marginDetails.find(detail => detail.businessDetail === name)?.months[key]?.value ?? null };
   });
   const summary = summarizePlan(rows, year);
-  const availableYears = availableHistoricalYears(history).filter((historicalYear) => historicalYear < year);
+  const availableYears = availableComparisonYears(history, scenarioMonths, year);
   const visibleYears = availableYears.filter((historicalYear) => comparisonYears.includes(historicalYear));
   const usesToolbox = salesSource === 'toolbox' && year === 2027;
   const historicalRows = (indicator: 'sales' | 'margin' | 'receipts' | 'cost' | 'closing' | 'days', concept: string) => (
     <PlanningHistoryRows years={visibleYears} months={rows.map((row) => row.month)} history={history} indicator={indicator} label={concept}
-      comparison={indicator === 'sales' || indicator === 'cost' ? (historicalYear, month, kind) => historicalYear === 2024 || historicalYear === 2025
-        ? kind === 'cost' ? historicalToolboxCosts(props.sourcedCosts, historicalYear, month) : historicalToolboxSales(props.sourcedSales, historicalYear, month)
-        : historicalComparison(history, historicalYear, month, kind) : undefined} />
+      comparison={(historicalYear, month, kind) => {
+        if (props.commercialData && (kind === 'sales' || kind === 'margin' || kind === 'cost')
+          && (historicalYear === year - 1 || historicalYear === year - 2)) return monthlySheetComparison(props.commercialData, historicalYear, month, kind);
+        if (historicalYear >= 2026 && kind !== 'days') {
+          const point = scenarioYearMonths(scenarioMonths, history, historicalYear, props.sourcedSales, props.sourcedCosts, props.sourcedMargins, props.sourcedReceipts)
+            .find(row => row.month === month);
+          const amount = point?.[kind];
+          return { value: typeof amount === 'number' && Number.isFinite(amount) ? amount : null, comparable: true,
+            reason: `Hoja mensual ${historicalYear}, mes ${month}. ${point?.sourceLabel ?? 'Plan de referencia'}; incluye el plan guardado y las fuentes mensuales. Solo lectura.` };
+        }
+        return (kind === 'sales' || kind === 'cost') && (historicalYear === 2024 || historicalYear === 2025)
+          ? kind === 'cost' ? historicalToolboxCosts(props.sourcedCosts, historicalYear, month) : historicalToolboxSales(props.sourcedSales, historicalYear, month)
+          : historicalComparison(history, historicalYear, month, kind);
+      }} />
   );
   const referenceFor = (month: number) => {
     const reference = context.salesReferences[month];
@@ -179,7 +200,9 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
           value: monthlySales[key] ?? row.sales ?? '', origin: monthlySales[key] !== undefined ? 'Manual mensual'
             : row.salesOrigin.startsWith('Plan guardado en BigQuery') ? row.salesOrigin : 'Sugerida: ' + row.salesOrigin,
           exactValue: row.sales, onChange: (raw) => { forgetDraft(key); onSalesChange(key, raw); } } };
-      }), references: <>{showToolboxReference && <ToolboxReferenceRow budget={budget} months={rows.map((row) => row.month)} />}{historicalRows('sales', 'Venta neta')}</> },
+      }), references: <>{showToolboxReference && (props.commercialData
+        ? <MonthlySheetBudgetRow data={props.commercialData} months={rows.map(row => row.month)} />
+        : <ToolboxReferenceRow budget={budget} months={rows.map((row) => row.month)} />)}{historicalRows('sales', 'Venta neta')}</> },
     { id: 'variation', label: 'Variación vs. referencia',
       unit: `% · Año anterior ${year - 1}`, kind: 'editable',
       description: '((Venta neta del año planificado / venta neta del mismo mes del año anterior) - 1) × 100.',
@@ -218,7 +241,9 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
           placeholder: usesToolbox && monthlyMargins[key] === undefined && row.margin === null ? 'No calculable' : 'Pendiente',
           onRestore: !props.businessMonths[key] && !costIsManual && (hasHeldMargin || monthlyMargins[key] !== undefined) ? () => onResetMargin(key) : undefined,
           restoreLabel: label('Restaurar margen sugerido', row), onChange: (raw) => onMarginChange(key, raw) } };
-      }), references: <>{showToolboxMarginReference && <ToolboxReferenceRow budget={budget} months={rows.map((row) => row.month)} kind="margin" />}{historicalRows('margin', 'Margen referencial')}</> },
+      }), references: <>{showToolboxMarginReference && (props.commercialData
+        ? <MonthlySheetBudgetRow data={props.commercialData} months={rows.map(row => row.month)} kind="margin" />
+        : <ToolboxReferenceRow budget={budget} months={rows.map((row) => row.month)} kind="margin" />)}{historicalRows('margin', 'Margen referencial')}</> },
     { id: 'opening', label: 'Stock inicial', unit: 'MM CLP · Apertura', kind: 'calculated', groupStart: 'inventory',
       cells: rows.map((row) => value(row.opening, row.sourceLabel ?? 'Cierre del mes anterior.')) },
     { id: 'receipts', label: 'Ingresos previstos', unit: 'MM CLP · Recepciones', kind: 'editable',
@@ -274,7 +299,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   }
 
   const series = (field: 'sales' | 'cost' | 'receipts' | 'adjustments' | 'opening' | 'closing'): SemesterSeries => rows.map((row) => ({ month: row.month, value: row[field] }));
-  const semesterRows = gridRows.map((gridRow) => {
+  const semesterRows: MonthlyGridRow[] = gridRows.map((gridRow) => {
     let semester: SemesterRule | undefined;
     if (gridRow.id === 'margin') semester = { rule: 'margin', sales: series('sales'), cost: series('cost') };
     else if (gridRow.id === 'variation') semester = { rule: 'variation', sales: series('sales'), reference: rows.map((row) => {
@@ -284,28 +309,34 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     else if (gridRow.id === 'sales' || gridRow.id === 'cost' || gridRow.id === 'receipts' || gridRow.id === 'adjustments') semester = { rule: 'sum', values: series(gridRow.id) };
     return { ...gridRow, semester };
   });
+  const accountingRow = accountingMarginRow(props.accountingMargin ?? null, year, rows.map(row => row.month), series('sales'));
+  if (accountingRow) semesterRows.splice(semesterRows.findIndex(row => row.id === 'margin') + 1, 0, accountingRow);
   const financialDays = (month: number) => calculatePlanningFinancialDays(rows, year, month);
   const financialDaysRow: MonthlyGridRow = {
     id: 'financial-days', label: 'Días Financieros', unit: 'Días · Acumulado enero–mes', kind: 'calculated',
     description: PLANNING_FINANCIAL_DAYS_FORMULA,
     cells: rows.map(row => planningFinancialDaysCell(financialDays(row.month), `financial-days-${year}-${row.month}`)),
     periodCells: planningFinancialPeriodCells(financialDays),
+    references: <PlanningDaysHistoryRows years={visibleYears} months={rows.map(row => row.month)} history={history}
+      sourcedCosts={props.sourcedCosts} scenarioMonths={scenarioMonths} indicator="financial-days" />,
   };
-  const additionalIndicators: MonthlyGridRow[] = [
-    { id: 'coverage-days', label: 'Días Cobertura', days: true },
-    { id: 'gmroi', label: 'GMROI', days: false },
-  ].map(indicator => {
-    const pending = value(null, `${indicator.label}: fórmula pendiente de definición.`, {
-      ...(indicator.days ? { unit: 'days' as const } : {}), emptyLabel: 'Pendiente',
-    });
-    return { id: indicator.id, label: indicator.label, unit: indicator.days ? 'Días' : 'Indicador', kind: 'calculated',
-      description: 'Fórmula pendiente de definición.', cells: rows.map(row => {
-        const stored = persistence?.plan?.months.find(month => month.month === row.month);
-        const amount = stored ? indicator.days ? stored.coverageDays : stored.gmroi : null;
-        return amount === null ? pending : value(amount, 'Valor del plan guardado en BigQuery.', indicator.days ? { unit: 'days' } : {});
-      }),
-      periodCells: { 1: pending, 2: pending, year: pending } };
-  });
+  const coverageMonths = [...rows, ...scenarioYearMonths(scenarioMonths, history, year + 1, props.sourcedSales, props.sourcedCosts)];
+  const coverageDays = (month: number) => calculatePlanningCoverageDays(coverageMonths, year, month);
+  const coverageDaysRow: MonthlyGridRow = {
+    id: 'coverage-days', label: 'Días Cobertura', unit: 'Días · 12 meses siguientes', kind: 'calculated',
+    description: PLANNING_COVERAGE_DAYS_FORMULA,
+    cells: rows.map(row => planningCoverageDaysCell(coverageDays(row.month), `coverage-days-${year}-${row.month}`)),
+    periodCells: planningCoveragePeriodCells(coverageDays),
+    references: <PlanningDaysHistoryRows years={visibleYears} months={rows.map(row => row.month)} history={history}
+      sourcedCosts={props.sourcedCosts} scenarioMonths={scenarioMonths} indicator="coverage-days" />,
+  };
+  const gmroi = (month: number) => calculatePlanningGmroi(rows, props.accountingMargin ?? null, year, month);
+  const gmroiRow: MonthlyGridRow = {
+    id: 'gmroi', label: 'GMROI', unit: 'Veces · Anualizado enero–mes', kind: 'calculated',
+    description: PLANNING_GMROI_FORMULA,
+    cells: rows.map(row => planningGmroiCell(gmroi(row.month))),
+    periodCells: planningGmroiPeriodCells(gmroi),
+  };
 
   const saveSheet = () => {
     try {
@@ -324,8 +355,8 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       previousYearSales: variationReferenceFor(row.month)?.value ?? null,
       variation: variationFromSales(variationReferenceFor(row.month)?.value, row.sales),
       inventoryDays: days[index].kind === 'value' ? days[index].value ?? null : null,
-      coverageDays: persistence?.plan?.months.find(month => month.month === row.month)?.coverageDays ?? null,
-      gmroi: persistence?.plan?.months.find(month => month.month === row.month)?.gmroi ?? null,
+      coverageDays: coverageDays(row.month).value,
+      gmroi: gmroi(row.month).value,
     })));
   };
 
@@ -338,7 +369,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       </div>)}
     </section>
 
-    <MonthlyPlanningGrid mode="class" year={year} rows={[...semesterRows, financialDaysRow, ...additionalIndicators]}
+    <MonthlyPlanningGrid mode="class" year={year} rows={[...semesterRows, financialDaysRow, coverageDaysRow, gmroiRow]}
       actions={persistence && <button type="button" className={styles.planSaveButton} disabled={persistence.saving} aria-busy={persistence.saving} onClick={saveSheet}>
         {persistence.saving ? <LoaderCircle size={19} className={styles.planSaveSpinner} aria-hidden="true" /> : <Save size={19} aria-hidden="true" />}
         {persistence.saving ? 'Guardando...' : persistence.plan ? 'Guardar cambios en BigQuery' : 'Guardar en BigQuery'}
@@ -353,11 +384,12 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       </div>}
       months={rows.map((row) => ({ month: row.month, edited: props.editedBusinessMonths.includes(row.year + '-' + row.month)
         || [monthlySales, monthlyMargins, monthlyCosts, receipts].some((values) => values[row.year + '-' + row.month] !== undefined) }))}
-      regionLabel={'Hoja mensual editable ' + year}
+      regionLabel={(rows.every(row => row.readOnly) ? 'Hoja mensual de consulta ' : 'Hoja mensual editable ') + year}
       onRestoreMonth={(month) => { const key = year + '-' + month; onResetMonth(key); forgetDraft(key); }}
       comparisons={{ availableYears, selectedYears: visibleYears, onYearsChange: onComparisonYearsChange,
-        toolbox: { enabled: Boolean(budget && budget.availability !== 'missing'), visible: showToolboxReference, onChange: onToolboxReferenceChange },
-        toolboxMargin: { enabled: Boolean(budget && budget.availability !== 'missing'), visible: showToolboxMarginReference, onChange: onToolboxMarginReferenceChange },
+        budgetYear: props.commercialData?.year,
+        toolbox: { enabled: props.commercialData ? props.commercialData.budget.some(row => row.sales !== null) : Boolean(budget && budget.availability !== 'missing'), visible: showToolboxReference, onChange: onToolboxReferenceChange },
+        toolboxMargin: { enabled: props.commercialData ? props.commercialData.budget.some(row => row.margin !== null) : Boolean(budget && budget.availability !== 'missing'), visible: showToolboxMarginReference, onChange: onToolboxMarginReferenceChange },
       }} />
 
     <details className={styles.projectionReferences}>
@@ -376,6 +408,5 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       })}</dl>
     </details>
 
-    <PlanningCharts rows={rows} year={year} />
   </div>;
 }

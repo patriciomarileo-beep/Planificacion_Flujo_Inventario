@@ -1,4 +1,4 @@
-﻿import type { InventoryMonth } from '../components/inventory-flow/demo-data';
+﻿import type { InventoryMonth } from '../components/flujo-inventario/demo-data';
 import type { InventoryBudget } from './inventory-budget';
 
 export const TOTAL_BRAND_VALUE = '__TOTAL_BRAND__';

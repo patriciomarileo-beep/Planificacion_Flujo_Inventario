@@ -1,12 +1,15 @@
 import type { BigQuery } from '@google-cloud/bigquery';
 import { isAllowedCompanyEmail, normalizeEmail, resolveCompanyUser } from './company-policy';
 import type { CompanyAccessRow, CompanyUser } from './company-policy';
+import { PROJECT_ACCESS_TABLE } from './project-access-table';
 
 export const COMPANY_USERS_TABLE = 'forus-cl-planificacion.Planificacion.ft_cl_planificacion_TB_STG_CL_TALANA_PERSONA';
 export const COMPANY_ACCESS_QUERY = `
-  SELECT DISTINCT CAST(id_persona AS STRING) AS personId, activo AS active, UPPER(TRIM(rol)) AS role
-  FROM \`${COMPANY_USERS_TABLE}\`
-  WHERE LOWER(TRIM(mail)) = @email
+  SELECT DISTINCT CAST(p.id_persona AS STRING) AS personId, p.activo AS active, UPPER(TRIM(p.rol)) AS role,
+    a.ROL AS assignedRole, a.MARCAS AS brands
+  FROM \`${COMPANY_USERS_TABLE}\` p
+  LEFT JOIN \`${PROJECT_ACCESS_TABLE}\` a ON a.ID_PERSONA = CAST(p.id_persona AS STRING) AND a.EMAIL = LOWER(TRIM(p.mail))
+  WHERE LOWER(TRIM(p.mail)) = @email
   LIMIT 101
 `;
 export class CompanyAccessUnavailable extends Error {
@@ -22,10 +25,13 @@ export function createCompanyAccessReader(client: Pick<BigQuery, 'dataset' | 'qu
     if (metadataRequest) return metadataRequest;
     metadataRequest = (async () => {
       try {
-        const [projectId, dataset, table] = COMPANY_USERS_TABLE.split('.');
-        const [value] = await client.dataset(dataset, { projectId }).table(table).getMetadata();
-        if (!value.lastModifiedTime) throw new CompanyAccessUnavailable();
-        const revision = JSON.stringify([value.lastModifiedTime, value.etag, value.numRows, value.streamingBuffer]);
+        const revisions = await Promise.all([COMPANY_USERS_TABLE, PROJECT_ACCESS_TABLE].map(async name => {
+          const [projectId, dataset, table] = name.split('.');
+          const [value] = await client.dataset(dataset, { projectId }).table(table).getMetadata();
+          if (!value.lastModifiedTime) throw new CompanyAccessUnavailable();
+          return [value.lastModifiedTime, value.etag, value.numRows, value.streamingBuffer];
+        }));
+        const revision = JSON.stringify(revisions);
         metadata = { version: revision, expires: now() + 5000 };
         return revision;
       } catch { metadata = null; throw new CompanyAccessUnavailable(); }
@@ -45,7 +51,7 @@ export function createCompanyAccessReader(client: Pick<BigQuery, 'dataset' | 'qu
         let rows: CompanyAccessRow[];
         try {
           [rows] = await client.query({ query: COMPANY_ACCESS_QUERY, params: { email }, location: 'us-east4',
-            maximumBytesBilled: '20000000', useQueryCache: false }) as unknown as [CompanyAccessRow[]];
+            maximumBytesBilled: '50000000', useQueryCache: false }) as unknown as [CompanyAccessRow[]];
         } catch { throw new CompanyAccessUnavailable(); }
         const after = await version(true);
         if (after !== current) { current = after; continue; }

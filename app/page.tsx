@@ -1,3 +1,4 @@
+import { accessScope } from '@/lib/company-policy';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 
@@ -24,5 +25,5 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     redirect(access.status === 401 ? '/login' : '/login?error=' + (access.status === 403 ? 'access_denied' : 'verification_unavailable'));
   }
 
-  return <DashboardShell email={access.user.email} />;
+  return <DashboardShell email={access.user.email} role={access.user.role} permissionScope={accessScope(access.user)} />;
 }

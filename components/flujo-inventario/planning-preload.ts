@@ -18,9 +18,20 @@ export function preloadPlanningData(brand: string, className: string, year: numb
 }
 
 export function preloadInventoryEntry(read: Reader = planningDataCache.read, year = new Date().getFullYear()) {
-  // Start the existing default selection alongside the catalog instead of waiting for its SQL query.
+  // Only speculate after the server has returned this user's authorized brands.
   return Promise.allSettled([
-    read('/api/inventory-history/options'),
-    preloadPlanningData('KEDS', 'CALZADO', year, [2024, 2025, 2026], read),
+    read('/api/inventory-history/options').then(body => {
+      const options = body.combinations;
+      if (body.source !== 'bigquery' || !Array.isArray(options)) return;
+      const valid = options.filter((row): row is { brand: string; className: string; year: number } =>
+        row && typeof row.brand === 'string' && typeof row.className === 'string' && Number.isInteger(row.year));
+      const brands = [...new Set(valid.map(row => row.brand))].sort(new Intl.Collator('es-CL').compare);
+      const brand = brands.includes('KEDS') ? 'KEDS' : brands[0];
+      const classes = [...new Set(valid.filter(row => row.brand === brand).map(row => row.className))].sort();
+      const className = classes.includes('CALZADO') ? 'CALZADO' : classes[0];
+      if (!brand || !className) return;
+      const years = valid.filter(row => row.brand === brand && row.className === className && row.year >= 2024 && row.year <= 2026).map(row => row.year);
+      return preloadPlanningData(brand, className, year, years, read);
+    }),
   ]);
 }

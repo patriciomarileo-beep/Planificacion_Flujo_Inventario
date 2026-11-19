@@ -64,6 +64,22 @@ test('cost guard rejects over-budget and unknown estimates without submitting a 
   }
 });
 
+test('all classes removes only the class restriction and keeps the brand, snapshot, scenario and monthly grouping', async () => {
+  const {state,read}=fixture();
+  const consolidated=await read('CATERPILLAR','__TOTAL_BRAND__');
+  const totalQuery=state.calls.find(call=>!call.dryRun&&call.params.brand==='CATERPILLAR');
+  assert.equal(consolidated.className,'__TOTAL_BRAND__');
+  assert.equal(consolidated.rows.length,12);
+  assert.ok(totalQuery.query.includes('UPPER(TRIM(MARCA)) = @brand'));
+  assert.ok(totalQuery.query.includes('GROUP BY MES ORDER BY MES'));
+  assert.ok(!totalQuery.query.includes('@className'));
+  assert.equal(totalQuery.params.className,undefined);
+  assert.equal(totalQuery.params.executionDate,'2026-10-28');
+  await read('CATERPILLAR','CALZADO');
+  const individualQuery=state.calls.find(call=>!call.dryRun&&call.params.className==='CALZADO');
+  assert.ok(individualQuery.query.includes('UPPER(TRIM(CLASE)) = @className'));
+});
+
 test('expired caches select the latest execution and monthly query failures remain retryable', async () => {
   const { state, read } = fixture();
   await read('KEDS', 'CALZADO');

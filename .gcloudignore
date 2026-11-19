@@ -1,6 +1,7 @@
 .gcloudignore
 .git
 .next
+.next-*
 .cache
 node_modules
 .env*
@@ -17,3 +18,11 @@ deploy/cloud-run.env.json
 *.tsbuildinfo
 **/*.test.mjs
 scripts
+**/*.test.ps1
+deploy/*.env.json
+AGENTS.md
+CLAUDE.md
+**/*.md
+sql
+**/test-results
+**/playwright-report

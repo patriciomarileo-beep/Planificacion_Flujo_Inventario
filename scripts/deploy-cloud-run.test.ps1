@@ -38,6 +38,7 @@ function New-DeploymentFixture([string]$ExistingUrl = '', [string]$Fail = '') {
     [System.IO.File]::WriteAllText($testEnvFile, (@{
         GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com'
         GOOGLE_CLOUD_PROJECT = 'bigquery-test-project'
+        BIGQUERY_IMPERSONATE_SERVICE_ACCOUNT = 'data@deployment-test-project.iam.gserviceaccount.com'
         ALLOWED_EMAIL_DOMAIN = 'forus.cl'
     } | ConvertTo-Json))
 }
@@ -49,6 +50,11 @@ $options = @{
 }
 
 try {
+    New-DeploymentFixture
+    & $deployScript @options -ValidateOnly *> $null
+    Assert-Deployment ($global:cloudRunDeploymentTest.Calls.Count -eq 0) 'ValidateOnly no debe acceder a GCP.'
+    Write-Output 'OK: validacion local sin consultar ni modificar recursos.'
+
     New-DeploymentFixture
     & $deployScript @options -AllowUnauthenticated *> $null
     $calls = $global:cloudRunDeploymentTest.Calls
@@ -100,6 +106,16 @@ try {
         Assert-Deployment ($failed -and $global:cloudRunDeploymentTest.Calls.Count -eq 0) 'La configuracion invalida debe rechazarse antes de llamar a GCP.'
     }
     Write-Output 'OK: rechaza identificadores de ejemplo y secretos en el archivo de variables.'
+    foreach ($invalidDataAccount in @('', 'data@your-gcp-project.iam.gserviceaccount.com', $options.ServiceAccount)) {
+        New-DeploymentFixture
+        $config = Get-Content -LiteralPath $testEnvFile -Raw | ConvertFrom-Json
+        $config.BIGQUERY_IMPERSONATE_SERVICE_ACCOUNT = $invalidDataAccount
+        [System.IO.File]::WriteAllText($testEnvFile, ($config | ConvertTo-Json))
+        $failed = $false
+        try { & $deployScript @options *> $null } catch { $failed = $true }
+        Assert-Deployment ($failed -and $global:cloudRunDeploymentTest.Calls.Count -eq 0) 'Debe exigir una cuenta de datos real y distinta antes de desplegar.'
+    }
+    Write-Output 'OK: rechaza configuracion sin Drive y la autoimpersonacion de la cuenta de ejecucion.'
 }
 finally {
     Remove-Item -LiteralPath $testEnvFile -Force

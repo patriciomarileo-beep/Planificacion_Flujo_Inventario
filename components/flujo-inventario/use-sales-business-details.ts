@@ -13,11 +13,13 @@ export function useSalesBusinessDetails(expanded: boolean, source: ToolboxSalesR
   const revision = usePlanningRevision('toolbox');
   const key = source ? JSON.stringify([source.brand, source.className, source.year,
     source.scenarios.map(item => [item.scenario, item.executionDate]), source.cacheVersion, revision]) : '';
-  const response = responses[key] ?? null;
+  const freshResponse = responses[key] ?? null;
+  const response = freshResponse ?? (source ? Object.values(responses).reverse().find(body =>
+    body.brand === source.brand && body.className === source.className && body.year === source.year) ?? null : null);
   const error = failure?.key === key ? failure.message : null;
   useEffect(() => {
     if (!expanded) { if (error) setFailure(null); return; }
-    if (!source || response || error || !planningDataCache.isCurrent(source.cacheVersion, 'toolbox')) return;
+    if (!source || freshResponse || error || !planningDataCache.isCurrent(source.cacheVersion, 'toolbox')) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ marca: source.brand, clase: source.className, anio: String(source.year), detalle: 'negocio' });
     planningFetch(`/api/flujo-inventario-sales?${params}`, attempt > 0)
@@ -34,10 +36,13 @@ export function useSalesBusinessDetails(expanded: boolean, source: ToolboxSalesR
         }
         return body as ToolboxSalesResponse;
       })
-      .then(body => { if (!controller.signal.aborted) setResponses(current => ({ ...current, [key]: body })); })
+      .then(body => { if (!controller.signal.aborted) setResponses(current => ({
+        ...Object.fromEntries(Object.entries(current).filter(([, previous]) => previous.brand !== body.brand
+          || previous.className !== body.className || previous.year !== body.year)), [key]: body,
+      })); })
       .catch((reason: unknown) => { if (!controller.signal.aborted) setFailure({ key, message: reason instanceof Error ? reason.message : 'Error al leer el detalle.' }); });
     return () => controller.abort();
-  }, [expanded, source, response, error, key, attempt]);
+  }, [expanded, source, freshResponse, error, key, attempt]);
   // Totals always come from the original source; detail responses supply child rows only.
   const combined = source && response ? { ...source, scenarios: source.scenarios.map(item => ({ ...item,
     businessDetails: response.scenarios.find(detail => detail.scenario === item.scenario)?.businessDetails ?? [],

@@ -31,6 +31,13 @@ export function availableHistoricalYears(history: InventoryMonth[]): number[] {
     .map((row) => row.year))].sort((a, b) => b - a);
 }
 
+export function availableComparisonYears(history: InventoryMonth[], scenarioMonths: readonly ScenarioMonth[], selectedYear: number): number[] {
+  const planYears = scenarioMonths.filter(row => Number.isInteger(row.year)
+    && [row.sales, row.cost, row.closing].some(value => typeof value === 'number' && Number.isFinite(value))).map(row => row.year);
+  return [...new Set([...availableHistoricalYears(history), ...planYears])]
+    .filter(year => year < selectedYear && year >= selectedYear - 3).sort((a, b) => b - a);
+}
+
 export function historicalComparison(history: InventoryMonth[], year: number, month: number, indicator: HistoricalIndicator): HistoricalDaysComparison {
   if (indicator === 'days') return historicalInventoryDays(history, year, month);
   const matches = history.filter((row) => row.source === 'bigquery' && row.year === year && row.month === month);

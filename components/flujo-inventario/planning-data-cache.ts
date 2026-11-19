@@ -1,19 +1,25 @@
-type Source = 'history' | 'toolbox';
+type Source = 'history' | 'toolbox' | 'purchases';
 type Versions = Partial<Record<Source, string>>;
 interface CachedBody { source?: string; cacheVersion?: string | null; error?: string; [key: string]: unknown }
 interface Entry { value?: CachedBody; pending?: Promise<CachedBody>; used: number }
 export const PLANNING_REVALIDATE_MS = 30_000;
+export class PlanningRequestError extends Error {
+  public status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
+}
 
 export function planningSources(url: string): Source[] {
-  return url.startsWith('/api/inventory-brand-plan') ? ['history', 'toolbox']
+  return url.startsWith('/api/inventory-collection-purchases') ? ['purchases']
+    : url.startsWith('/api/inventory-receipts') ? ['history', 'purchases']
+    : url.startsWith('/api/inventory-brand-plan') ? ['history', 'toolbox']
     : url.startsWith('/api/inventory-history') ? ['history'] : ['toolbox'];
 }
 
-export function createPlanningDataCache(fetcher: typeof fetch = fetch) {
+export function createPlanningDataCache(fetcher: typeof fetch = fetch, requestTimeoutMs = 60_000) {
   const entries = new Map<string, Entry>();
   const unverified = new Set<Source>();
   const listeners = new Set<() => void>();
-  const revisions = { history: 0, toolbox: 0 };
+  const revisions = { history: 0, toolbox: 0, purchases: 0 };
   let versions: Versions = {}, error: string | null = null, denied = false;
   let versionRequest: Promise<void> | null = null;
   const notify = () => listeners.forEach(listener => listener());
@@ -30,8 +36,26 @@ export function createPlanningDataCache(fetcher: typeof fetch = fetch) {
   const signature = (url: string) => planningSources(url).map(source => revisions[source]).join('|');
   const authFailure = () => {
     if (denied) return;
-    denied = true; entries.clear(); unverified.clear(); versions = {}; invalidate(['history', 'toolbox']);
+    denied = true; entries.clear(); unverified.clear(); versions = {}; invalidate(['history', 'toolbox', 'purchases']);
   };
+  async function fetchBody(url: string, timeoutMs: number) {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        (async () => {
+          const response = await fetcher(url, { cache: 'no-store', signal: controller.signal });
+          return { response, body: await response.json() as CachedBody };
+        })(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new PlanningRequestError('La consulta tardó demasiado. Vuelve a intentarlo.', 408));
+            controller.abort();
+          }, timeoutMs);
+        }),
+      ]);
+    } finally { clearTimeout(timer); }
+  }
   async function read(url: string, force = false): Promise<CachedBody> {
     const parsed = new URL(url, 'http://local');
     force ||= parsed.searchParams.get('actualizar') === '1';
@@ -45,10 +69,10 @@ export function createPlanningDataCache(fetcher: typeof fetch = fetch) {
     const pending = (async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
         const generation = signature(key);
-        const response = await fetcher(requestUrl, { cache: 'no-store' });
-        const body = await response.json() as CachedBody;
+        const { response, body } = await fetchBody(requestUrl,
+          key === '/api/inventory-history/options' ? Math.min(requestTimeoutMs, 20_000) : requestTimeoutMs);
         if (response.status === 401 || response.status === 403) authFailure();
-        if (!response.ok) throw new Error(body.error || 'No se pudieron leer los datos de planificación.');
+        if (!response.ok) throw new PlanningRequestError(body.error || 'No se pudieron leer los datos de planificación.', response.status);
         if (generation !== signature(key)) continue; // A late response must not restore an invalidated version.
         if (body.source !== 'bigquery') throw new Error('Origen de datos de planificación inválido.');
         if (typeof body.cacheVersion === 'string') {
@@ -77,14 +101,14 @@ export function createPlanningDataCache(fetcher: typeof fetch = fetch) {
     if (versionRequest) return versionRequest;
     versionRequest = (async () => {
       try {
-        const response = await fetcher('/api/flujo-inventario-version', { cache: 'no-store' });
-        const body = await response.json();
+        const { response, body: value } = await fetchBody('/api/flujo-inventario-version', requestTimeoutMs);
+        const body = value as { versions?: Versions; error?: string };
         if (response.status === 401 || response.status === 403) authFailure();
         if (!response.ok || !body.versions?.history || !body.versions?.toolbox) throw new Error(body.error || 'No se pudieron comprobar las actualizaciones de BigQuery.');
         const recovering = error !== null;
         denied = false; error = null;
         const changed = merge(body.versions);
-        const refresh: Source[] = recovering ? ['history', 'toolbox'] : [...new Set([...changed, ...unverified])];
+        const refresh: Source[] = recovering ? ['history', 'toolbox', 'purchases'] : [...new Set([...changed, ...unverified])];
         unverified.clear();
         if (refresh.length) invalidate(refresh);
         notify();
@@ -95,12 +119,13 @@ export function createPlanningDataCache(fetcher: typeof fetch = fetch) {
     })().finally(() => { versionRequest = null; });
     return versionRequest;
   };
-  return { read, poll, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  return { read, poll, accessDenied: () => denied, denyAccess: authFailure,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     isCurrent: (version: string | null | undefined, source: Source) => {
       if (!versions[source]) return true;
       try { return typeof version === 'string' && JSON.parse(version)[source] === versions[source]; } catch { return false; }
     },
-    revision: (source: Source | 'all') => source === 'all' ? `${revisions.history}|${revisions.toolbox}` : String(revisions[source]),
+    revision: (source: Source | 'all') => source === 'all' ? `${revisions.history}|${revisions.toolbox}|${revisions.purchases}` : String(revisions[source]),
     versionError: () => error };
 }
 

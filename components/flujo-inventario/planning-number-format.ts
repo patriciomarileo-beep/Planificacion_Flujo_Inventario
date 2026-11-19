@@ -9,8 +9,12 @@ export function formatPlanningMoney(value: number, decimals: MoneyDecimals): str
   return moneyFormats[decimals].format(displayedValue);
 }
 const percentFormat = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const ratioFormat = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export function formatPlanningPercent(value: number): string {
   return percentFormat.format(Object.is(value, -0) ? 0 : value);
+}
+export function formatPlanningRatio(value: number): string {
+  return ratioFormat.format(Object.is(value, -0) ? 0 : value);
 }
 export function formatPlanningMargin(value: number): string {
   return formatPlanningPercent(value);

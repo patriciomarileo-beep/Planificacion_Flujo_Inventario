@@ -9,7 +9,7 @@ registerHooks({ resolve(specifier, context, next) {
 } });
 const { previousYearSalesReference, scenarioYearMonths } = await import('./scenario-year.ts');
 import { buildProjectionContext, simulateInventory } from './projection-model.ts';
-import { defaultToolboxSalesScenario, toolboxScenarioSales } from '../../lib/flujo-inventario-sales.ts';
+import { defaultToolboxSalesScenario, toolboxScenarioSales, toolboxScenarioMargins } from '../../lib/flujo-inventario-sales.ts';
 
 const observed = (year, month, overrides = {}) => ({
   year, month, opening: 100, receipts: 60, adjustments: 0, sales: 100,
@@ -19,6 +19,16 @@ const observed = (year, month, overrides = {}) => ({
 const history = [2025, 2026].flatMap(year => Array.from({ length: year === 2026 ? 7 : 12 }, (_, index) => observed(year, index + 1)));
 const inputs = { growth: 0, margin: 40, manualOpening: null, salesBases: {}, receipts: {}, adjustments: {} };
 const calendar = Array.from({ length: 12 }, (_, index) => index + 1);
+
+test('receipts sources complete observed 2026 months without changing actual stock, and stay restricted to 2026/2027',()=>{
+  const source={'2026-1':{value:234.56789,origin:'COMPRA del mes'},'2026-2':{value:null,origin:'Ingreso pendiente'},'2025-1':{value:9999,origin:'No aplicar'}};
+  const rows=scenarioYearMonths([],history,2026,{},{},{},source);
+  assert.equal(rows[0].receipts,234.56789);assert.equal(rows[0].receiptsOrigin,'COMPRA del mes');
+  assert.equal(rows[0].closing,100);assert.equal(rows[0].readOnly,true);
+  assert.equal(rows[0].adjustments,100-100-234.56789+60);
+  assert.equal(rows[1].receipts,null);assert.equal(rows[1].adjustments,null);
+  assert.equal(scenarioYearMonths([],history,2025,{},{},{},source)[0].receipts,60);
+});
 
 test('current year displays January-December around a July simulation base', () => {
   const simulation = simulateInventory(buildProjectionContext(history), inputs);
@@ -199,4 +209,63 @@ test('calendar months without REAL use the sourced margin and provenance even be
   assert.equal(rows[10].margin,null);
   assert.equal(rows[8].margin,40);
   assert.equal(rows[9].closing,100);
+});
+
+test('the monthly sheet uses YEARFR for estimated margin in an earlier month with no REAL, keeping the margin of actual months',()=>{
+  const response={year:2026,scenarios:[
+    {scenario:'2026E',months:[{month:1,realRecords:1,totalSales:100,cost:-60},
+      {month:2,realRecords:0,totalSales:100,cost:-99}]},
+    {scenario:'2026_E',months:[{month:2,totalSales:100,cost:-90}]},
+    {scenario:'2026FR',executionDate:'2026-11-18',months:[{month:2,totalSales:200,cost:-100}]},
+  ]};
+  const margins=toolboxScenarioMargins(response,'2026_E',2026,{year:2026,month:10});
+  const rows=scenarioYearMonths([],calendar.map(month=>observed(2026,month)),2026,{}, {},margins);
+  assert.equal(rows[0].margin,40);
+  assert.equal(rows[1].margin,50);
+  assert.ok(rows[1].marginOrigin.includes('ANO_2 2026FR'));
+  assert.equal(rows[1].readOnly,true);
+  assert.equal(rows[2].margin,null);
+  assert.ok(rows[2].marginOrigin.includes('ANO_2 2026E'));
+});
+
+test('future planning sheets calculate pending estimated margins from the projected sales source, preserving manual margins',()=>{
+  for(const year of [2027,2028,2029]){
+    const response={year,scenarios:[{scenario:`${year}_E`,executionDate:'2026-11-18',months:calendar.map(month=>({
+      month,sales:200,totalSales:200,cost:-120,realRecords:0,
+    }))}]};
+    const boundary={year:2026,month:10}, scenario=defaultToolboxSalesScenario(response);
+    const sourcedSales=toolboxScenarioSales(response,scenario,year,boundary);
+    const sourcedMargins=toolboxScenarioMargins(response,scenario,year,boundary);
+    const simulation=simulateInventory(buildProjectionContext(history),{...inputs,sourcedSales,sourcedMargins,
+      monthlyMargins:{[`${year}-2`]:25},manualMargin:false});
+    const rows=scenarioYearMonths(simulation.months,history,year,sourcedSales,{},sourcedMargins);
+    assert.equal(rows.length,12);
+    assert.ok(rows.every(row=>row.margin===(row.month===2?25:40)));
+    assert.ok(rows.filter(row=>row.month!==2).every(row=>row.marginOrigin.includes(`ANO_2 ${year}_E`)));
+    const manual=simulateInventory(buildProjectionContext(history),{...inputs,sourcedSales,sourcedMargins,margin:35,manualMargin:true});
+    assert.ok(scenarioYearMonths(manual.months,history,year,sourcedSales,{},sourcedMargins).every(row=>row.margin===35));
+  }
+});
+
+test('the September stock base keeps October REAL sales and margin when FR starts in November, completing the annual Dashboard',async()=>{
+  const {toolboxScenarioCosts}=await import('../../lib/flujo-inventario-sales.ts');
+  const {monthlySheetCommercialData}=await import('./monthly-sheet-commercial-data.ts');
+  const {buildDashboardCommercialSummary}=await import('./dashboard-commercial-summary-model.ts');
+  const point=(month,sales,cost,realRecords)=>({month,sales,totalSales:sales,cost,realCost:realRecords?cost:null,realRecords,records:1});
+  const response={year:2026,scenarios:[
+    {scenario:'2026E',months:calendar.map(month=>point(month,100,-40,month<=10?1:0))},
+    {scenario:'2026FR',months:[point(11,200,-60,0),point(12,300,-120,0)]},
+  ]};
+  const history=calendar.slice(0,9).map(month=>observed(2026,month));
+  const boundary={year:2026,month:10}, sourcedSales=toolboxScenarioSales(response,'2026_E',2026,boundary),
+    sourcedCosts=toolboxScenarioCosts(response,'2026_E',2026,boundary),sourcedMargins=toolboxScenarioMargins(response,'2026_E',2026,boundary);
+  const simulation=simulateInventory(buildProjectionContext(history),{...inputs,margin:85,sourcedSales,sourcedCosts,sourcedMargins});
+  const rows=scenarioYearMonths(simulation.months,history,2026,sourcedSales,sourcedCosts,sourcedMargins);
+  assert.equal(rows[9].sales,100);assert.equal(rows[9].margin,60);
+  assert.equal(rows[10].sales,200);assert.equal(rows[11].sales,300);
+  const data=monthlySheetCommercialData({year:2026,rows,scenarioMonths:simulation.months,history,sourcedSales,sourcedCosts,sourcedMargins});
+  const summary=buildDashboardCommercialSummary({...data,cutoffMonth:10,winterMonths:[1,2,3,4,5,6],summerMonths:[7,8,9,10,11,12]});
+  assert.equal(summary.annual[0].values[0],1500);
+  assert.ok(Number.isFinite(summary.annual[1].values[0]));
+  assert.equal(summary.progress[0].values[0],1000);assert.equal(summary.progress[1].values[0],500);
 });
