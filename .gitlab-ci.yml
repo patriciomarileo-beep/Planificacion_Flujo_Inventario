@@ -1,0 +1,19 @@
+include:
+  - project: forus-corp/planificacion-comercial/ci-templates
+    ref: v2
+    file: cloud-run-deploy.yml
+
+variables:
+  CLOUD_RUN_TYPE: "service"
+  CLOUD_RUN_NAME: "plan-flujo-financiero"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+pruebas:
+  stage: test
+  image: node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
+  needs: []
+  script:
+    - npm ci --no-audit --no-fund
+    - npm run lint
+    - node --test $(find . -name "*.test.mjs" -not -path "./node_modules/*" -not -name "*.integration.test.mjs")
+    - npm run build
