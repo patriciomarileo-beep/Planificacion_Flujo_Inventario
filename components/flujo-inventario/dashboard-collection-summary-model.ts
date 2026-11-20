@@ -1,13 +1,25 @@
 import type { CollectionPurchases } from '@/lib/inventory-collection-purchases';
 
+const isAsciiDigit = (char: string) => char >= '0' && char <= '9';
+function seasonSuffix(collection: string, season: 'VERANO' | 'INVIERNO'): string | undefined {
+  const prefix = collection.slice(0, season.length);
+  if (prefix.length !== season.length) return undefined;
+  const sameLetters = Array.from(prefix).every((char, index) => char === season.charAt(index) || char === season.charAt(index).toLowerCase());
+  return sameLetters ? collection.slice(season.length).trimStart() : undefined;
+}
+function hasSeasonYear(collection: string, season: 'VERANO' | 'INVIERNO'): boolean {
+  const suffix = seasonSuffix(collection, season);
+  return suffix !== undefined && suffix.length === 4 && Array.from(suffix).every(isAsciiDigit);
+}
 export function collectionPurchaseMonths(collection: string, fullYear = false): number[] {
-  const start = !fullYear && /^VERANO\s*\d{4}$/i.test(collection) ? 7 : 1;
-  const count = !fullYear && /^(INVIERNO|VERANO)\s*\d{4}$/i.test(collection) ? 6 : 12;
+  const summer = !fullYear && hasSeasonYear(collection, 'VERANO');
+  const start = summer ? 7 : 1;
+  const count = !fullYear && (summer || hasSeasonYear(collection, 'INVIERNO')) ? 6 : 12;
   return Array.from({ length: count }, (_, index) => start + index);
 }
 export function defaultPurchaseCollection(collections: readonly CollectionPurchases[], year: number): string {
-  return collections.find(item => new RegExp(`^VERANO\\s*${year}$`, 'i').test(item.collection))?.collection
-    ?? collections.find(item => new RegExp(`^INVIERNO\\s*${year}$`, 'i').test(item.collection))?.collection
+  return collections.find(item => seasonSuffix(item.collection, 'VERANO') === String(year))?.collection
+    ?? collections.find(item => seasonSuffix(item.collection, 'INVIERNO') === String(year))?.collection
     ?? collections.find(item => item.collection.endsWith(String(year)))?.collection ?? collections[0]?.collection ?? '';
 }
 const sum = (values: Array<number | null>) => {
