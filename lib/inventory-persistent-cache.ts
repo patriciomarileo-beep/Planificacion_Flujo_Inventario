@@ -6,7 +6,8 @@ import type { InventoryCachedResponse, InventoryResponseStore } from './inventor
 // Each API supplies its own schema namespace. Data is checked against fresh BigQuery metadata before reuse.
 export function createInventoryDiskStore(namespace: string, capacity = 150,
   root = join(process.cwd(), '.cache', 'inventory-data-v1')): InventoryResponseStore {
-  if (!/^[a-z0-9-]+$/.test(namespace)) throw new Error('Invalid inventory cache namespace');
+  const validNamespace = namespace.length > 0 && Array.from(namespace).every(char => (char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') || char === '-');
+  if (!validNamespace) throw new Error('Invalid inventory cache namespace');
   const directory = join(root, namespace);
   const filename = (key: string) => join(directory, createHash('sha256').update(key).digest('hex') + '.json');
   let pruning: Promise<void> | null = null;

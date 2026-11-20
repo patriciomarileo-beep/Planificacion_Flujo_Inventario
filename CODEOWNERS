@@ -1,0 +1,4 @@
+[Plataforma] @forus-corp/devops
+/CODEOWNERS
+/.gitlab-ci.yml
+Dockerfile*
