@@ -2,3 +2,5 @@
 /CODEOWNERS
 /.gitlab-ci.yml
 Dockerfile*
+/AGENTS.md
+/CLAUDE.md

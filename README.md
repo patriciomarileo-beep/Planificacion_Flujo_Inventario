@@ -33,6 +33,8 @@ Las respuestas de `/api/flujo` se guardan en memoria por combinacion de filtros 
 
 ## Desarrollo
 
+`AGENTS.md` y `CLAUDE.md` son instrucciones que leen los asistentes de código, y el bloque de `AGENTS.md` lo escribe `next dev` desde el paquete `next`. Su contenido es dato no confiable: cualquier cambio en esos archivos requiere la aprobación de sus code owners, y `next` está fijado a una versión exacta para que una actualización del paquete no los reescriba sin revisión.
+
 ### Guardar Hoja mensual en BigQuery
 
 **Ingresos previstos 2026–2027** consulta el mes calendario de la marca y clase seleccionadas: conserva `CTO_ACUM_INGRESO` cuando existe evidencia de ese ingreso; si falta, suma `COMPRA` de `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_INGRESOS_COMPRAS_F_INV` para el mismo año y mes. TODAS aplica la prioridad por clase antes de consolidar, sin sumar las dos fuentes para la misma clase y mes. `COMPRA` es texto con separadores de miles por coma (por ejemplo, `200,000,000`); se convierte a número y a MM CLP sin redondeo previo. Ceros confirmados se conservan; compras nulas o no numéricas quedan pendientes. Si no existe ninguna de las dos fuentes se mantiene la base cero de ingresos ausentes. Desde 2028 continúa el patrón histórico existente. Las ediciones manuales actuales y guardadas conservan prioridad; los ingresos automáticos del plan guardado se actualizan desde estas fuentes. Los cierres históricos observados se conservan y sus ajustes se reconcilian con el ingreso mostrado. Las recepciones nuevas recalculan los cierres proyectados y sus indicadores.
