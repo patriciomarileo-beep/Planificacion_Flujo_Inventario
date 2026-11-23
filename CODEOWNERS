@@ -4,3 +4,11 @@
 Dockerfile*
 /AGENTS.md
 /CLAUDE.md
+
+[Aplicación] @Patricio_Marileo @forus-corp/devops
+/app/
+/lib/
+/deploy/
+/scripts/
+/sql/
+/next.config.ts
