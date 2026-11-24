@@ -74,7 +74,7 @@ export function UserAdministration({ currentEmail }: { currentEmail: string }) {
   const selectedCount = brands.filter(brand => availableBrands.includes(brand)).length;
   return <section className={styles.module} aria-labelledby="admin-title">
     <header className={styles.heading}>
-      <div><span className={styles.eyebrow}>Control de acceso</span><h2 id="admin-title">Usuarios y permisos</h2>
+      <div><span className={styles.eyebrow}>Control de acceso</span><h1 id="admin-title">Usuarios y permisos</h1>
         <p>{selectedEmail ? 'Configura el rol y las marcas disponibles para este usuario.' : 'Selecciona una persona activa para administrar su acceso al portal.'}</p></div>
       <span className={styles.adminBadge}><ShieldCheck size={16} aria-hidden="true" />Administración</span>
     </header>

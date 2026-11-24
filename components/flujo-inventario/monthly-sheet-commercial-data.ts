@@ -5,7 +5,10 @@ import type { ScenarioMonth } from './projection-model';
 import { scenarioYearMonths } from './scenario-year';
 import { dashboardBudgetCosts } from './dashboard-cost-summary-model';
 
-export interface CommercialMonth { year: number; month: number; sales: number | null; cost: number | null; margin: number | null }
+export interface CommercialMonth {
+  year: number; month: number; sales: number | null; cost: number | null; margin: number | null;
+  salesOrigin?: string; costOrigin?: string; marginOrigin?: string;
+}
 export interface MonthlySheetCommercialData {
   year: number;
   current: readonly CommercialMonth[];
@@ -45,5 +48,6 @@ export function monthlySheetComparison(data: MonthlySheetCommercialData, year: n
   const rows = year === data.year ? data.current : year === data.year - 1 ? data.previous : year === data.year - 2 ? data.older : [];
   const matches = rows.filter(row => row.year === year && row.month === month);
   const value = matches.length === 1 && finite(matches[0][field]) ? matches[0][field] : null;
-  return { value, comparable: true, reason: `Hoja mensual ${year}, mes ${month}. Mismos valores utilizados en Dashboard; incluye el plan guardado y las ediciones disponibles.` };
+  const origin = matches.length === 1 ? matches[0][field === 'sales' ? 'salesOrigin' : field === 'cost' ? 'costOrigin' : 'marginOrigin'] : undefined;
+  return { value, comparable: true, reason: `Hoja mensual ${year}, mes ${month}. Mismos valores utilizados en Dashboard; incluye el plan guardado y las ediciones disponibles.${origin ? ' Procedencia: ' + origin : ''}` };
 }

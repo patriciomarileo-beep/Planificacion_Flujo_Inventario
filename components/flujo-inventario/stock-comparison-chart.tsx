@@ -26,7 +26,7 @@ export function MonthlyComparisonChart({ rows, previousRows, year, kind }: {
   const scale = planningChartScale([...rows, ...previousRows].map(row => row.value));
   const title = kind === 'stock' ? 'Stock final proyectado' : 'Días Financieros';
   const unit = kind === 'stock' ? 'MM CLP' : 'días';
-  const left = 22, right = 1098, top = 34, bottom = hasData ? 270 : 80;
+  const left = 16, right = 624, top = 34, bottom = hasData ? 270 : 80;
   const columnWidth = (right - left) / 12, barWidth = columnWidth * 0.78;
   const x = (month: number) => left + (month - 0.5) * columnWidth;
   const y = (value: number) => bottom - (value - scale.minimum) / (scale.maximum - scale.minimum) * (bottom - top);
@@ -53,7 +53,7 @@ export function MonthlyComparisonChart({ rows, previousRows, year, kind }: {
       </div>
       {!hasData && <p className={styles.planningChartEmpty}>Sin valores de {kind === 'stock' ? 'stock final' : 'Días Financieros'} disponibles para {year} y {year - 1}.</p>}
       <div className={styles.planningChartScroll} role="region" aria-label={`${title} mensual ${year} y ${year - 1}`} tabIndex={0}>
-        <svg ref={svgRef} viewBox={`0 0 1120 ${bottom + 48}`} className={styles.stockComparisonSvg} role="group" aria-label={`${kind === 'stock' ? 'Stock final' : title} en ${unit}. Columnas superpuestas de ${year} y ${year - 1}.`}>
+        <svg ref={svgRef} viewBox={`0 0 640 ${bottom + 48}`} className={styles.stockComparisonSvg} role="group" aria-label={`${kind === 'stock' ? 'Stock final' : title} en ${unit}. Columnas superpuestas de ${year} y ${year - 1}.`}>
           <line x1={left} x2={right} y1={y(0)} y2={y(0)} className={styles.stockComparisonBaseline} />
           {rows.map((row, index) => {
             const current = row.value, prior = previousRows[index].value;
@@ -66,7 +66,7 @@ export function MonthlyComparisonChart({ rows, previousRows, year, kind }: {
               : zero - Math.min(Math.max(priorHeight / 2, 12), 18);
             const currentLabelY = current !== null && current < 0 ? Math.max(y(current), y(Math.min(prior ?? 0, 0))) + 20
               : Math.min(y(Math.max(current ?? 0, prior ?? 0)) - 13, priorLabelY - 24);
-            const priorLabel = label(prior), badgeWidth = Math.min(barWidth - 6, Math.max(28, priorLabel.length * 7 + 12));
+            const priorLabel = label(prior), badgeWidth = Math.min(columnWidth - 4, Math.max(28, priorLabel.length * 7 + 12));
             const description = `${MONTHS[row.month - 1]}: ${year} ${format(current)}; ${year - 1} ${format(prior)}. ${unit}`;
             return <g key={row.month}>
               <title>{description}</title>

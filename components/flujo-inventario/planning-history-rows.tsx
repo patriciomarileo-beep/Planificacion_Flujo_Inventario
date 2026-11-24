@@ -12,6 +12,7 @@ import { calculatePlanningFinancialDays, planningFinancialDaysCell, planningFina
 import { calculatePlanningCoverageDays, planningCoverageDaysCell, planningCoveragePeriodCells, PLANNING_COVERAGE_DAYS_FORMULA } from './planning-coverage-days';
 import { scenarioYearMonths } from './scenario-year';
 import type { ScenarioMonth } from './projection-model';
+import { planningActualOrigin } from './planning-actuals';
 
 interface DaysProps {
   years: number[];
@@ -35,7 +36,7 @@ export function PlanningDaysHistoryRows({ years, months, history, sourcedCosts, 
     const coverage = (month: number) => calculatePlanningCoverageDays(rows, year, month);
     const historical = (cell: MonthlyValueCell): MonthlyValueCell => ({ ...cell,
       provenance: (sheetReference ? `Hoja mensual ${year}, solo lectura. Stock final y salidas a costo del plan guardado o escenario disponible. `
-        : `Referencia histórica ${year}, solo lectura. Stock final histórico y las mismas salidas a costo de las filas de comparación (Toolbox para 2024 y 2025; histórico BigQuery para los demás años). `) + cell.provenance,
+        : `Referencia histórica ${year}, solo lectura. Stock final histórico. Salidas a costo de las fuentes mensuales de Toolbox cuando están disponibles, también para el año siguiente; histórico BigQuery para los demás meses. Los costos pendientes de Toolbox no se sustituyen por otra fuente. `) + cell.provenance,
     });
     const periods = indicator === 'financial-days' ? planningFinancialPeriodCells(financial) : planningCoveragePeriodCells(coverage);
     return <MonthlyPlanningReferenceRow key={year} row={{ id: `${year}-${indicator}`, label: String(year), months,
@@ -85,6 +86,7 @@ export function PlanningHistoryRows({ years, months, history, indicator, label, 
       cells: months.map((month) => {
         const result = read(month, indicator);
         return { kind: 'value', value: result.value, unit: indicator === 'margin' ? 'margin' : 'money',
+          originData: ['sales', 'margin', 'cost'].includes(indicator) ? planningActualOrigin(result.value, result.reason) : undefined,
           emptyLabel: result.comparable ? 'Sin dato' : 'No comparable',
           provenance: label + ': ' + MONTHS[month - 1] + ' ' + year + '. ' + result.reason };
       }),

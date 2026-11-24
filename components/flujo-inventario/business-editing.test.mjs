@@ -60,6 +60,85 @@ function props() {
 }
 const gridFor = value => PlanificacionFlujoInventario(value).props.children.find(child => child?.type === MonthlyPlanningGrid);
 
+test('REAL is identified per displayed monthly amount, including zero, without marking forecasts, manual edits or totals', () => {
+  const value = props();
+  const real = 'Toolbox · ANO_2 2027E · ORIGEN_DATO = REAL';
+  for (const row of value.rows.slice(0, 4)) {
+    row.salesOrigin = real; row.costOrigin = real; row.marginOrigin = real;
+  }
+  value.rows[1].sales = 0;
+  value.rows[2].sales = null;
+  value.monthlySales['2027-4'] = '321';
+  const before = structuredClone(value.rows);
+  const grid = gridFor(value), sales = grid.props.rows.find(row => row.id === 'sales');
+  assert.equal(sales.cells[0].originData, 'REAL', 'Historical readonly amount');
+  assert.equal(sales.cells[1].props.originData, 'REAL', 'Confirmed zero');
+  assert.equal(sales.cells[2].props.originData, undefined, 'Missing amount');
+  assert.equal(sales.cells[3].props.originData, undefined, 'Manual edit replaces the original source');
+  assert.equal(sales.cells[4].props.originData, undefined, 'Forecast without REAL evidence');
+  assert.equal(grid.props.rows.find(row => row.id === 'cost').cells[0].originData, 'REAL');
+  assert.equal(grid.props.rows.find(row => row.id === 'margin').cells[0].originData, 'REAL');
+  assert.equal(grid.props.rows.find(row => row.id === 'opening').cells[0].originData, undefined);
+  const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, grid));
+  assert.match(html, /Mes con datos REAL/);
+  assert.match(html, /data-origin-data="REAL"[^>]*title="Dato real/);
+  assert.doesNotMatch(html, /<td[^>]*data-origin-data="REAL"[^>]*data-(?:semester|annual)=/);
+  assert.deepEqual(value.rows, before, 'Source presentation never changes financial values');
+});
+
+test('the full REAL month column is identified from source evidence, even after manual edits, without shifting H1 or H2', () => {
+  const value = props();
+  const real = 'Toolbox · ANO_2 2027E · ORIGEN_DATO = REAL';
+  value.sourcedSales = Object.fromEntries([1, 6, 7, 12].map(month => [`2027-${month}`, { value: 0, origin: real }]));
+  value.monthlySales = { '2027-1': '123', '2027-6': '123', '2027-7': '123', '2027-12': '123' };
+  const grid = gridFor(value);
+  assert.deepEqual(grid.props.months.filter(month => month.originData === 'REAL').map(month => month.month), [1, 6, 7, 12]);
+  const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, grid));
+  const cols = html.match(/<colgroup>([\s\S]*?)<\/colgroup>/)[1].match(/<col\b[^>]*\/>/g);
+  assert.deepEqual(cols.flatMap((col, index) => col.includes('data-month-origin="REAL"') ? [index + 1] : []), [2, 7, 9, 14]);
+  for (const month of ['Ene', 'Jun', 'Jul', 'Dic']) assert.match(html, new RegExp('aria-label="' + month + '[^"]*Mes con datos REAL'));
+  assert.doesNotMatch(html, /<th[^>]*data-month-origin="REAL"[^>]*aria-label="TOTAL/);
+  const opening = grid.props.rows.find(row => row.id === 'opening');
+  assert.equal(opening.cells[0].originData, undefined, 'Column shading must not relabel calculated values as REAL');
+});
+
+test('comparison rows preserve the selected REAL provenance, including restored plans', () => {
+  const value = props();
+  const real = 'Plan guardado en BigQuery · Toolbox · ANO_2 2026E · ORIGEN_DATO = REAL';
+  const previous = value.rows.map(row => ({ ...row, year: 2026, salesOrigin: real, costOrigin: real, marginOrigin: real }));
+  value.scenarioMonths = previous;
+  value.commercialData = monthlySheetCommercialData({ year: value.year, rows: value.rows, scenarioMonths: previous, history: [] });
+  value.comparisonYears = [2026];
+  const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, gridFor(value)));
+  const comparison = html.match(/<tr[^>]*data-history-indicator="sales"[^>]*data-history-year="2026"[\s\S]*?<\/tr>/)?.[0];
+  assert.ok(comparison);
+  assert.equal((comparison.match(/data-origin-data="REAL"/g) ?? []).length, 12);
+  assert.match(comparison, /Procedencia: Plan guardado en BigQuery/);
+});
+
+test('business detail marks REAL only from its selected sources and removes it for manual business plans', () => {
+  const original = globalThis.__businessEditingSource;
+  const real = 'Toolbox · ANO_2 2027E · ORIGEN_DATO = REAL';
+  globalThis.__businessEditingSource = structuredClone({ rows: original.rows, costs: original.costs });
+  Object.assign(globalThis.__businessEditingSource, { loading: false, error: null, retry() {} });
+  try {
+    for (const details of [globalThis.__businessEditingSource.rows, globalThis.__businessEditingSource.costs]) {
+      for (const detail of details) detail.months['2027-1'].origin = real;
+    }
+    const value = props();
+    const read = () => gridFor(value).props.rows.find(row => row.id === 'sales').breakdown.find(row => row.label === 'ONLINE');
+    for (const field of ['sales', 'margin', 'cost']) {
+      const detail = gridFor(value).props.rows.find(row => row.id === field).breakdown.find(row => row.label === 'ONLINE');
+      assert.equal(detail.cells[0].originData, 'REAL', field + ': ' + detail.cells[0].provenance);
+      assert.equal(detail.cells[1].props.originData, undefined, 'Source without REAL evidence');
+    }
+    value.businessMonths['2027-1'] = [{ name: 'ONLINE', sales: 120, cost: 60, margin: 50 }];
+    assert.equal(read().cells[0].originData, undefined, 'Saved business edits supersede the source');
+  } finally {
+    globalThis.__businessEditingSource = original;
+  }
+});
+
 test('MARGEN CONTABLE divides Toolbox amounts by visible projected sales and weights period totals by their amounts', () => {
   const value = props(), before = structuredClone(value.rows);
   value.accountingMargin = { source: 'bigquery', table: 'Toolbox', brand: 'CATERPILLAR', className: 'CALZADO', year: 2027,
@@ -359,6 +438,36 @@ test('2028 and 2029 expose preceding plans and compare their actual monthly stoc
     }
     assert.deepEqual(value.scenarioMonths, before);
   }
+});
+
+test('2025 historical coverage uses available 2026 Toolbox costs across the twelve-month window, not legacy zero placeholders', () => {
+  const value = historicalProps();
+  value.comparisonYears = [2025];
+  value.history = value.history.map(row => row.year === 2026 && row.month >= 10 ? { ...row, cost: 0, quality: 'unverified' } : row);
+  const costs = [200, 250, 300];
+  for (let month = 1; month <= 12; month++) value.sourcedCosts[`2026-${month}`] = {
+    value: month < 10 ? 100 : costs[month - 10], origin: month <= 10 ? 'Toolbox 2026E · ORIGEN_DATO = REAL' : 'Toolbox 2026FR',
+  };
+  const before = structuredClone({ history: value.history, sources: value.sourcedCosts });
+  const reference = () => {
+    const element = gridFor(value).props.rows.find(row => row.id === 'coverage-days').references;
+    return element.type(element.props).find(row => row.props.row.label === '2025').props.row;
+  };
+  const coverage = reference();
+  for (const [index, total] of [[9, 1700], [10, 1650], [11, 1650]]) {
+    assert.ok(Math.abs(coverage.cells[index].value - 1000 / (total / 360)) < 1e-9);
+    assert.match(coverage.cells[index].provenance, /fuentes mensuales de Toolbox/);
+    assert.doesNotMatch(coverage.cells[index].provenance, /Costos pendientes|Se muestra 0/);
+  }
+  assert.equal(coverage.periodCells[2].value, coverage.cells[11].value);
+  assert.equal(coverage.periodCells.year.value, coverage.cells[11].value);
+  assert.deepEqual({ history: value.history, sources: value.sourcedCosts }, before);
+  value.sourcedCosts['2026-10'].value = null;
+  value.history = value.history.map(row => row.year === 2026 && row.month === 10 ? { ...row, cost: 9999, quality: 'observed' } : row);
+  assert.equal(reference().cells[9].value, null, 'An explicit missing Toolbox amount cannot inherit legacy cost');
+  assert.match(reference().cells[9].provenance, /Costos pendientes o duplicados: 10\/2026/);
+  value.sourcedCosts['2026-10'].value = 0;
+  assert.ok(Math.abs(reference().cells[9].value - 1000 / (1500 / 360)) < 1e-9, 'A confirmed Toolbox zero is usable');
 });
 
 test('historical days keep missing Toolbox amounts and next-year gaps pending without using projected costs', () => {

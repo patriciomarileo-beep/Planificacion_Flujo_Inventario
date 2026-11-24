@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpenText, ClipboardList, LayoutDashboard } from 'lucide-react';
 import { ALL_CLASSES_VALUE } from '@/lib/inventory-history-filter';
 import { TOTAL_BRAND_VALUE } from '@/lib/inventory-brand-plan';
@@ -19,7 +19,7 @@ type InventoryTab = 'planning' | 'dashboard' | 'detail';
 const collator = new Intl.Collator('es-CL');
 
 const TABS = [
-  { key: 'planning' as const, label: 'Planificación · Flujo de Inventario', icon: ClipboardList },
+  { key: 'planning' as const, label: 'Planificación', icon: ClipboardList },
   { key: 'dashboard' as const, label: 'Reportería', icon: LayoutDashboard },
   { key: 'detail' as const, label: 'Diccionario', icon: BookOpenText },
 ];
@@ -28,6 +28,8 @@ export function FlujoInventario() {
   const currentYear = new Date().getFullYear();
   const projectionYears = Array.from({ length: 4 }, (_, index) => currentYear + index);
   const [tab, setTab] = useState<InventoryTab>('planning');
+  const moduleRef = useRef<HTMLDivElement>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
   const [hasSelectedPlanningBrand, setHasSelectedPlanningBrand] = useState(false);
   const isPlanningView = tab === 'planning' || tab === 'dashboard';
   const requiresPlanningBrand = isPlanningView && !hasSelectedPlanningBrand;
@@ -52,6 +54,21 @@ export function FlujoInventario() {
 
   useEffect(() => { void preloadInventoryEntry(); }, []);
   useEffect(() => {
+    const moduleElement = moduleRef.current;
+    const filtersElement = filtersRef.current;
+    if (tab !== 'planning' || !moduleElement || !filtersElement) return;
+    const updateOffset = () => {
+      moduleElement.style.setProperty('--planning-filters-offset', `${Math.ceil(filtersElement.getBoundingClientRect().height) + 16}px`);
+    };
+    updateOffset();
+    const observer = new ResizeObserver(updateOffset);
+    observer.observe(filtersElement);
+    return () => {
+      observer.disconnect();
+      moduleElement.style.removeProperty('--planning-filters-offset');
+    };
+  }, [tab]);
+  useEffect(() => {
     if (!catalog || catalogLoading || catalogError || tab === 'detail' || requiresPlanningBrand) return;
     void preloadPlanningData(selectedIndividualBrand, projectionClass, projectionYear, projectionHistoricalYears);
   }, [catalog, catalogLoading, catalogError, selectedIndividualBrand, projectionClass, projectionYear, projectionHistoryKey, historyRevision, tab, requiresPlanningBrand]);
@@ -64,10 +81,8 @@ export function FlujoInventario() {
 
   if (planningDataCache.accessDenied()) return <div className={styles.warning} role="alert">Tu sesión o autorización cambió. <a href="/login">Volver a ingresar</a></div>;
 
-  return <PlanningDisplayProvider><div className={styles.module}>
-    <header className={styles.moduleHeader}>
-      <div><span className={styles.miniLabel}>Flujo Inventario</span><h2>Flujo de Inventario</h2><p>Planificación y simulación de inventario</p></div>
-    </header>
+  return <PlanningDisplayProvider><div ref={moduleRef} className={`${styles.module} ${tab === 'planning' ? styles.planningModule : ''}`}>
+    <h1 className={styles.srOnly}>Flujo de Inventario</h1>
 
     <div className={styles.tabs} role="tablist" aria-label="Formularios de Flujo de Inventario">
       {TABS.map(({ key, label, icon: Icon }) => <button key={key} id={`inventory-tab-${key}`} type="button" role="tab" aria-selected={tab === key} aria-controls={`inventory-panel-${key}`} className={tab === key ? styles.activeTab : ''} onClick={() => setTab(key)}><Icon size={16} aria-hidden="true" />{label}</button>)}
@@ -78,7 +93,7 @@ export function FlujoInventario() {
       {catalogError && <div className={styles.warning} role={'alert'}><p>{catalogError}</p><button className="secondary-button" type="button" onClick={retryCatalog}>Reintentar marcas</button></div>}
       {catalogRefreshError && <p role="status">No se pudo actualizar el catálogo. Se conservan las opciones disponibles. <button className="secondary-button" type="button" onClick={retryCatalog}>Reintentar</button></p>}
       {!catalogLoading && !catalogError && catalog?.length === 0 && <p className={styles.warning} role="status">No hay marcas disponibles para tu usuario. Revisa las marcas asignadas con un administrador.</p>}
-      <div className={styles.filters} aria-label={'Filtros de BigQuery y simulación'}>
+      <div ref={filtersRef} className={`${styles.filters} ${tab === 'planning' ? styles.stickyFilters : ''}`} aria-label={'Filtros de BigQuery y simulación'}>
         <BrandCombobox brands={brands} value={requiresPlanningBrand ? '' : selectedIndividualBrand}
           disabled={catalogLoading || Boolean(catalogError) || brands.length === 0}
           placeholder={catalogLoading ? 'Cargando marcas...' : catalogError ? 'Error de conexion' : brands.length === 0 ? 'Sin marcas disponibles' : 'Selecciona una marca'}
@@ -91,8 +106,6 @@ export function FlujoInventario() {
         <label>Clase<select value={requiresPlanningBrand ? '' : isPlanningAllClasses ? ALL_CLASSES_VALUE : selectedClass} disabled={requiresPlanningBrand || catalogLoading || Boolean(catalogError) || classes.length === 0} onChange={(event) => {
           const value = event.target.value;
           if (isPlanningView && value === ALL_CLASSES_VALUE) { setPlanningAllClasses(true); return; }
-          if (isPlanningView && value !== projectionClass && individualHasEdits
-            && !window.confirm('Cambiar clase reinicia la planificación individual actual. ¿Continuar?')) return;
           setPlanningAllClasses(false);
           setClassName(value);
         }}>
@@ -104,7 +117,7 @@ export function FlujoInventario() {
         <label>Año planificado<select value={projectionYear} disabled={requiresPlanningBrand} onChange={(event) => setProjectionYear(Number(event.target.value))}>
           {projectionYears.map((year) => <option key={year} value={year}>{year}</option>)}
         </select></label>
-        {isPlanningAllClasses && !requiresPlanningBrand && <p className={styles.filterStatus} role="status">
+        {tab === 'dashboard' && isPlanningAllClasses && !requiresPlanningBrand && <p className={styles.filterStatus} role="status">
           Todas las clases de {selectedIndividualBrand} · Consolidado de consulta · {projectionYear}.
         </p>}
       </div>

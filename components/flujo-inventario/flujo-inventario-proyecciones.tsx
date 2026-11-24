@@ -306,8 +306,6 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   </div>;
 
   return <div className={styles.panelStack}>
-    {allClasses && <p className={styles.planFootnote}>{ALL_CLASSES_LABEL} de {brand} · {selectedYear}. Vista consolidada de consulta basada en BigQuery. Los porcentajes y días se calculan sobre los importes consolidados. Los planes guardados y las ediciones individuales se consultan al seleccionar cada clase.</p>}
-    {annualPlan.plan && <p className={styles.planFootnote}>La Hoja mensual utiliza el plan anual guardado en BigQuery para {selectedYear}, {brand} / {className}. Puedes editar sus valores y guardar los cambios.</p>}
     {annualPlan.plan && error && <div className={styles.warning} role="status">{error} Se muestra la hoja guardada; las referencias históricas no están disponibles.</div>}
     {view === 'projection' && <p className={styles.planFootnote}>Ventas base {budgetYear}: PPTO (provisorio).
         {' '}Se conservan las ventas Toolbox de los escenarios seleccionados en Planificación y el arrastre de stock.
@@ -334,13 +332,7 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
       {warnings.length > 0 && <details className={styles.projectionWarnings}><summary>Advertencias del histórico ({warnings.length})</summary><ul>{warnings.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul></details>}
     </section>}
 
-    {view === 'planning' ? !allClasses && <details className={styles.advancedConfig}>
-      <summary className={styles.advancedSummary}>
-        <strong>Configuración avanzada de simulación</strong>
-        <small>Supuestos generales, meses puente y parámetros de proyección</small>
-      </summary>
-      <div className={styles.advancedContent}>{generalAssumptions}{bridgeSection}</div>
-    </details> : generalAssumptions}
+    {view === 'projection' && generalAssumptions}
 
     {view === 'projection' && <details className={styles.projectionReferences} open={Object.keys(context.salesReferences).length < 12}>
       <summary>Referencia mensual de ventas ({Object.keys(context.salesReferences).length}/12 meses con señal)</summary>
@@ -358,7 +350,6 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
 
     {incompleteCount > 0 && <div className={styles.warning} role="status">{incompleteCount} meses sin cierre calculable. Completa las referencias o supuestos pendientes; no se muestran KPI anuales incompletos.</div>}
     {negativeCount > 0 && <div className={styles.warning} role="status">Stock negativo en {negativeCount} meses simulados. No se aplicó corrección automática.</div>}
-    {!allClasses && selectedMonths.some((row) => row.readOnly) && <p className={styles.planFootnote}>Se muestran enero a diciembre. Antes del inicio de la simulación, los saldos históricos permanecen en solo lectura; la venta neta y las salidas a costo usan Toolbox. Los datos ausentes quedan pendientes, salvo ingresos previstos sin datos, que usan 0.</p>}
 
     {view === 'projection' && bridgeSection}
 

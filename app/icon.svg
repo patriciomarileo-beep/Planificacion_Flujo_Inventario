@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Flujo de Inventario · FORUS</title>
+  <rect width="64" height="64" rx="14" fill="#003b71"/>
+  <g fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m18 22 14-8 14 8v17l-14 8-14-8Z"/>
+    <path d="m18 22 14 8 14-8M32 30v17M25 18l14 8"/>
+  </g>
+  <path d="M12 47v8h40m-6-6 6 6-6 6" fill="none" stroke="#00a3df" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

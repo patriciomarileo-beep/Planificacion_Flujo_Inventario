@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import {
   Activity,
   CalendarDays,
@@ -15,6 +16,7 @@ import {
   XCircle,
   Warehouse,
   ShieldCheck,
+  UserRound,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -42,7 +44,7 @@ interface DashboardShellProps {
 
 const MENU_ITEMS: Array<{ id: ActiveMenu; label: string; icon: LucideIcon }> = [
   { id: 'administracion', label: 'Usuarios y permisos', icon: ShieldCheck },
-  { id: 'resumen', label: 'Resumen ejecutivo', icon: LayoutDashboard },
+  //{ id: 'resumen', label: 'Resumen ejecutivo', icon: LayoutDashboard },
   { id: 'flujo-inventario', label: 'Flujo Inventario', icon: Warehouse },
 ];
 const SUBTOTAL_ROW_KEYS = new Set(['total_initial_inventory', 'total_exits', 'total_final_stock', 'final_stock_usd']);
@@ -121,12 +123,11 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
   const dataCacheRef = useRef(new Map<string, FlujoInventarioResponse>());
   const loadRequestIdRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
-  const [activeMenu, setActiveMenu] = useState<ActiveMenu>('resumen');
-  const isInventoryModule = activeMenu === 'flujo-inventario' || activeMenu === 'administracion';
+  const [activeMenu, setActiveMenu] = useState<ActiveMenu>('flujo-inventario');
   const [data, setData] = useState<FlujoInventarioResponse | null>(null);
   const [filters, setFilters] = useState<DashboardFilters>({});
   const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const [otbPctInputs, setOtbPctInputs] = useState<Record<string, string>>({});
   const [savingOtbPctKey, setSavingOtbPctKey] = useState<string | null>(null);
   const [tcInputs, setTcInputs] = useState<Record<string, string>>({});
@@ -376,10 +377,12 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
     const requestedModule = new URLSearchParams(window.location.search).get('modulo');
     if (requestedModule === 'flujo-inventario' || (requestedModule === 'administracion' && role === 'ADMINISTRADOR')) {
       setActiveMenu(requestedModule);
-      setIsLoading(false);
       return;
     }
-    void loadData();
+    if (requestedModule === 'resumen') {
+      setActiveMenu('resumen');
+      void loadData();
+    }
   }, []);
 
   useEffect(() => {
@@ -401,13 +404,30 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <strong>Plan Flujo Financiero</strong>
-          <span>BigQuery Inventory Flow</span>
+      <header className="portal-header">
+        <div className="portal-masthead">
+          <div className="brand">
+            <span className="brand-company">
+              <Image className="brand-logo" src="/images/forus-logo.jpg" alt="FORUS · Consumer Fanatic" width={1352} height={610} sizes="(max-width: 720px) 96px, 132px" loading="eager" />
+            </span>
+            <div>
+              <strong>Plan Flujo Financiero</strong>
+              <span>Planificación y control de inventario</span>
+            </div>
+          </div>
+          <div className="portal-user">
+            <span className="portal-user-icon" aria-hidden="true"><UserRound size={18} /></span>
+            <div className="portal-user-details">
+              <span>{role.toLocaleLowerCase('es-CL')}</span>
+              <strong title={email}>{email}</strong>
+            </div>
+            <button className="portal-signout" type="button" onClick={handleLogout} aria-label="Cerrar sesión" title="Cerrar sesión">
+              <LogOut size={16} aria-hidden="true" />Salir
+            </button>
+          </div>
         </div>
 
-        <nav className="menu" aria-label="Menu principal">
+        <nav className="menu" aria-label="Menú principal">
           {MENU_ITEMS.filter(item => item.id !== 'administracion' || role === 'ADMINISTRADOR').map((item) => {
             const Icon = item.icon;
             return (
@@ -415,6 +435,7 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
                 key={item.id}
                 type="button"
                 className={`nav-button ${activeMenu === item.id ? 'active' : ''}`}
+                aria-current={activeMenu === item.id ? 'page' : undefined}
                 onMouseEnter={() => { if (item.id === 'flujo-inventario') void preloadInventoryEntry(); }}
                 onFocus={() => { if (item.id === 'flujo-inventario') void preloadInventoryEntry(); }}
                 onClick={() => {
@@ -428,27 +449,20 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
             );
           })}
         </nav>
-      </aside>
+      </header>
 
       <main className="main">
-        <header className="topbar">
+        {activeMenu === 'resumen' && <header className="topbar">
           <div>
-            <h1>{activeMenu === 'administracion' ? 'Usuarios y permisos' : activeMenu === 'flujo-inventario' ? 'Flujo de Inventario' : 'Flujo financiero de inventario'}</h1>
-            <p>{activeMenu === 'administracion' ? email : activeMenu === 'flujo-inventario' ? `${email} · Planificación, Reportería y Diccionario` : `${email} · ${data ? `Actualizado ${formatDate(data.updatedAt)}` : 'Cargando datos'}`}</p>
+            <h1>Resumen ejecutivo</h1>
+            {data && <p>Actualizado {formatDate(data.updatedAt)}</p>}
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-              {!isInventoryModule && (
-                <button className="secondary-button" type="button" onClick={() => loadData(filters, { force: true })} disabled={isLoading}>
-                  <RefreshCw size={16} aria-hidden="true" />
-                  Actualizar
-                </button>
-              )}
-            <button className="secondary-button" type="button" onClick={handleLogout}>
-              <LogOut size={16} aria-hidden="true" />
-              Salir
+          <div className="topbar-actions">
+            <button className="secondary-button" type="button" onClick={() => loadData(filters, { force: true })} disabled={isLoading}>
+              <RefreshCw size={16} aria-hidden="true" />Actualizar
             </button>
           </div>
-        </header>
+        </header>}
 
         <div className="content">
           {activeMenu === 'administracion' && role === 'ADMINISTRADOR' ? (
@@ -512,18 +526,6 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
               </section>
 
               <section className={`section ${activeMenu === 'resumen' ? 'active' : ''}`}>
-                <div className="section-header">
-                  <div>
-                    <p className="eyebrow">Resumen ejecutivo</p>
-                    <h2>Estado general del plan</h2>
-                    <p>Lectura sintetica de registros, periodo cubierto y principales montos detectados.</p>
-                  </div>
-                  <button className="secondary-button" type="button" onClick={() => loadData(filters, { force: true })}>
-                    <RefreshCw size={16} aria-hidden="true" />
-                    Refrescar
-                  </button>
-                </div>
-
                 <div className="finance-kpi-grid">
                   {financialKpis.map((metric) => {
                     const Icon = metric.icon;

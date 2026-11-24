@@ -42,11 +42,11 @@ export function DashboardFlujoInventario({ commercialData, collectionPurchases, 
 
   return <div className={`${styles.panelStack} ${styles.dashboardPanel}`}>
     <DashboardCommercialSummary data={sheet} cutoffMonth={6} />
-    <DashboardCostSummary year={year} rows={rows} previousRows={previousCalendar} olderRows={olderCalendar} budgetSource={budgetSource} />
     <div className={styles.dashboardSupportingGrid}>
       <DashboardCollectionPurchases year={year} state={collectionPurchases} />
       <DashboardFinancialSummary year={year} current={rows} previous={previousFinancialCalendar} older={olderFinancialCalendar} />
     </div>
     <PlanningCharts rows={rows} year={year} previousRows={previousCalendar} previousFinancialRows={previousFinancialCalendar} />
+    <DashboardCostSummary year={year} rows={rows} previousRows={previousCalendar} olderRows={olderCalendar} budgetSource={budgetSource} />
   </div>;
 }
