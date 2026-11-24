@@ -2,7 +2,7 @@
 
 import { Fragment, useId } from 'react';
 import type { ReactNode } from 'react';
-import { Calculator, ChevronDown, LockKeyhole, Pencil, RotateCcw, TriangleAlert } from 'lucide-react';
+import { BadgeCheck, Calculator, ChevronDown, LockKeyhole, Pencil, RotateCcw, TriangleAlert } from 'lucide-react';
 import { MONTHS } from './demo-data';
 import { calculateAnnual, calculateSemester, planningColumns } from './semester-totals';
 import type { PlanningPeriod, SemesterRule } from './semester-totals';
@@ -21,6 +21,7 @@ export interface MonthlyValueCell {
   unit?: 'money' | 'percent' | 'margin' | 'days' | 'ratio';
   dayDecimals?: 0 | 2;
   provenance: string;
+  originData?: 'REAL';
   emptyLabel?: string;
   warning?: string;
   negative?: boolean;
@@ -72,7 +73,7 @@ interface BaseProps {
   actions?: ReactNode;
   status?: ReactNode;
   year: number;
-  months: Array<{ month: number; edited?: boolean }>;
+  months: Array<{ month: number; edited?: boolean; originData?: 'REAL' }>;
   comparisons: MonthlyComparisons;
   warnings?: string[];
   regionLabel: string;
@@ -89,10 +90,11 @@ export function MonthlyReadonlyCell({ cell, reference = false, period }: { cell:
   const text = valid ? (cell.unit === 'margin' ? formatPlanningMargin(cell.value!) : cell.unit === 'percent' ? formatPlanningPercent(cell.value!) : cell.unit === 'ratio' ? formatPlanningRatio(cell.value!) : cell.unit === 'days' ? new Intl.NumberFormat('es-CL', { minimumFractionDigits: cell.dayDecimals ?? 0, maximumFractionDigits: cell.dayDecimals ?? 2 }).format(cell.value!) : formatPlanningMoney(cell.value!, moneyDecimals)) : cell.emptyLabel ?? 'Pendiente';
   const unit = cell.unit === 'percent' || cell.unit === 'margin' ? '%' : cell.unit === 'days' ? 'días' : cell.unit === 'ratio' ? 'veces' : 'MM CLP';
   const display = text + (valid && cell.unit === 'percent' ? '%' : '');
-  const help = (period === 'year' ? 'TOTAL ANUAL. ' : period ? 'TOTAL H' + period + '. ' : '') + display + (valid && (unit !== '%' || cell.unit === 'margin') ? ' ' + unit : '') + '. ' + cell.provenance;
+  const actual = valid && !period && cell.originData === 'REAL';
+  const help = (actual ? 'Dato real · ORIGEN_DATO = REAL. ' : '') + (period === 'year' ? 'TOTAL ANUAL. ' : period ? 'TOTAL H' + period + '. ' : '') + display + (valid && (unit !== '%' || cell.unit === 'margin') ? ' ' + unit : '') + '. ' + cell.provenance;
   const valueClass = !valid ? styles.planHistoryUnavailable : reference ? styles.planHistoryValue : styles.planCalculatedValue;
   const number = <span className={valueClass}>{display}</span>;
-  return <td data-planning-cell tabIndex={-1} title={help} aria-label={help} className={[cell.negative ? styles.planNegative : '', period === 'year' ? styles.planAnnualCell : period ? styles.planSemesterCell : ''].filter(Boolean).join(' ')} data-semester={period && period !== 'year' ? 'H' + period : undefined} data-annual={period === 'year' ? true : undefined}>
+  return <td data-planning-cell tabIndex={-1} data-origin-data={actual ? 'REAL' : undefined} title={help} aria-label={help} className={[actual ? styles.planActualCell : '', cell.negative ? styles.planNegative : '', period === 'year' ? styles.planAnnualCell : period ? styles.planSemesterCell : ''].filter(Boolean).join(' ')} data-semester={period && period !== 'year' ? 'H' + period : undefined} data-annual={period === 'year' ? true : undefined}>
     {cell.unit === 'days' ? <span className={styles.planDaysValue} tabIndex={cell.focusable ? 0 : undefined}
       title={help} aria-label={help} data-testid={cell.testId}>
       {number}
@@ -129,11 +131,15 @@ export function MonthlyPlanningGrid(props: Props) {
   const marginReferenceLabel = comparisons.budgetYear ? `Margen estimado (%) · ${budgetLabel}` : PLANNING_MARGIN_REFERENCE_LABEL;
   const budgetDescription = comparisons.budgetYear ? `Referencia PPTO ${comparisons.budgetYear} de Hoja mensual, compartida con Reportería.` : PLANNING_BUDGET_DESCRIPTION;
   const columns = planningColumns(months.map((item) => item.month));
+  const actualMonths = new Set(months.filter((item, index) => item.originData === 'REAL' || rows.some(row => {
+    const cell = row.cells[index];
+    return cell?.kind === 'editable' ? cell.props.originData === 'REAL' : cell?.originData === 'REAL';
+  })).map(item => item.month));
   const headingId = useId();
   const regionId = useId();
-  return <section className={styles.band} aria-labelledby={headingId} data-planning-mode={props.mode}>
+  return <section className={`${styles.band} ${styles.monthlySheet}`} aria-labelledby={headingId} data-planning-mode={props.mode}>
     <div className={styles.sectionHeading}><div><h3 id={headingId}>Hoja mensual {year}</h3>
-      <p>Plan simulado · MM CLP, %, días o veces según la fila.</p></div>
+      </div>
       <div className={styles.planHeadingActions}><PlanningDecimalsControl />
       {props.actions}
       {disclosure && <button type="button" className={styles.targetButton} aria-expanded={disclosure.expanded}
@@ -157,6 +163,7 @@ export function MonthlyPlanningGrid(props: Props) {
       <p>Los años anteriores incluyen históricos y hojas de planificación disponibles, como referencias de solo lectura. Mostrarlos conserva la base activa y sus supuestos.{' '}{budgetDescription}.</p>
     </fieldset>
     <div className={styles.planLegend} aria-label="Estados de la hoja">
+      <span className={styles.planActualLegend} title="El gris claro y la etiqueta REAL identifican los meses con datos ORIGEN_DATO = REAL."><BadgeCheck size={14} aria-hidden="true" />Mes con datos REAL · Gris claro</span>
       <span><LockKeyhole size={14} />Histórico o plan de referencia</span><span><Pencil size={14} />{props.mode === 'class' ? 'Supuesto editable' : 'Supuestos de clase · Total de solo lectura'}</span>
       <span><Calculator size={14} />Valor calculado</span><span><TriangleAlert size={14} />Pendiente de validar</span>
       <span>Tab para entrar · Flechas para recorrer · Enter para bajar · Shift+Enter para subir</span>
@@ -168,16 +175,22 @@ export function MonthlyPlanningGrid(props: Props) {
       onKeyDownCapture={navigatePlanningGrid}>
       <table className={styles.planTable}>
         <caption className={styles.srOnly}>Plan comercial y flujo de inventario. {props.mode === 'brand-total' ? 'Consolidado de referencia de solo lectura.' : 'Escenario individual editable.'} Importes en MM CLP; porcentajes y días según la fila.</caption>
-        <colgroup><col className={styles.planConceptColumn} />{columns.map((column) => <col key={column.kind === 'month' ? column.month : column.kind === 'year' ? 'year' : 'H' + column.semester} />)}</colgroup>
+        <colgroup><col className={styles.planConceptColumn} />{columns.map((column) => <col key={column.kind === 'month' ? column.month : column.kind === 'year' ? 'year' : 'H' + column.semester}
+          className={column.kind === 'year' ? styles.planAnnualColumn : undefined}
+          data-month-origin={column.kind === 'month' && actualMonths.has(column.month) ? 'REAL' : undefined} />)}</colgroup>
         <thead><tr><th scope="col">Concepto / unidad</th>{columns.map((column) => {
           if (column.kind === 'year') return <th scope="col" key="year" className={styles.planAnnualCell} aria-label={'TOTAL ' + year} title={'Enero-diciembre ' + year + '; total anual de solo lectura'}>TOTAL {year}</th>;
           if (column.kind === 'semester') return <th scope="col" key={'H' + column.semester} className={styles.planSemesterCell} aria-label={'TOTAL H' + column.semester} title={(column.semester === 1 ? 'Enero-junio ' : 'Julio-diciembre ') + year}>TOTAL H{column.semester}</th>;
           const { month } = column; const edited = months[column.index]?.edited;
-          return <th scope="col" key={month} aria-label={MONTHS[month - 1] + ' ' + year}>
+          const actual = actualMonths.has(month);
+          const monthLabel = MONTHS[month - 1] + ' ' + year;
+          return <th scope="col" key={month} data-month-origin={actual ? 'REAL' : undefined}
+            aria-label={monthLabel + (actual ? ' · Mes con datos REAL' : '')}
+            title={actual ? monthLabel + ' · Mes con datos ORIGEN_DATO = REAL. Cada importe conserva su procedencia.' : monthLabel}>
             <div className={styles.planMonthHeading}><span title={MONTHS[month - 1] + ' ' + year}>{MONTHS[month - 1]}</span>
               {props.mode === 'class' && <button type="button" title={'Restaurar sugerencias ' + MONTHS[month - 1] + ' ' + year}
                 aria-label={'Restaurar mes ' + MONTHS[month - 1] + ' ' + year} disabled={!edited} onClick={() => props.onRestoreMonth(month)}><RotateCcw size={12} /></button>}
-            </div></th>;
+            </div>{actual && <span className={styles.planActualMonthLabel}>REAL</span>}</th>;
         })}</tr></thead>
         <tbody>{rows.map((row) => <Fragment key={row.id}>
           {row.groupStart && <tr className={styles.planGroup}><th scope="row">{row.groupStart === 'commercial' ? 'PLAN COMERCIAL' : 'FLUJO DE INVENTARIO'}</th>
@@ -205,6 +218,7 @@ export function MonthlyPlanningGrid(props: Props) {
         </Fragment>)}</tbody>
       </table>
     </div>
+    {actualMonths.size > 0 && <p className={styles.planFootnote}>La etiqueta REAL identifica meses con datos de origen REAL. Las ediciones, los cálculos y las referencias comparativas conservan su propia procedencia, disponible al consultar cada celda.</p>}
     <p className={styles.planFootnote}>Margen y costo son hipótesis simplificadas. Ingresos no equivale a OTB. «Sin dato» no significa cero; «No comparable» indica una referencia no utilizable. {props.mode === 'class' ? 'Días Financieros: stock final dividido por las salidas a costo acumuladas de enero al mes, divididas por (30 × mes).' : year === 2027 ? PROJECTED_FINANCIAL_DAYS_NOTE : 'Días proyectados: seis meses futuros / 180. Días históricos: metodología DIAS_FINAN de Patricio, INVIERNO + VERANO y costo enero–mes. Metodologías distintas; consolidado histórico candidato.'}</p>
   </section>;
 }

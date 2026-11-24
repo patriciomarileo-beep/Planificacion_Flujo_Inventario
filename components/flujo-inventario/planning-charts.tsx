@@ -15,7 +15,7 @@ export function PlanningCharts({ rows, year, previousRows = [], previousFinancia
   const calendar = planningChartMonths(rows, year);
   const financialDays = calendar.map(row => ({ month: row.month, value: calculatePlanningFinancialDays(calendar, year, row.month).value }));
   const previousDays = calendar.map(row => ({ month: row.month, value: calculatePlanningFinancialDays(previousFinancialRows, year - 1, row.month).value }));
-  return <div className={styles.panelStack}>
+  return <div className={styles.planningChartsGrid}>
     <StockComparisonChart key={`stock-${year}`} rows={calendar} previousRows={planningChartMonths(previousRows, year - 1)} year={year} />
     <MonthlyComparisonChart key={`financial-days-${year}`} rows={financialDays} previousRows={previousDays} year={year} kind="financial-days" />
   </div>;

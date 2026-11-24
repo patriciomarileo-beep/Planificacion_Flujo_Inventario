@@ -11,6 +11,7 @@ export interface PlanningCellProps {
   unit?: 'money' | 'percent' | 'margin';
   value: string | number;
   origin: string;
+  originData?: 'REAL';
   min?: number;
   max?: number;
   exactValue?: number | null;
@@ -23,7 +24,7 @@ export interface PlanningCellProps {
   restoreLabel?: string;
 }
 
-export function PlanningCell({ label, unit = 'money', value, origin, min, max, exactValue, manual = false,
+export function PlanningCell({ label, unit = 'money', value, origin, originData, min, max, exactValue, manual = false,
   disabled = false, placeholder = 'Pendiente', onChange, onBlur, onRestore, restoreLabel }: PlanningCellProps) {
   const [focused, setFocused] = useState(false);
   const { moneyDecimals } = usePlanningDisplay();
@@ -33,9 +34,10 @@ export function PlanningCell({ label, unit = 'money', value, origin, min, max, e
   const invalid = !Number.isFinite(number) || (min !== undefined && number < min) || (max !== undefined && number > max);
   const precision = exactValue === null || exactValue === undefined ? ''
     : ` Importe sin redondear: ${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 6 }).format(exactValue)} MM CLP.`;
-  const explanation = `${origin}.${precision}${manual ? ' Modificado en este escenario.' : ''}${invalid && !disabled ? ' Pendiente: ingresa un valor válido.' : ''}`;
+  const actual = originData === 'REAL' && !manual && !invalid;
+  const explanation = `${actual ? 'Dato real · ORIGEN_DATO = REAL. ' : ''}${origin}.${precision}${manual ? ' Modificado en este escenario.' : ''}${invalid && !disabled ? ' Pendiente: ingresa un valor válido.' : ''}`;
 
-  return <td data-planning-cell tabIndex={-1} className={styles.planEditable}>
+  return <td data-planning-cell tabIndex={-1} data-origin-data={actual ? 'REAL' : undefined} className={[styles.planEditable, actual ? styles.planActualCell : ''].filter(Boolean).join(' ')}>
     <div className={`${styles.planCell} ${focused ? styles.planCellActive : ''} ${onRestore ? styles.planCellWithRestore : ''}`} title={explanation}>
       <input type="number" step="any" inputMode="decimal" lang="es-CL" aria-label={label}
         aria-describedby={helpId} aria-invalid={!disabled && invalid} min={min} max={max} disabled={disabled}

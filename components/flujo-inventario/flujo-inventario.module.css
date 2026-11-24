@@ -5,21 +5,6 @@
   color: var(--ink);
 }
 
-.moduleHeader {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 6px 0 23px;
-}
-
-.moduleHeader h2 {
-  margin: 4px 0 5px;
-  font-size: 27px;
-  line-height: 1.2;
-}
-
-.moduleHeader p,
 .sectionHeading p {
   margin: 0;
   color: var(--muted);
@@ -49,24 +34,31 @@
 
 .tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 22px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 22px;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 18px;
+  background: var(--paper);
+  scrollbar-width: thin;
 }
 
 .tabs button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 43px;
-  padding: 9px 2px 11px;
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 9px 14px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 5px;
   background: transparent;
   color: var(--muted);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -76,10 +68,14 @@
 }
 
 .tabs .activeTab {
-  border-bottom-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 750;
 }
 
-.tabs button:focus-visible,
+.tabs button:hover { background: var(--row-hover); }
+.tabs button.activeTab:hover { background: var(--accent-soft); }
+.tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+
 .filters select:focus-visible,
 .brandTrigger:focus-visible,
 .brandSearch input:focus-visible,
@@ -96,9 +92,22 @@
   padding: 17px 18px;
   margin-bottom: 22px;
   border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
   border-radius: 6px;
   background: var(--paper);
 }
+
+.stickyFilters {
+  position: sticky;
+  top: 8px;
+  z-index: 40;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  box-shadow: 0 4px 14px rgb(23 32 42 / 12%);
+}
+.stickyFilters label, .stickyFilters .filterField { gap: 4px; }
+.planningModule .planTable thead th { top: var(--planning-filters-offset, 104px); }
+.planningModule .planTable td[data-planning-cell] { scroll-margin-block-start: calc(var(--planning-filters-offset, 104px) + 64px); }
 
 .filters label,
 .filterField,
@@ -107,7 +116,7 @@
   flex-direction: column;
   gap: 7px;
   min-width: 0;
-  color: var(--muted);
+  color: var(--accent-strong);
   font-size: 11px;
   font-weight: 800;
   text-transform: uppercase;
@@ -257,7 +266,7 @@
 }
 
 .kpi:nth-child(2) { border-top-color: var(--chart-b); }
-.kpi:nth-child(3) { border-top-color: var(--warning); }
+.kpi:nth-child(3) { border-top-color: var(--chart-c); }
 .kpi:nth-child(4) { border-top-color: var(--accent-strong); }
 
 .kpiLabel {
@@ -286,6 +295,25 @@
   font-size: 11px;
   line-height: 1.35;
 }
+
+.planningKpis { gap: 10px; }
+.planningKpis .kpi { min-height: 80px; gap: 4px; padding: 8px 14px; }
+.planningKpis .kpiLabel { font-weight: 650; line-height: 1.3; letter-spacing: .025em; }
+.planningKpis .planningKpiValue {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--accent-strong);
+  font-size: clamp(22px, 2vw, 28px);
+  font-weight: 750;
+  line-height: 1.1;
+  letter-spacing: -.025em;
+  font-variant-numeric: tabular-nums;
+}
+.planningKpiValue > span { white-space: nowrap; }
+.planningKpis .planningKpiValue small { font-size: 11px; font-weight: 600; letter-spacing: 0; }
+.planningKpis .kpiDetail { margin-top: 0; line-height: 1.3; }
 
 .band,
 .assumptionBand {
@@ -403,17 +431,18 @@
 .planningChartTable { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .planningChartTable th, .planningChartTable td { padding: 9px 14px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
 .planningChartTable th:first-child { text-align: left; }
-.planningChartTable thead th { background: var(--info-soft); }
+.planningChartTable thead th { background: var(--table-header-bg); color: var(--table-header-ink); }
 .planningChartNote { margin: 9px 0 0; color: var(--muted); font-size: 11px; }
-.stockComparisonCard { padding: 14px 16px 8px; border: 1px solid var(--border); border-radius: 6px; background: #f2f2f2; }
-.stockComparisonHeading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 2px; color: #808080; font-size: 18px; }
+.planningChartsGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px; }
+.stockComparisonCard { padding: 12px 12px 8px; border: 1px solid var(--border); border-radius: 6px; background: #f2f2f2; }
+.stockComparisonHeading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 2px; color: #808080; font-size: 15px; }
 .stockComparisonLegend { display: flex; gap: 22px; color: #555; font-size: 13px; }
 .stockComparisonLegend span { display: inline-flex; align-items: center; gap: 6px; }
 .stockComparisonLegend i { width: 10px; height: 10px; }
-.stockComparisonSvg { display: block; width: 100%; min-width: 720px; height: auto; font-variant-numeric: tabular-nums; }
+.stockComparisonSvg { display: block; width: 100%; height: auto; font-variant-numeric: tabular-nums; }
 .stockComparisonBaseline { stroke: #d4d4d4; stroke-width: 1; }
 .stockComparisonCurrentValue { fill: #526584; font-family: inherit; font-size: 14px; font-weight: 700; }
-.stockComparisonPreviousValue { fill: white; font-family: inherit; font-size: 12px; }
+.stockComparisonPreviousValue { fill: white; font-family: inherit; font-size: 14px; }
 .stockComparisonMonth { fill: #777; font-family: inherit; font-size: 14px; }
 .stockComparisonReadout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 22px; padding: 8px 6px 2px; color: #686868; font-size: 12px; font-variant-numeric: tabular-nums; }
 .stockComparisonReadout b { color: #526584; }
@@ -432,18 +461,19 @@
 }
 
 .dashboardPanel { container-type: inline-size; gap: 18px; }
+.dashboardPanel table thead th { font-size: 12px; }
 .dashboardSupportingGrid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
 .dashboardEyebrow { display: block; margin-bottom: 5px; color: var(--accent-strong); font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .commercialSummarySection { min-width: 0; }
 .commercialSummarySection > .sectionHeading { align-items: center; margin-bottom: 14px; }
 .commercialSummarySection > .sectionHeading h3 { font-size: 20px; letter-spacing: -.025em; }
 .commercialSummaryControls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.commercialSummaryCutoff { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid #c9e6df; border-radius: 24px; background: #f1faf7; color: var(--accent-strong); font-size: 11px; white-space: nowrap; }
+.commercialSummaryCutoff { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--accent-border); border-radius: 24px; background: var(--row-hover); color: var(--accent-strong); font-size: 11px; white-space: nowrap; }
 .commercialSummaryGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .commercialSummaryCard { display: grid; grid-template-columns: minmax(240px, .65fr) minmax(0, 1.35fr); align-items: start; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--paper); box-shadow: 0 3px 12px rgb(23 32 42 / 3%); }
 .commercialSummaryAnnualCard { border-top: 3px solid var(--accent); }
 .commercialCardHeading { display: flex; grid-column: 1 / -1; align-items: center; gap: 10px; padding: 14px 16px 10px; }
-.commercialCardIcon { display: grid; flex: 0 0 38px; place-items: center; width: 38px; height: 38px; border: 1px solid #d5ebe5; border-radius: 11px; background: #f1faf7; color: var(--accent-strong); }
+.commercialCardIcon { display: grid; flex: 0 0 38px; place-items: center; width: 38px; height: 38px; border: 1px solid var(--accent-border); border-radius: 11px; background: var(--row-hover); color: var(--accent-strong); }
 .commercialCardHeading h4 { margin: 0 0 4px; color: #23374b; font-size: 14px; letter-spacing: -.015em; }
 .commercialCardHeading p { margin: 0; color: var(--muted); font-size: 11px; }
 .commercialCardYear { margin-left: auto; padding: 5px 9px; border-radius: 6px; background: #f1f4f8; color: #536579; font-size: 11px; font-weight: 700; }
@@ -462,17 +492,18 @@
 .commercialSummaryScroll:focus-visible, .costSummaryScroll:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
 .commercialSummaryTable { width: 100%; min-width: 560px; border-collapse: separate; border-spacing: 0; color: #33475c; font-size: 12px; font-variant-numeric: tabular-nums; }
 .commercialSummaryTable th, .commercialSummaryTable td { padding: 10px; border-top: 1px solid #e8edf2; text-align: right; white-space: nowrap; }
-.commercialSummaryTable thead th { background: #f8fafc; color: #596b7e; font-size: 10px; font-weight: 600; }
-.commercialSummaryTable thead .commercialTableGroups th { padding-top: 10px; padding-bottom: 10px; color: #718092; font-size: 9px; letter-spacing: .04em; text-align: center; }
+.commercialSummaryTable thead th { padding-top: 12px; padding-bottom: 12px; background: var(--table-header-bg); color: var(--table-header-ink); font-weight: 700; line-height: 1.4; }
+.commercialSummaryTable thead .commercialTableGroups th { color: var(--table-header-ink); letter-spacing: .02em; text-align: center; }
 .commercialSummaryTable tbody th, .commercialSummaryTable thead th[rowspan] { position: sticky; left: 0; z-index: 1; min-width: 75px; background: var(--paper); text-align: left; font-weight: 600; }
-.commercialSummaryTable thead th[rowspan] { background: #f8fafc; }
-.commercialSummaryTable .commercialSummaryCurrent { background: #f0f8f5; color: var(--accent-strong); font-weight: 750; }
+.commercialSummaryTable thead th[rowspan] { background: var(--table-header-bg); font-weight: 700; }
+.commercialSummaryTable thead .commercialSummaryCurrent, .commercialSummaryTable thead .commercialSummaryBudget { background: var(--table-header-bg); color: var(--table-header-ink); }
+.commercialSummaryTable .commercialSummaryCurrent { background: var(--row-hover); color: var(--accent-strong); font-weight: 750; }
 .commercialSummaryTable .commercialSummaryBudget { background: #f4f7fc; }
-.commercialSummaryTable tbody tr:hover > * { box-shadow: inset 0 0 0 100px rgb(7 95 83 / 3%); }
+.commercialSummaryTable tbody tr:hover > * { box-shadow: inset 0 0 0 100px rgb(0 85 164 / 3%); }
 .commercialSummaryTable td:nth-child(6), .commercialSummaryTable thead tr:last-child th:nth-child(5) { border-left: 1px solid #e8edf2; }
 .financialVariance { display: inline-block; min-width: 43px; padding: 4px 6px; border-radius: 5px; background: #f3f5f8; font-size: 11px; font-weight: 650; text-align: right; }
-.commercialSummaryPositive { color: #08745f; }
-.financialVariance.commercialSummaryPositive { background: #edf8f3; }
+.commercialSummaryPositive { color: var(--accent-strong); }
+.financialVariance.commercialSummaryPositive { background: var(--accent-soft); }
 .commercialSummaryNegative { color: #b22e46; }
 .financialVariance.commercialSummaryNegative { background: #fdf0f2; }
 .financialVarianceNeutral, .financialMissing { color: #718092; }
@@ -494,19 +525,20 @@
 .costSummaryScroll { overflow-x: auto; border: 1px solid #e1e7ee; border-radius: 10px; scrollbar-width: thin; }
 .costSummaryTable { width: 100%; min-width: 1000px; border-collapse: separate; border-spacing: 0; color: #33475c; font-size: 12px; font-variant-numeric: tabular-nums; }
 .costSummaryTable th, .costSummaryTable td { padding: 8px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid #edf1f5; }
-.costSummaryTable thead th { padding-top: 12px; padding-bottom: 12px; background: #f6f8fb; color: #536579; font-size: 10px; font-weight: 600; }
-.costSummaryTable thead .costSummaryGroups th { text-align: center; background: #edf2f7; color: #455c73; font-size: 10px; }
+.costSummaryTable thead th { padding-top: 12px; padding-bottom: 12px; background: var(--table-header-bg); color: var(--table-header-ink); font-weight: 600; }
+.costSummaryTable thead .costSummaryGroups th { text-align: center; background: var(--table-header-bg); color: var(--table-header-ink); }
 .costSummaryTable tbody th, .costSummaryTable thead .costSummaryPeriod { position: sticky; left: 0; z-index: 1; min-width: 105px; background: var(--paper); text-align: left; font-weight: 600; }
-.costSummaryTable thead .costSummaryPeriod { z-index: 2; background: #edf2f7; }
+.costSummaryTable thead .costSummaryPeriod { z-index: 2; background: var(--table-header-bg); }
+.costSummaryTable thead .costSummaryCurrent, .costSummaryTable thead .costSummaryBudget { background: var(--table-header-bg); color: var(--table-header-ink); }
 .costSummaryTable .costSummaryDifference { border-left: 1px solid #d8e1eb; }
 .costSummaryTable .costSummaryAccumulated { color: #61758b; background: #f8fafc; }
-.costSummaryTable .costSummaryCurrent { background: #f0f8f5; color: var(--accent-strong); font-weight: 650; }
+.costSummaryTable .costSummaryCurrent { background: var(--row-hover); color: var(--accent-strong); font-weight: 650; }
 .costSummaryTable .costSummaryBudget { background: #f4f7fc; }
 .costSummaryTable .costSummaryPositive { color: #35618c; }
 .costSummaryTable .costSummaryNegative { color: #b22e46; }
-.costSummaryTable tbody tr:hover > * { box-shadow: inset 0 0 0 100px rgb(7 95 83 / 3%); }
-.costSummaryAnnual th, .costSummaryAnnual td { border-top: 2px solid #b8d8ce; border-bottom: 0; background: #f0f8f5; font-weight: 800; }
-.costSummaryTable .costSummaryAnnual th { background: #e5f2ec; color: var(--accent-strong); }
+.costSummaryTable tbody tr:hover > * { box-shadow: inset 0 0 0 100px rgb(0 85 164 / 3%); }
+.costSummaryAnnual th, .costSummaryAnnual td { border-top: 2px solid var(--accent-border); border-bottom: 0; background: var(--row-hover); font-weight: 800; }
+.costSummaryTable .costSummaryAnnual th { background: var(--accent-soft); color: var(--accent-strong); }
 .costSummaryQuarters tr:first-child > * { border-top: 12px solid var(--paper); }
 .costSummaryQuarters th, .costSummaryQuarters td { background: #f5f7fa; font-weight: 600; }
 .costSummaryTable .costSummaryQuarters th { background: #edf2f7; color: #334e68; }
@@ -514,7 +546,7 @@
 .dashboardPanel .band { padding: 22px; border: 1px solid var(--border); border-radius: 16px; background: var(--paper); box-shadow: 0 3px 12px rgb(23 32 42 / 3%); }
 .dashboardPanel .stockComparisonCard { border: 0; border-radius: 10px; background: #f8fafc; }
 .dashboardPanel .stockComparisonHeading { color: #536579; font-size: 12px; }
-.dashboardPanel .stockComparisonReadout { margin-top: 10px; padding: 12px 14px; border-radius: 8px; background: #edf4f2; color: #536579; }
+.dashboardPanel .stockComparisonReadout { margin-top: 10px; padding: 12px 14px; border-radius: 8px; background: var(--accent-soft); color: #536579; }
 .collectionToolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin: 12px 0; padding: 10px; border: 1px solid #e3eaf0; border-radius: 10px; background: #f8fafc; }
 .collectionToolbar label { display: grid; gap: 5px; color: #61758b; font-size: 10px; font-weight: 600; }
 .collectionToolbar select { min-height: 35px; max-width: 100%; padding: 7px 28px 7px 10px; border: 1px solid #d4dfe7; border-radius: 7px; background: var(--paper); color: #273e55; font: inherit; font-size: 12px; cursor: pointer; }
@@ -525,17 +557,18 @@
 .financialPeriodTable { min-width: 500px; }
 .collectionPurchaseTable th, .collectionPurchaseTable td, .financialPeriodTable th, .financialPeriodTable td { padding: 9px 8px; border-bottom: 1px solid #e8edf2; text-align: right; white-space: nowrap; }
 .collectionPurchaseTable th, .collectionPurchaseTable td { padding-inline: 7px; }
-.collectionPurchaseTable thead th, .financialPeriodTable thead th { background: #f6f8fb; color: #536579; font-size: 10px; font-weight: 600; }
+.collectionPurchaseTable thead th, .financialPeriodTable thead th { background: var(--table-header-bg); color: var(--table-header-ink); font-weight: 600; }
 .collectionPurchaseTable tr > :first-child, .financialPeriodTable tbody th, .financialPeriodTable thead th[rowspan] { position: sticky; left: 0; z-index: 1; min-width: 100px; background: var(--paper); text-align: left; font-weight: 600; }
-.collectionPurchaseTable thead tr > :first-child, .financialPeriodTable thead th[rowspan] { background: #f6f8fb; }
-.collectionPurchaseTable .collectionTotal { border-left: 1px solid #d8e1eb; background: #f0f8f5; color: var(--accent-strong); font-weight: 750; }
-.collectionPurchaseTable .collectionToOrder { background: #fff6e4; color: #805914; font-weight: 750; }
-.collectionPurchaseTable tfoot > tr > *, .financialPeriodTable tbody tr:nth-child(3) > * { border-top: 2px solid #b8d8ce; background: #f0f8f5; font-weight: 750; }
-.collectionPurchaseTable tfoot > tr > :first-child, .financialPeriodTable tbody tr:nth-child(3) > th { background: #e5f2ec; color: var(--accent-strong); }
-.collectionPurchaseTable tbody tr:hover > *, .financialPeriodTable tbody tr:hover > * { box-shadow: inset 0 0 0 100px rgb(7 95 83 / 3%); }
+.collectionPurchaseTable thead tr > :first-child, .financialPeriodTable thead th[rowspan] { background: var(--table-header-bg); }
+.collectionPurchaseTable thead .collectionTotal, .collectionPurchaseTable thead .collectionToOrder { background: var(--table-header-bg); color: var(--table-header-ink); }
+.collectionPurchaseTable .collectionTotal { border-left: 1px solid #d8e1eb; background: var(--row-hover); color: var(--accent-strong); font-weight: 750; }
+.collectionPurchaseTable .collectionToOrder { background: var(--accent-soft); color: var(--accent-strong); font-weight: 750; }
+.collectionPurchaseTable tfoot > tr > *, .financialPeriodTable tbody tr:nth-child(3) > * { border-top: 2px solid var(--accent-border); background: var(--row-hover); font-weight: 750; }
+.collectionPurchaseTable tfoot > tr > :first-child, .financialPeriodTable tbody tr:nth-child(3) > th { background: var(--accent-soft); color: var(--accent-strong); }
+.collectionPurchaseTable tbody tr:hover > *, .financialPeriodTable tbody tr:hover > * { box-shadow: inset 0 0 0 100px rgb(0 85 164 / 3%); }
 .collectionPurchaseTable tfoot > tr > *, .financialPeriodTable tbody tr:last-child > * { border-bottom: 0; }
-.financialPeriodTable thead tr:first-child > th:not([rowspan]) { text-align: center; background: #edf2f7; }
-.financialPeriodTable tbody td:nth-child(4), .financialPeriodTable tbody td:nth-child(7) { background: #f0f8f5; color: var(--accent-strong); font-weight: 750; }
+.financialPeriodTable thead tr:first-child > th:not([rowspan]) { text-align: center; background: var(--table-header-bg); }
+.financialPeriodTable tbody td:nth-child(4), .financialPeriodTable tbody td:nth-child(7) { background: var(--row-hover); color: var(--accent-strong); font-weight: 750; }
 .financialPeriodTable tbody td:nth-child(5), .financialPeriodTable thead tr:last-child th:nth-child(4) { border-left: 1px solid #d8e1eb; }
 .financialPartial { display: block; margin-top: 4px; color: #805914; font-size: 9px; font-weight: 400; }
 @media (max-width: 680px) {
@@ -553,6 +586,8 @@
   .commercialSummaryScroll { border-left: 0; }
 }
 @container (max-width: 960px) {
+  .planningChartsGrid { grid-template-columns: minmax(0, 1fr); }
+  .stockComparisonSvg { min-width: 600px; }
   .commercialSummaryCard { display: block; }
   .commercialSummaryScroll { border-left: 0; }
 }
@@ -578,6 +613,7 @@
   width: 100%;
   min-width: 660px;
   border-collapse: collapse;
+  background: var(--paper);
   font-variant-numeric: tabular-nums;
 }
 
@@ -591,8 +627,8 @@
 }
 
 .table thead th {
-  background: var(--paper-muted);
-  color: var(--muted);
+  background: var(--table-header-bg);
+  color: var(--table-header-ink);
   font-size: 10px;
   text-transform: uppercase;
 }
@@ -609,6 +645,7 @@
   gap: 13px;
   padding: 17px;
   border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
   border-radius: 6px;
   background: var(--paper);
 }
@@ -628,28 +665,6 @@
 .projectionOrigin small { color: var(--muted); line-height: 1.4; }
 .projectionOrigin .assumptionField { max-width: 360px; margin-top: 5px; }
 .projectionOrigin .assumptionField input { min-height: 38px; padding: 8px; border: 1px solid var(--border); border-radius: 5px; }
-
-.advancedConfig {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.advancedSummary {
-  padding: 12px 14px;
-  color: var(--accent-strong);
-  cursor: pointer;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.advancedSummary small {
-  display: block;
-  margin: 3px 0 0 17px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.advancedSummary:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
-.advancedContent { display: grid; gap: 16px; min-width: 0; padding: 4px 14px 14px; }
-.advancedContent > section:first-child { padding-top: 0; border-top: 0; }
 
 .projectionWarnings,
 .projectionReferences { padding: 13px 0; border-top: 1px solid var(--border); }
@@ -721,22 +736,27 @@
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .planLegend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 10px 0; color: var(--muted); font-size: 11px; }
 .planLegend span { display: inline-flex; align-items: center; gap: 5px; }
+.planActualLegend { padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; background: #f0f1f3; color: #374151; font-weight: 650; }
 .planScroll { width: 100%; min-width: 0; overflow: visible; container: inventory-plan / inline-size; border: 1px solid var(--border); border-radius: 5px; }
 .planScroll:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
 .planTable td[data-planning-cell] { scroll-margin-block: 80px; scroll-margin-inline-start: 152px; }
+.planTable tbody td[data-planning-cell] { font-size: 12px; line-height: 1.35; }
 .planTable td[data-planning-cell]:focus, .planTable td[data-planning-cell]:focus-within { outline: 2px solid var(--info); outline-offset: -2px; }
-.planTable { width: 100%; min-width: 0; table-layout: fixed; border-spacing: 0; color: var(--ink); font-size: 11px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.planTable { width: 100%; min-width: 0; table-layout: fixed; border-spacing: 0; background: var(--paper); color: var(--ink); font-size: 11px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .planConceptColumn { width: 148px; }
+.planAnnualColumn { width: 82px; }
 .planTable th, .planTable td { padding: 4px 3px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); text-align: right; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
 .planTable th:first-child { position: sticky; left: 0; z-index: 2; background: var(--paper); text-align: left; }
-.planTable thead th { position: sticky; top: 0; z-index: 3; background: var(--paper-muted); text-align: left; }
-.planTable thead th:first-child { z-index: 4; background: var(--paper-muted); }
+.planTable thead th { position: sticky; top: 0; z-index: 3; background: var(--table-header-bg); text-align: left; }
+.planTable thead th:first-child { z-index: 4; background: var(--table-header-bg); }
+.planTable thead { color: var(--table-header-ink); }
+.planTable thead small { color: var(--table-header-muted); }
 .planTable small { display: block; margin-top: 1px; color: var(--muted); font-size: 9px; font-weight: 500; line-height: 1.2; }
 .planTable th small svg { vertical-align: middle; }
 .planTable .planGroup th, .planTable .planGroup td { padding-top: 5px; padding-bottom: 5px; background: var(--paper-muted); color: var(--accent-strong); font-size: 10px; letter-spacing: 0.04em; text-align: left; }
 .planTable .planEditable { padding: 2px 1px; }
 .planCell { position: relative; min-width: 0; border-radius: 3px; }
-.planCell input { box-sizing: border-box; width: 100%; min-width: 0; height: 26px; padding: 2px 1px; border: 1px solid transparent; border-bottom: 1px dotted #9aaab6; border-radius: 3px; background: transparent; color: transparent; font: inherit; font-weight: inherit; text-align: right; appearance: textfield; -moz-appearance: textfield; }
+.planCell input { box-sizing: border-box; width: 100%; min-width: 0; height: 28px; padding: 2px 1px; border: 1px solid transparent; border-bottom: 1px dotted #9aaab6; border-radius: 3px; background: transparent; color: transparent; font: inherit; font-weight: inherit; text-align: right; appearance: textfield; -moz-appearance: textfield; }
 .planCell input::-webkit-inner-spin-button, .planCell input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .planCell input:hover { background: var(--paper-muted); }
 .planCellActive input { background: var(--paper); color: var(--ink); border: 1px solid var(--info); outline: 2px solid var(--info-soft); outline-offset: 0; }
@@ -746,7 +766,7 @@
 .planCell input[aria-invalid=true] ~ .planCellDisplay .planCellNumber,
 .planCell input:disabled ~ .planCellDisplay .planCellNumber { white-space: normal; overflow-wrap: anywhere; line-height: 1.1; }
 .planCell input:disabled { cursor: not-allowed; border-bottom-color: transparent; }
-.planCell input:disabled ~ .planCellDisplay { color: var(--muted); font-size: 10px; }
+.planCell input:disabled ~ .planCellDisplay { color: var(--muted); font-size: inherit; }
 .planManualMark { position: absolute; top: -2px; left: 1px; color: var(--accent-strong); font-size: 12px; line-height: 1; pointer-events: none; }
 .planCellWithRestore input { padding-right: 3px; }
 .planCellWithRestore .planCellDisplay { padding-right: 3px; }
@@ -755,7 +775,7 @@
 .planCellWithRestore:hover .planCellRestore, .planCellWithRestore:focus-within .planCellRestore { opacity: 1; pointer-events: auto; }
 .planCellRestore:hover { background: var(--accent-soft); }
 .planCellRestore:focus-visible { outline: 2px solid var(--info); }
-.planTable .planSales th, .planTable .planSales td { background: #f5f9f8; font-weight: 700; }
+.planTable .planSales th, .planTable .planSales td { background: var(--row-hover); font-weight: 700; }
 .planRowDisclosure { display: inline-flex; align-items: center; gap: 3px; margin: 3px 0; padding: 3px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--paper); color: var(--accent-strong); font: inherit; font-size: 10px; cursor: pointer; }
 .planRowDisclosure[aria-expanded="true"] svg { transform: rotate(180deg); }
 .planTable .planHistoryRow td.planBreakdownNote { text-align: left; white-space: normal; }
@@ -773,6 +793,12 @@
 .planMonthHeading button:disabled { opacity: 0.35; cursor: not-allowed; }
 .planMonthHeading button:focus-visible { outline: 2px solid var(--info); }
 .planFootnote { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.monthlySheet { padding-top: 12px; }
+.monthlySheet > .sectionHeading { align-items: center; margin-bottom: 6px; }
+.monthlySheet > .sectionHeading h3 { margin-bottom: 0; }
+.planSaveStatus > p { margin: 0 0 6px; }
+.monthlySheet > .planComparisons { margin: 6px 0; padding: 6px 10px; }
+.monthlySheet > .planLegend { gap: 6px 12px; margin: 6px 0; }
 .planComparisons { margin: 12px 0 6px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 4px; min-width: 0; }
 .planComparisons legend { padding: 0 5px; font-size: 12px; font-weight: 700; }
 .planComparisons > div { display: flex; flex-wrap: wrap; gap: 9px 18px; align-items: center; }
@@ -782,11 +808,28 @@
 .planComparisons p, .planComparisons > div > span { margin: 4px 0 0; font-size: 11px; color: var(--muted); line-height: 1.4; }
 .planTable .planHistoryRow th, .planTable .planHistoryRow td { padding: 3px; background: #f8fafc; color: #586775; font-size: 10px; font-weight: 400; }
 .planTable .planHistoryRow td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* REAL months use a flat light gray fill, without shadows or accent borders. */
+.planActualCell .planCellNumber { font-weight: 650; }
+.planTable col[data-month-origin="REAL"] { background: #f0f1f3; }
+.planTable thead th[data-month-origin="REAL"] { background: #dfe3e8; color: #374151; }
+.planActualMonthLabel { display: block; width: fit-content; margin: 3px auto 1px; padding: 2px 5px; color: inherit; font-size: 9px; font-weight: 750; letter-spacing: .06em; }
+.planTable:has(col:nth-child(2)[data-month-origin="REAL"]) tbody > tr > td:nth-child(2):not([colspan]),
+.planTable:has(col:nth-child(3)[data-month-origin="REAL"]) tbody > tr > td:nth-child(3):not([colspan]),
+.planTable:has(col:nth-child(4)[data-month-origin="REAL"]) tbody > tr > td:nth-child(4):not([colspan]),
+.planTable:has(col:nth-child(5)[data-month-origin="REAL"]) tbody > tr > td:nth-child(5):not([colspan]),
+.planTable:has(col:nth-child(6)[data-month-origin="REAL"]) tbody > tr > td:nth-child(6):not([colspan]),
+.planTable:has(col:nth-child(7)[data-month-origin="REAL"]) tbody > tr > td:nth-child(7):not([colspan]),
+.planTable:has(col:nth-child(8)[data-month-origin="REAL"]) tbody > tr > td:nth-child(8):not([colspan]),
+.planTable:has(col:nth-child(9)[data-month-origin="REAL"]) tbody > tr > td:nth-child(9):not([colspan]),
+.planTable:has(col:nth-child(10)[data-month-origin="REAL"]) tbody > tr > td:nth-child(10):not([colspan]),
+.planTable:has(col:nth-child(11)[data-month-origin="REAL"]) tbody > tr > td:nth-child(11):not([colspan]),
+.planTable:has(col:nth-child(12)[data-month-origin="REAL"]) tbody > tr > td:nth-child(12):not([colspan]),
+.planTable:has(col:nth-child(13)[data-month-origin="REAL"]) tbody > tr > td:nth-child(13):not([colspan]),
+.planTable:has(col:nth-child(14)[data-month-origin="REAL"]) tbody > tr > td:nth-child(14):not([colspan]),
+.planTable:has(col:nth-child(15)[data-month-origin="REAL"]) tbody > tr > td:nth-child(15):not([colspan]),
+.planTable:has(col:nth-child(16)[data-month-origin="REAL"]) tbody > tr > td:nth-child(16):not([colspan]) { background-color: #f0f1f3; }
+.planTable .planGroup td, .planTable .planHistoryRow td.planBreakdownNote { background: transparent; }
 .planHistoryRow th > span:first-child { display: inline-flex; align-items: center; gap: 3px; padding-left: 4px; }
-.planProvenance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px 24px; margin: 12px 0 0; font-size: 12px; line-height: 1.5; }
-.planProvenance > div { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-.planProvenance dt { font-weight: 700; margin-bottom: 4px; }
-.planProvenance dd { margin: 0; color: var(--muted); }
 .salesBasePanel { padding: 14px 16px; border: 1px solid var(--border); border-radius: 5px; background: var(--paper); }
 .salesBaseHeading { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px; }
 .salesBaseHeading label { display: grid; gap: 7px; min-width: min(100%, 270px); font-size: 13px; }
@@ -846,7 +889,7 @@
 .dictionaryNav a { padding: 8px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--paper); color: var(--accent-strong); font-size: 12px; font-weight: 600; text-decoration: none; }
 .dictionaryNav a:hover { background: var(--accent-soft); }
 .dictionaryNav a:focus-visible, .dictionaryDetails summary:focus-visible { outline: 2px solid var(--info); outline-offset: 3px; }
-.dictionaryBalance { padding: 18px 20px; border: 1px solid #cde4dc; border-left: 4px solid var(--accent); border-radius: 10px; background: #f1f8f5; }
+.dictionaryBalance { padding: 18px 20px; border: 1px solid var(--accent-border); border-left: 4px solid var(--accent); border-radius: 10px; background: var(--row-hover); }
 .dictionaryBalance h4 { margin: 0 0 9px; color: var(--accent-strong); font-size: 12px; }
 .dictionaryBalance p { margin: 0 0 9px; color: var(--ink); font-size: 16px; font-weight: 700; line-height: 1.6; }
 .dictionaryBalance > span { color: var(--muted); font-size: 12px; line-height: 1.6; }
@@ -906,7 +949,7 @@
 
 @media (max-width: 980px) {
   .planScroll { overflow-x: auto; }
-  .planTable { width: 1120px; min-width: 100%; font-size: 11px; }
+  .planTable { width: 1200px; min-width: 100%; font-size: 11px; }
   .planConceptColumn { width: 168px; }
   .planCell input { height: 30px; }
   .planCellRestore { top: 5px; }
@@ -921,18 +964,20 @@
 @media (max-width: 680px) {
   .targetControls, .targetMetrics { grid-template-columns: 1fr; }
   .targetBody { padding: 2px 12px 14px; }
-  .moduleHeader { flex-direction: column; }
-  .moduleHeader h2 { font-size: 23px; }
   .demoBadge { white-space: normal; }
-  .tabs { gap: 12px; overflow-x: auto; }
+  .tabs { gap: 4px; }
   .tabs button { flex-shrink: 0; }
   .filters { grid-template-columns: 1fr; }
+  .filters.stickyFilters { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 8px; }
+  .stickyFilters label, .stickyFilters .filterField { font-size: 10px; }
+  .stickyFilters select, .stickyFilters .brandTrigger { padding-inline: 6px; font-size: 12px; }
   .kpiGrid,
   .assumptionGrid,
   .yearStrip,
   .conceptList { grid-template-columns: 1fr; }
   .salesReferenceGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kpi { min-height: 115px; }
+  .planningKpis .kpi { min-height: 80px; padding: 8px 14px; }
   .chartWrap { padding: 10px 4px 6px; }
   .chart { height: 190px; }
   .sectionHeading { flex-wrap: wrap; }
@@ -950,9 +995,11 @@
 
 .planTable td.planSemesterCell, .planTable th.planSemesterCell { background: var(--info-soft); font-weight: 700; border-left: 2px solid var(--border); }
 .planTable th.planSemesterCell { color: var(--accent-strong); font-size: 10px; letter-spacing: 0.02em; text-align: center; }
+.planTable thead th.planSemesterCell { background: var(--accent); color: var(--table-header-ink); }
 @media (max-width: 1359px) {
   .planScroll { overflow-x: auto; }
-  .planTable { width: 1120px; min-width: 100%; font-size: 11px; }
+  .planningModule .planTable thead th { top: 0; }
+  .planTable { width: 1200px; min-width: 100%; font-size: 11px; }
   .planConceptColumn { width: 168px; }
 }
 
@@ -962,23 +1009,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  min-height: 46px;
-  padding: 12px 20px;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
   border: 1px solid var(--accent-strong);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--accent);
   color: #fff;
-  box-shadow: 0 3px 8px rgb(7 95 83 / 22%);
+  box-shadow: 0 3px 8px rgb(0 85 164 / 22%);
   font: inherit;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1.35;
   cursor: pointer;
   transition: background-color 150ms ease, box-shadow 150ms ease;
 }
-.planSaveButton svg { flex-shrink: 0; }
-.planSaveButton:hover:not(:disabled) { background: var(--accent-strong); box-shadow: 0 4px 12px rgb(7 95 83 / 30%); }
+.planSaveButton svg { width: 16px; height: 16px; flex-shrink: 0; }
+.planSaveButton:hover:not(:disabled) { background: var(--accent-strong); box-shadow: 0 4px 12px rgb(0 85 164 / 30%); }
 .planSaveButton:active:not(:disabled) { box-shadow: none; }
 .planSaveButton:focus-visible { outline: 3px solid var(--info); outline-offset: 3px; }
 .planSaveButton:disabled { opacity: 0.75; cursor: wait; box-shadow: none; }
@@ -990,7 +1037,6 @@
 }
 @media (max-width: 640px) {
   .planHeadingActions { width: 100%; }
-  .planSaveButton { width: 100%; }
 }
 .planDecimals { display: inline-flex; align-items: center; flex-shrink: 0; gap: 3px; color: var(--muted); font-size: 11px; }
 .planDecimals > span { margin-right: 3px; }
