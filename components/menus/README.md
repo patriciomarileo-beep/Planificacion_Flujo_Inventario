@@ -1,0 +1,89 @@
+# Código por menú
+
+Cada menú tiene su propia carpeta. Los nombres usan minúsculas y guiones, sin espacios ni tildes, para mantener rutas fáciles de importar.
+
+```text
+components/
+├── compartido/dashboard-shell.tsx      Navegación principal y sesión
+└── menus/
+    ├── flujo-inventario/
+    │   ├── flujo-inventario.tsx         Filtros y selección de submenú
+    │   ├── planificacion/              Hoja mensual y edición
+    │   ├── reporteria/                 Tablas y resúmenes de consulta
+    │   ├── diccionario/                Conceptos, fórmulas y criterios
+    │   └── compartido/                 Datos, cálculos, gráficos y estilos comunes
+    ├── usuarios-y-permisos/            Administración de usuarios
+    └── resumen-ejecutivo/              Resumen financiero por temporada
+```
+
+## Archivos de entrada
+
+| Menú o submenú | Archivo principal | Archivos relacionados |
+| --- | --- | --- |
+| Flujo Inventario | `flujo-inventario/flujo-inventario.tsx` | Navegación entre submenús y filtros de marca, clase y año. |
+| Planificación | `flujo-inventario/planificacion/flujo-inventario-planificacion.tsx` | `monthly-planning-grid.tsx`, `planning-cell.tsx`, navegación de teclado y filas de referencia. |
+| Reportería | `flujo-inventario/reporteria/flujo-inventario-dashboard.tsx` | `dashboard-*.tsx`, modelos de resúmenes comerciales, financieros, costos y compras por colección. |
+| Diccionario | `flujo-inventario/diccionario/flujo-inventario-detalle-financiero.tsx` | Definiciones, interpretación y ejemplos de cada indicador. |
+| Usuarios y permisos | `usuarios-y-permisos/user-administration.tsx` | Estilos en `user-administration.module.css`. |
+| Resumen ejecutivo | `resumen-ejecutivo/resumen-ejecutivo.tsx` | Consulta, filtros, indicadores y edición de OTB y tipo de cambio. Disponible mediante `?modulo=resumen`; su botón continúa deshabilitado en la definición del menú principal. |
+
+## Archivos compartidos de Flujo Inventario
+
+`flujo-inventario/compartido/` contiene lo que utilizan varios submenús:
+
+- `flujo-inventario-proyecciones.tsx`: coordina fuentes, escenarios y las vistas de Planificación y Reportería.
+- `flujo-inventario.module.css`: estilos comunes y adaptación a distintos tamaños de pantalla.
+- `planning-data-cache.ts`, `planning-preload.ts` y `use-planning-filters-ready.ts`: reutilización de datos y espera de cambios de filtros.
+- `use-*.ts`: lecturas y estado de las fuentes de datos comunes.
+- `projection-model.ts`, `scenario-year.ts`, `monthly-sheet-commercial-data.ts` y los modelos de indicadores: cálculos reutilizados por las vistas.
+- `planning-charts.tsx`, `stock-comparison-chart.tsx` y `planning-display.tsx`: gráficos y formato compartido de valores.
+
+Las pruebas `*.test.mjs` se ubican junto al código que verifican. Las pruebas que abarcan varios submenús están junto a la vista principal que ejercitan o en `compartido/`.
+
+## Rutas y servicios del servidor
+
+La organización por menú también se aplica a `lib/`, `app/api/`, `types/`, `scripts/` y `sql/`. Los componentes consultan las rutas de `app/api/`. Los grupos de Next.js escritos entre paréntesis organizan los archivos y conservan las URL públicas: por ejemplo, `app/api/(usuarios-y-permisos)/admin/users/route.ts` responde en `/api/admin/users`.
+
+| Menú | Carpeta de las API | Servicios y modelos |
+| --- | --- | --- |
+| Flujo Inventario | `app/api/(flujo-inventario)/` | `lib/menus/flujo-inventario/` |
+| Planificación | `app/api/(flujo-inventario)/(planificacion)/` | `lib/menus/flujo-inventario/planificacion/`: margen contable y edición de negocios. |
+| Reportería | `app/api/(flujo-inventario)/(reporteria)/` | `lib/menus/flujo-inventario/reporteria/`: compras por colección. |
+| Fuentes comunes de Flujo Inventario | `app/api/(flujo-inventario)/(compartido)/` | `lib/menus/flujo-inventario/compartido/`: histórico, Toolbox, ingresos, planes guardados y caché. |
+| Usuarios y permisos | `app/api/(usuarios-y-permisos)/admin/users/` | `lib/menus/usuarios-y-permisos/`: asignaciones de roles y marcas. |
+| Resumen ejecutivo | `app/api/(resumen-ejecutivo)/`: `flujo` y `proyecciones` | `lib/menus/resumen-ejecutivo/bigquery.ts`, con tipos en `types/menus/resumen-ejecutivo.ts`. |
+| Sesión y servicios comunes | `app/api/(compartido)/`: `auth/` y `health/` | `lib/compartido/`: autenticación, autorización corporativa, conexión BigQuery y formato. |
+
+Diccionario reutiliza las fórmulas de los modelos comunes; no necesita una API propia. Las consultas de planes anuales guardados se comparten entre Planificación y Reportería.
+
+## Scripts, SQL y recursos comunes
+
+| Función | Ubicación |
+| --- | --- |
+| Crear o verificar la tabla de Hoja mensual | `scripts/menus/flujo-inventario/planificacion/create-inventory-annual-table.mjs` |
+| Crear la tabla de roles y marcas | `sql/menus/usuarios-y-permisos/project-access.sql` |
+| Despliegue y su prueba sin acceso a GCP | `scripts/compartido/deploy-cloud-run.ps1` y `deploy-cloud-run.test.ps1` |
+| Cabecera y navegación | `components/compartido/dashboard-shell.tsx` |
+| Entrada, login y estilos globales | `app/(compartido)/` |
+| Logotipo del portal | `public/compartido/images/forus-logo.jpg` |
+| Arranque de producción y configuración Cloud Run | `deploy/` |
+
+`app/layout.tsx`, los iconos, `Dockerfile`, `package.json`, `tsconfig.json` y `next.config.ts` son elementos globales. Permanecen en las ubicaciones que usa el framework o la infraestructura.
+
+## Agregar o modificar archivos
+
+1. Coloca los archivos exclusivos de un menú o submenú en su carpeta correspondiente dentro de `components/menus/`, `lib/menus/`, `types/menus/`, `scripts/menus/` o `sql/menus/`, según su función.
+2. Coloca las API en el grupo `(nombre-del-menu)` correspondiente y el código reutilizado en `compartido/`, con una sola implementación. Los archivos utilizados por varios menús principales van en las carpetas globales `compartido/`.
+3. Conserva las pruebas junto al archivo correspondiente y actualiza las importaciones al mover archivos.
+4. Mantén `dashboard-shell.tsx` centrado en navegación, cabecera y sesión; la lógica de cada menú pertenece a su carpeta.
+
+Para verificar los tipos y ejecutar las pruebas de componentes, servicios, API y arranque desde la raíz, en PowerShell:
+
+```powershell
+npm.cmd run lint
+$menuTests = @(rg --files components lib app deploy -g '*.test.mjs')
+node --test @menuTests
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/compartido/deploy-cloud-run.test.ps1
+```
+
+La prueba de navegación con teclado utiliza Chrome o Edge instalado en el equipo.

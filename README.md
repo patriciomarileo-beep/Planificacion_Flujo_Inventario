@@ -2,11 +2,36 @@
 
 Aplicacion web para visualizar un resumen ejecutivo del flujo financiero de inventario desde BigQuery.
 
+## Organizacion por menu
+
+La misma separacion por menu se aplica a las vistas, servicios, API, tipos, scripts y SQL:
+
+| Carpeta | Organizacion |
+| --- | --- |
+| `components/menus/` | `flujo-inventario/`, `usuarios-y-permisos/` y `resumen-ejecutivo/`. Flujo Inventario incluye `planificacion/`, `reporteria/`, `diccionario/` y `compartido/`. |
+| `lib/menus/` | Servicios y modelos de cada menu. Flujo Inventario separa `planificacion/`, `reporteria/` y `compartido/`. |
+| `app/api/` | Grupos `(flujo-inventario)/`, `(usuarios-y-permisos)/`, `(resumen-ejecutivo)/` y `(compartido)/`. Los parentesis agrupan archivos sin agregarse a las URL. |
+| `types/menus/` | Tipos del Resumen ejecutivo y su API de proyecciones. Los tipos de los demas menus viven junto a sus modelos en `lib/menus/`. |
+| `scripts/menus/flujo-inventario/planificacion/` | Preparacion de la tabla de planes anuales. |
+| `sql/menus/usuarios-y-permisos/` | Preparacion de la tabla de roles y marcas. |
+
+El codigo usado por varios menus esta en `lib/compartido/`, `components/compartido/` y `app/(compartido)/`. Los scripts generales de despliegue estan en `scripts/compartido/`; los recursos visuales comunes estan en `public/compartido/`. `deploy/` contiene infraestructura de toda la aplicacion. Las pruebas permanecen junto al codigo que verifican.
+
+Consulta el [mapa de archivos por menu](components/menus/README.md) para ubicar los archivos principales. `app/layout.tsx`, los iconos de la aplicacion y los archivos de configuracion de la raiz conservan su ubicacion como elementos globales del proyecto.
+
+### Limpieza de codigo sin uso
+
+Se retiraron los modelos antiguos `brand-history-references.ts`, `brand-plan-model.ts` y `projected-financial-days.ts`, junto con sus tres pruebas exclusivas. Ninguna vista o servicio vigente los utilizaba. La validacion de filtros de la API que estaba en una de esas pruebas se conserva junto al lector de `inventory-brand-plan`.
+
+Tambien se retiro el modo de pantalla `projection` de Flujo Inventario, que no era abierto por ningun menu, y sus componentes exclusivos `flow-chart.tsx`, `scenario-month-table.tsx` y `summary-kpis.tsx`. El controlador mantiene las vistas activas de Planificacion y Reporteria y el mismo motor de calculo. `demo-data.ts` se conserva porque define los tipos mensuales y los nombres de meses utilizados por las vistas.
+
+La limpieza conserva el desarrollo de Resumen ejecutivo, sus tipos y API (incluida `/api/proyecciones`), las pruebas de los calculos vigentes y los archivos de despliegue, configuracion y preparacion de tablas para Google Cloud.
+
 ## Despliegue en GCP Cloud Run
 
 El proyecto incluye un `Dockerfile` con Node.js 24 y un script PowerShell que construye en Cloud Build y despliega en Cloud Run, sin requerir Docker local. Incluye validacion previa con `-ValidateOnly`, secretos en Secret Manager y acceso a BigQuery y Google Sheets mediante dos cuentas de servicio y credenciales temporales. Consulta la [guia de despliegue](deploy/README.md) para configurar las identidades, tablas, permisos y el retorno de Google.
 
-El codigo vigente esta en `app/`, `components/flujo-inventario/`, `components/user-administration*` y `lib/`. Se retiro el prototipo duplicado `components/inventory-flow/` y las vistas de menus eliminados. Los modelos que conservan pruebas financieras siguen disponibles para verificar regresiones.
+La navegacion general esta en `components/compartido/dashboard-shell.tsx`. La autenticacion corporativa, los permisos comunes y la conexion BigQuery estan en `lib/compartido/`.
 
 `.gcloudignore` y `.dockerignore` excluyen dependencias locales, compilaciones, caches, logs, credenciales, pruebas, scripts, SQL y documentacion del paquete de construccion. Los scripts y el SQL permanecen en el repositorio para desplegar y preparar las tablas; el arranque de produccion usa `deploy/start.mjs` y `deploy/runtime-config.mjs`, que si se incluyen. Cloud Build instala las dependencias y genera la compilacion desde el codigo fuente.
 
@@ -90,7 +115,7 @@ En **Por negocio**, los meses planificables permiten editar venta, margen y sali
 Para preparar la tabla en otro entorno, con Node.js 24 y credenciales ADC con permiso de creación en el dataset:
 
 ```bash
-node scripts/create-inventory-annual-table.mjs
+node scripts/menus/flujo-inventario/planificacion/create-inventory-annual-table.mjs
 ```
 
 El script crea la tabla particionada por `ANIO` y agrupada por `MARCA`, `CLASE`; si ya existe, verifica su esquema sin sustituirla. La cuenta que ejecuta la aplicación necesita lectura y escritura sobre esta tabla y permiso para ejecutar consultas BigQuery. Las API de lectura y guardado requieren una sesión corporativa autorizada.
@@ -98,9 +123,9 @@ El script crea la tabla particionada por `ANIO` y agrupada por `MARCA`, `CLASE`;
 Verificación del guardado y del motor:
 
 ```powershell
-node --test lib/inventory-annual-plan.test.mjs components/flujo-inventario/annual-plan-model.test.mjs
+node --test lib/menus/flujo-inventario/compartido/inventory-annual-plan.test.mjs components/menus/flujo-inventario/compartido/annual-plan-model.test.mjs
 $env:RUN_BIGQUERY_INTEGRATION = '1'
-node --test lib/inventory-annual-plan.integration.test.mjs
+node --test lib/menus/flujo-inventario/compartido/inventory-annual-plan.integration.test.mjs
 ```
 
 La prueba de integración usa una tabla temporal de BigQuery y comprueba permisos de escritura con una operación sin filas y rollback; no inserta datos de prueba en la tabla de planes.
@@ -134,16 +159,16 @@ La página y todas las API comprueban nuevamente la autorización del usuario an
 
 El menú lateral **Usuarios y permisos** está disponible para administradores activos. Permite buscar personas activas por nombre o correo corporativo y abrir su formulario para asignar uno de los tres roles del portal y las marcas autorizadas. El guardado no modifica Talana.
 
-Las asignaciones se conservan en `forus-cl-planificacion.Planificacion.ft_cl_planificacion_ROLES_MARCAS_FLUJO_INV`, con `ID_PERSONA`, `EMAIL`, `ROL`, `MARCAS` (arreglo de nombres normalizados), `ACTUALIZADO_EN` y `ACTUALIZADO_POR`. Rol, marcas y auditoría se guardan en una transacción; se rechazan cambios basados en una versión anterior del formulario. Para otro entorno, ejecutar primero [sql/project-access.sql](sql/project-access.sql) en BigQuery. La cuenta del servidor requiere lectura de Talana y lectura/escritura de esta tabla, además del acceso existente al catálogo de inventario.
+Las asignaciones se conservan en `forus-cl-planificacion.Planificacion.ft_cl_planificacion_ROLES_MARCAS_FLUJO_INV`, con `ID_PERSONA`, `EMAIL`, `ROL`, `MARCAS` (arreglo de nombres normalizados), `ACTUALIZADO_EN` y `ACTUALIZADO_POR`. Rol, marcas y auditoría se guardan en una transacción; se rechazan cambios basados en una versión anterior del formulario. Para otro entorno, ejecutar primero [sql/menus/usuarios-y-permisos/project-access.sql](sql/menus/usuarios-y-permisos/project-access.sql) en BigQuery. La cuenta del servidor requiere lectura de Talana y lectura/escritura de esta tabla, además del acceso existente al catálogo de inventario.
 
 **ANALISTA COMERCIAL** solo obtiene las marcas asignadas en los filtros de todos los módulos. Las API verifican la marca antes de consultar datos, reutilizar caché o guardar; las consultas de “Todas” agregan únicamente las marcas autorizadas. Las cachés de los consolidados y del catálogo se separan por conjunto de marcas. Un analista sin asignación conserva la sesión, pero no obtiene marcas ni datos de inventario hasta que un administrador le asigne acceso. Para guardar un analista se exige al menos una marca. Los roles ADMINISTRADOR y PLANIFICADOR FINANCIERO mantienen acceso a todas las marcas.
 
 Las versiones de Talana y de la tabla de permisos invalidan la autorización del servidor. El navegador comprueba el alcance de acceso cada 30 segundos y al recuperar el foco; si cambia, recarga la aplicación para descartar filtros y datos anteriores.
 
 ```powershell
-node --test lib/company-access.test.mjs lib/project-access-store.test.mjs lib/project-access-routes.test.mjs
+node --test lib/compartido/company-access.test.mjs lib/menus/usuarios-y-permisos/project-access-store.test.mjs lib/menus/usuarios-y-permisos/project-access-routes.test.mjs
 $env:RUN_BIGQUERY_INTEGRATION = '1'
-node --test lib/project-access.integration.test.mjs
+node --test lib/menus/usuarios-y-permisos/project-access.integration.test.mjs
 ```
 
 La prueba de integración ejecuta el SQL de inserción, reemplazo y rechazo de versiones anteriores en una tabla temporal; no asigna permisos a usuarios reales.
