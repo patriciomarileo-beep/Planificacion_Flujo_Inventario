@@ -35,16 +35,16 @@ La habilitacion inicial de APIs y la creacion de identidades requieren permisos 
 | Recurso actual | Acceso de la cuenta de datos |
 | --- | --- |
 | `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO` | Lectura y escritura (`roles/bigquery.dataEditor` sobre esta tabla) para guardar proyecciones y cambios del tablero. |
-| `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_FLUJO_INVENTARIO_ANUAL` | Lectura y escritura (`roles/bigquery.dataEditor` sobre esta tabla) para Hoja mensual. Crear una vez con `node scripts/create-inventory-annual-table.mjs` desde Node.js 24 y una identidad con permiso de creación en `silver`. |
+| `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_FLUJO_INVENTARIO_ANUAL` | Lectura y escritura (`roles/bigquery.dataEditor` sobre esta tabla) para Hoja mensual. Crear una vez con `node scripts/menus/flujo-inventario/planificacion/create-inventory-annual-table.mjs` desde Node.js 24 y una identidad con permiso de creación en `silver`. |
 | `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_CONSOLIDADA_TOOLBOX_CL` | Lectura de presupuestos y ventas. |
 | `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_INGRESOS_COMPRAS_F_INV` | Lectura de compras por coleccion e ingresos previstos. Esta tabla externa requiere tambien acceso al archivo de Google Sheets. |
 | `forus-analitica-prod-datalake.silver.ft_cl_planificacion_erp_otb_registros` | Lectura de OTB. |
 | `forus-cl-planificacion.Planificacion.ft_cl_planificacion_TB_STG_CL_TALANA_PERSONA` | Lectura y metadatos para autorizar usuarios corporativos. |
-| `forus-cl-planificacion.Planificacion.ft_cl_planificacion_ROLES_MARCAS_FLUJO_INV` | Lectura, escritura y metadatos para administrar roles y marcas. Crear una vez con [sql/project-access.sql](../sql/project-access.sql) usando una identidad administradora. |
+| `forus-cl-planificacion.Planificacion.ft_cl_planificacion_ROLES_MARCAS_FLUJO_INV` | Lectura, escritura y metadatos para administrar roles y marcas. Crear una vez con [sql/menus/usuarios-y-permisos/project-access.sql](../sql/menus/usuarios-y-permisos/project-access.sql) usando una identidad administradora. |
 
 Estos recursos estan en distintos proyectos: desplegar Cloud Run en uno de ellos no otorga acceso a los demas. Algunos lectores conservan estas tablas fijas en el codigo. Cambiar `GOOGLE_CLOUD_PROJECT` cambia el proyecto que ejecuta las consultas, no mueve las fuentes. La ubicacion actual de las consultas es `us-east4`.
 
-Cloud Run obtiene sus credenciales de la cuenta de ejecucion. `lib/bigquery-auth.ts` utiliza esa identidad para obtener tokens de la cuenta de datos con scopes `cloud-platform` y `drive.readonly`. La biblioteca renueva los tokens automaticamente. No configures `GOOGLE_APPLICATION_CREDENTIALS` ni subas claves JSON.
+Cloud Run obtiene sus credenciales de la cuenta de ejecucion. `lib/compartido/bigquery-auth.ts` utiliza esa identidad para obtener tokens de la cuenta de datos con scopes `cloud-platform` y `drive.readonly`. La biblioteca renueva los tokens automaticamente. No configures `GOOGLE_APPLICATION_CREDENTIALS` ni subas claves JSON.
 
 Las dos cuentas deben ser distintas: Google no permite generar este token temporal usando la misma cuenta como origen y destino. Consulta la [documentacion de credenciales de cuentas de servicio](https://docs.cloud.google.com/iam/docs/service-account-creds#self-impersonation).
 
@@ -83,7 +83,7 @@ Edita `deploy/cloud-run.env.json`: reemplaza `GOOGLE_CLIENT_ID` por el identific
 Comprueba primero la configuracion local, sin consultar ni modificar recursos de GCP:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-cloud-run.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/compartido/deploy-cloud-run.ps1 `
   -ProjectId $project -ServiceAccount $runtimeAccount -ValidateOnly
 ```
 
@@ -92,7 +92,7 @@ Esta validacion revisa nombres, referencias de secretos, cliente OAuth, region y
 Ejecuta el despliegue:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-cloud-run.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/compartido/deploy-cloud-run.ps1 `
   -ProjectId $project `
   -ServiceAccount $runtimeAccount `
   -AllowUnauthenticated
@@ -127,8 +127,8 @@ La cache en memoria y `.cache/inventory-data-v1/` pertenecen a cada instancia. E
 ```powershell
 npm.cmd run build
 npm.cmd run lint
-node --test lib/bigquery-auth.test.mjs deploy/runtime-config.test.mjs
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-cloud-run.test.ps1
+node --test lib/compartido/bigquery-auth.test.mjs deploy/runtime-config.test.mjs
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/compartido/deploy-cloud-run.test.ps1
 ```
 
 Con Docker disponible puedes probar la imagen:

@@ -1,0 +1,596 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, CalendarDays, Calculator, CircleDollarSign, Filter, Percent, RefreshCw, TrendingUp, XCircle } from 'lucide-react';
+import { formatDate, formatNumber } from '@/lib/compartido/format';
+import type { DashboardFilters, ExecutiveSeasonSummary, ExecutiveSummaryRow, ExecutiveSummaryRowVariant, FlujoInventarioResponse } from '@/types/menus/resumen-ejecutivo';
+
+type FilterKey = keyof DashboardFilters;
+
+const SUBTOTAL_ROW_KEYS = new Set(['total_initial_inventory', 'total_exits', 'total_final_stock', 'final_stock_usd']);
+const PERCENT_ROW_KEYS = new Set(['final_stock_purchase_ratio', 'stock_initial_purchase_pct', 'collection_surplus_pct']);
+const FINANCIAL_CHART_ROWS = [
+  { key: 'otb_total', label: 'OTB Total' },
+  { key: 'total_exits', label: 'Salidas' },
+  { key: 'total_final_stock', label: 'Stock Final' },
+];
+const DEFAULT_OTB_MODEL_PCT = 5;
+
+function formatExecutiveValue(value: number | null): string {
+  if (value === null) return '-';
+  return formatNumber(value);
+}
+
+function formatExecutiveRatio(value: number | null): string {
+  if (value === null || Number.isNaN(value)) return '-';
+  return new Intl.NumberFormat('es-CL', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+function formatExecutivePercent(value: number | null): string {
+  if (value === null || Number.isNaN(value)) return '-';
+  return `${formatExecutiveRatio(value)}%`;
+}
+
+function getExecutiveAmount(season: ExecutiveSeasonSummary, rowKey: string): number | null {
+  return getSeasonRow(season, rowKey)?.amountMmClp ?? null;
+}
+
+function sumExecutiveAmount(seasons: ExecutiveSeasonSummary[], rowKey: string): number | null {
+  const values = seasons
+    .map((season) => getExecutiveAmount(season, rowKey))
+    .filter((value): value is number => value !== null && !Number.isNaN(value));
+
+  if (values.length === 0) return null;
+  return values.reduce((total, value) => total + value, 0);
+}
+
+function averageExecutiveAmount(seasons: ExecutiveSeasonSummary[], rowKey: string): number | null {
+  const values = seasons
+    .map((season) => getExecutiveAmount(season, rowKey))
+    .filter((value): value is number => value !== null && !Number.isNaN(value));
+
+  if (values.length === 0) return null;
+  return values.reduce((total, value) => total + value, 0) / values.length;
+}
+
+function getBarWidth(value: number | null, maxValue: number): string {
+  if (value === null || value <= 0 || maxValue <= 0) return '0%';
+  return `${Math.max(3, Math.min(100, (value / maxValue) * 100))}%`;
+}
+
+function getSeasonRow(season: ExecutiveSeasonSummary, rowKey: string): ExecutiveSummaryRow | null {
+  return season.rows.find((row) => row.key === rowKey) ?? null;
+}
+
+function getExecutiveRowVariant(row: ExecutiveSummaryRow | null | undefined): ExecutiveSummaryRowVariant | undefined {
+  if (!row) return undefined;
+  if (SUBTOTAL_ROW_KEYS.has(row.key)) return 'subtotal';
+  return row.variant;
+}
+
+function getDashboardCacheKey(filters: DashboardFilters): string {
+  return [
+    filters.marca ?? '',
+    filters.clase ?? '',
+    filters.anio ?? '',
+  ].join('|');
+}
+
+export function ResumenEjecutivo({ active }: { active: boolean }) {
+  const dataCacheRef = useRef(new Map<string, FlujoInventarioResponse>());
+  const loadRequestIdRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const [data, setData] = useState<FlujoInventarioResponse | null>(null);
+  const [filters, setFilters] = useState<DashboardFilters>({});
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [otbPctInputs, setOtbPctInputs] = useState<Record<string, string>>({});
+  const [savingOtbPctKey, setSavingOtbPctKey] = useState<string | null>(null);
+  const [tcInputs, setTcInputs] = useState<Record<string, string>>({});
+  const [savingTcKey, setSavingTcKey] = useState<string | null>(null);
+  const hasActiveFilters = Boolean(filters.marca || filters.clase || filters.anio);
+  const canSaveSeasonInput = Boolean(filters.marca && filters.clase && filters.anio);
+  const financialKpis = useMemo(() => {
+    const seasons = data?.executiveSummary ?? [];
+
+    return [
+      {
+        label: 'OTB Total',
+        value: formatExecutiveValue(sumExecutiveAmount(seasons, 'otb_total')),
+        meta: 'Compra planificada MMCLP$',
+        icon: CircleDollarSign,
+      },
+      {
+        label: 'Total Stock Final',
+        value: formatExecutiveValue(sumExecutiveAmount(seasons, 'total_final_stock')),
+        meta: 'Inventario final MMCLP$',
+        icon: TrendingUp,
+      },
+      {
+        label: 'Stock Final / Compra',
+        value: formatExecutivePercent(averageExecutiveAmount(seasons, 'final_stock_purchase_ratio')),
+        meta: 'Ratio promedio por temporada',
+        icon: Percent,
+      },
+      {
+        label: 'Dias cobertura',
+        value: formatExecutiveValue(averageExecutiveAmount(seasons, 'season_average_coverage_days')),
+        meta: 'Promedio temporada',
+        icon: CalendarDays,
+      },
+    ];
+  }, [data]);
+  const maxExecutiveChartValue = useMemo(() => {
+    const values = (data?.executiveSummary ?? []).flatMap((season) => (
+      FINANCIAL_CHART_ROWS.map((metric) => getExecutiveAmount(season, metric.key) ?? 0)
+    ));
+
+    return Math.max(...values, 1);
+  }, [data]);
+
+  async function loadData(nextFilters: DashboardFilters = filters, options: { force?: boolean } = {}) {
+    const cacheKey = getDashboardCacheKey(nextFilters);
+    const cachedData = options.force ? null : dataCacheRef.current.get(cacheKey);
+    const requestId = loadRequestIdRef.current + 1;
+
+    loadRequestIdRef.current = requestId;
+    setIsLoading(true);
+    setError(null);
+
+    if (cachedData) {
+      setData(cachedData);
+      setIsLoading(false);
+    }
+
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
+    const params = new URLSearchParams();
+    if (nextFilters.marca) params.set('marca', nextFilters.marca);
+    if (nextFilters.clase) params.set('clase', nextFilters.clase);
+    if (nextFilters.anio) params.set('anio', nextFilters.anio);
+
+    const queryString = params.toString();
+    let response: Response;
+    let body: FlujoInventarioResponse & { error?: string };
+
+    try {
+      response = await fetch(`/api/flujo${queryString ? `?${queryString}` : ''}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      body = (await response.json().catch(() => ({}))) as FlujoInventarioResponse & { error?: string };
+    } catch (fetchError) {
+      if (fetchError instanceof Error && fetchError.name === 'AbortError') return;
+      if (requestId === loadRequestIdRef.current) {
+        setIsLoading(false);
+        if (!cachedData) {
+          setError('No se pudieron cargar los datos.');
+        }
+      }
+      return;
+    }
+
+    if (requestId !== loadRequestIdRef.current) return;
+    if (loadAbortRef.current === controller) {
+      loadAbortRef.current = null;
+    }
+
+    setIsLoading(false);
+
+    if (!response.ok) {
+      if (!cachedData) {
+        setError(body.error ?? 'No se pudieron cargar los datos.');
+      }
+      return;
+    }
+
+    const defaultYear = body.filterOptions.anios[0];
+
+    if (!filters.anio && defaultYear) {
+      setFilters({ ...filters, anio: defaultYear });
+    }
+
+    dataCacheRef.current.set(cacheKey, body);
+    setData(body);
+  }
+
+  function handleFilterChange(key: FilterKey, value: string) {
+    const nextFilters = {
+      ...filters,
+      [key]: value || undefined,
+    };
+
+    setFilters(nextFilters);
+    void loadData(nextFilters);
+  }
+
+  function clearFilters() {
+    const nextFilters: DashboardFilters = {};
+    setFilters(nextFilters);
+    void loadData(nextFilters);
+  }
+
+  function handleOtbPctInputChange(seasonKey: string, value: string) {
+    setOtbPctInputs((current) => ({
+      ...current,
+      [seasonKey]: value,
+    }));
+  }
+
+  function handleTcInputChange(seasonKey: string, value: string) {
+    setTcInputs((current) => ({
+      ...current,
+      [seasonKey]: value,
+    }));
+  }
+
+  async function handleCalculateOtbPct(season: ExecutiveSeasonSummary) {
+    if (!filters.marca || !filters.clase || !filters.anio) {
+      setError('Selecciona Marca, Clase y Año antes de calcular OTB MODELO.');
+      return;
+    }
+
+    const pctOtb = Number(otbPctInputs[season.key]);
+
+    if (!Number.isInteger(pctOtb) || pctOtb < 0 || pctOtb >= 100) {
+      setError('El porcentaje OTB debe ser un número entero entre 0 y 99.');
+      return;
+    }
+
+    setSavingOtbPctKey(season.key);
+    setError(null);
+
+    const response = await fetch('/api/flujo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filters,
+        collection: season.collection,
+        year: season.year,
+        pctOtb,
+      }),
+    });
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+
+    setSavingOtbPctKey(null);
+
+    if (!response.ok) {
+      setError(body.error ?? 'No se pudo guardar el porcentaje OTB.');
+      return;
+    }
+
+    dataCacheRef.current.delete(getDashboardCacheKey(filters));
+    await loadData(filters, { force: true });
+  }
+
+  async function handleCalculateTc(season: ExecutiveSeasonSummary) {
+    if (!filters.marca || !filters.clase || !filters.anio) {
+      setError('Selecciona Marca, Clase y Año antes de calcular TC.');
+      return;
+    }
+
+    const tc = Number(tcInputs[season.key]);
+
+    if (!Number.isInteger(tc) || tc <= 0) {
+      setError('El TC debe ser un número entero mayor a 0.');
+      return;
+    }
+
+    setSavingTcKey(season.key);
+    setError(null);
+
+    const response = await fetch('/api/flujo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filters,
+        collection: season.collection,
+        year: season.year,
+        tc,
+      }),
+    });
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+
+    setSavingTcKey(null);
+
+    if (!response.ok) {
+      setError(body.error ?? 'No se pudo guardar el TC.');
+      return;
+    }
+
+    dataCacheRef.current.delete(getDashboardCacheKey(filters));
+    await loadData(filters, { force: true });
+  }
+
+  useEffect(() => {
+    if (active && !data && !isLoading) void loadData();
+  }, [active]);
+
+  useEffect(() => {
+    if (!data) return;
+
+    setOtbPctInputs(Object.fromEntries(
+      data.executiveSummary.map((season) => {
+        const row = getSeasonRow(season, 'otb_model_five');
+        return [season.key, String(row?.pctOtb ?? DEFAULT_OTB_MODEL_PCT)];
+      }),
+    ));
+    setTcInputs(Object.fromEntries(
+      data.executiveSummary.map((season) => {
+        const row = getSeasonRow(season, 'tc');
+        return [season.key, row?.tc === null || row?.tc === undefined ? '' : String(row.tc)];
+      }),
+    ));
+  }, [data]);
+
+  if (!active) return null;
+
+  return <>
+        <header className="topbar">
+          <div>
+            <h1>Resumen ejecutivo</h1>
+            {data && <p>Actualizado {formatDate(data.updatedAt)}</p>}
+          </div>
+          <div className="topbar-actions">
+            <button className="secondary-button" type="button" onClick={() => loadData(filters, { force: true })} disabled={isLoading}>
+              <RefreshCw size={16} aria-hidden="true" />Actualizar
+            </button>
+          </div>
+        </header>
+
+    <div className="content">
+          {isLoading && !data ? (
+            <div className="state">
+              <div>
+                <strong>Cargando resumen</strong>
+                Consultando BigQuery y preparando las metricas ejecutivas.
+              </div>
+            </div>
+          ) : error && !data ? (
+            <div className="state">
+              <div>
+                <strong>No se pudieron cargar los datos</strong>
+                {error}
+              </div>
+            </div>
+          ) : data ? (
+            <>
+              <section className="filters-panel" aria-label="Filtros del dashboard">
+                <div className="filters-title">
+                  <Filter size={16} aria-hidden="true" />
+                  <span>Filtros</span>
+                </div>
+                <div className="filters-controls">
+                  <label>
+                    Marca
+                    <select value={filters.marca ?? ''} onChange={(event) => handleFilterChange('marca', event.target.value)}>
+                      <option value="">Todas</option>
+                      {data.filterOptions.marcas.map((option) => (
+                        <option key={option} value={option}>{option}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Clase
+                    <select value={filters.clase ?? ''} onChange={(event) => handleFilterChange('clase', event.target.value)}>
+                      <option value="">Todas</option>
+                      {data.filterOptions.clases.map((option) => (
+                        <option key={option} value={option}>{option}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Año Colección
+                    <select value={filters.anio ?? ''} onChange={(event) => handleFilterChange('anio', event.target.value)}>
+                      <option value="">Todos</option>
+                      {data.filterOptions.anios.map((option) => (
+                        <option key={option} value={option}>{option}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button className="secondary-button" type="button" onClick={clearFilters} disabled={!hasActiveFilters || isLoading}>
+                    <XCircle size={16} aria-hidden="true" />
+                    Limpiar
+                  </button>
+                </div>
+              </section>
+
+              <section className="section active">
+                <div className="finance-kpi-grid">
+                  {financialKpis.map((metric) => {
+                    const Icon = metric.icon;
+
+                    return (
+                      <article className="finance-kpi" key={metric.label}>
+                        <div className="finance-kpi-icon">
+                          <Icon size={18} aria-hidden="true" />
+                        </div>
+                        <div>
+                          <span>{metric.label}</span>
+                          <strong>{metric.value}</strong>
+                          <small>{metric.meta}</small>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                <div className="season-snapshot-grid">
+                  {data.executiveSummary.map((season) => {
+                    const otbTotal = getExecutiveAmount(season, 'otb_total');
+                    const finalStock = getExecutiveAmount(season, 'total_final_stock');
+                    const totalExits = getExecutiveAmount(season, 'total_exits');
+                    const purchaseRatio = getExecutiveAmount(season, 'final_stock_purchase_ratio');
+                    const coverageDays = getExecutiveAmount(season, 'season_average_coverage_days');
+                    const surplus = getExecutiveAmount(season, 'collection_surplus_pct');
+
+                    return (
+                      <article className="season-snapshot" key={season.key}>
+                        <header>
+                          <div>
+                            <span>{season.collection}</span>
+                            <strong>{season.title}</strong>
+                          </div>
+                          <Activity size={18} aria-hidden="true" />
+                        </header>
+                        <div className="season-snapshot-metrics">
+                          <div>
+                            <span>OTB</span>
+                            <strong>{formatExecutiveValue(otbTotal)}</strong>
+                          </div>
+                          <div>
+                            <span>Stock final</span>
+                            <strong>{formatExecutiveValue(finalStock)}</strong>
+                          </div>
+                          <div>
+                            <span>Salidas</span>
+                            <strong>{formatExecutiveValue(totalExits)}</strong>
+                          </div>
+                        </div>
+                        <div className="season-ratio-row">
+                          <span>Stock / Compra</span>
+                          <strong>{formatExecutivePercent(purchaseRatio)}</strong>
+                        </div>
+                        <div className="season-ratio-row">
+                          <span>Sobrante coleccion</span>
+                          <strong>{formatExecutivePercent(surplus)}</strong>
+                        </div>
+                        <div className="season-ratio-row">
+                          <span>Dias cobertura</span>
+                          <strong>{formatExecutiveValue(coverageDays)}</strong>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                <article className="financial-chart-panel" aria-label="Comparativo financiero por temporada">
+                  <div className="panel-header">
+                    <h3>Comparativo financiero</h3>
+                    <span>MMCLP$ por temporada</span>
+                  </div>
+                  <div className="financial-chart">
+                    {FINANCIAL_CHART_ROWS.map((metric) => (
+                      <div className="financial-chart-row" key={metric.key}>
+                        <span className="financial-chart-label">{metric.label}</span>
+                        <div className="financial-chart-bars">
+                          {data.executiveSummary.map((season) => {
+                            const value = getExecutiveAmount(season, metric.key);
+
+                            return (
+                              <div className="financial-chart-bar" key={`${season.key}-${metric.key}`}>
+                                <span style={{ width: getBarWidth(value, maxExecutiveChartValue) }} />
+                                <strong>{season.title}</strong>
+                                <em>{formatExecutiveValue(value)}</em>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </article>
+
+                <article className="executive-grid" aria-label="Resumen ejecutivo por temporada">
+                  <div className="executive-grid-table">
+                    <div className="executive-cell executive-title">RESUMEN EJECUTIVO</div>
+                    {data.executiveSummary.map((season) => (
+                      <div className="executive-season" key={season.key}>
+                        <div className="executive-season-title">{season.title}</div>
+                        <div className="executive-season-head">
+                          <span>MMCLP$</span>
+                          <span>UNID</span>
+                        </div>
+                      </div>
+                    ))}
+
+                    {(data.executiveSummary[0]?.rows ?? []).map((baseRow) => (
+                      <div className="executive-row" key={baseRow.key}>
+                        <div className={`executive-cell executive-label ${getExecutiveRowVariant(baseRow) ? `is-${getExecutiveRowVariant(baseRow)}` : ''}`}>
+                          {baseRow.label}
+                        </div>
+                        {data.executiveSummary.map((season) => {
+                          const row = getSeasonRow(season, baseRow.key);
+                          const variant = getExecutiveRowVariant(row) ?? getExecutiveRowVariant(baseRow) ?? 'default';
+                          const isOtbModelRow = baseRow.key === 'otb_model_five';
+                          const isTcRow = baseRow.key === 'tc';
+                          const isPercentRow = PERCENT_ROW_KEYS.has(baseRow.key);
+
+                          return (
+                            <div className={`executive-values is-${variant}`} key={`${season.key}-${baseRow.key}`}>
+                              <span>
+                                {isOtbModelRow ? (
+                                  <div className="executive-otb-editor">
+                                    <div className="executive-otb-controls">
+                                      <input
+                                        aria-label={`Porcentaje OTB ${season.title}`}
+                                        className="executive-otb-input"
+                                        type="number"
+                                        min="0"
+                                        max="99"
+                                        step="1"
+                                        value={otbPctInputs[season.key] ?? String(row?.pctOtb ?? DEFAULT_OTB_MODEL_PCT)}
+                                        onChange={(event) => handleOtbPctInputChange(season.key, event.target.value)}
+                                      />
+                                      <em className="executive-otb-percent">%</em>
+                                      <button
+                                        aria-label={`Calcular OTB ${season.title}`}
+                                        className="executive-otb-button"
+                                        type="button"
+                                        disabled={!canSaveSeasonInput || savingOtbPctKey === season.key}
+                                        title={canSaveSeasonInput ? 'Guardar porcentaje y recalcular' : 'Selecciona Marca, Clase y Año'}
+                                        onClick={() => handleCalculateOtbPct(season)}
+                                      >
+                                        <Calculator size={13} aria-hidden="true" />
+                                        {savingOtbPctKey === season.key ? '...' : 'Calcular'}
+                                      </button>
+                                    </div>
+                                    <strong>{formatExecutiveValue(row?.amountMmClp ?? null)}</strong>
+                                  </div>
+                                ) : isTcRow ? (
+                                  <input
+                                    aria-label={`TC ${season.title}`}
+                                    className="executive-otb-input is-tc"
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={tcInputs[season.key] ?? (row?.tc === null || row?.tc === undefined ? '' : String(row.tc))}
+                                    onChange={(event) => handleTcInputChange(season.key, event.target.value)}
+                                  />
+                                ) : isPercentRow ? formatExecutivePercent(row?.amountMmClp ?? null) : formatExecutiveValue(row?.amountMmClp ?? null)}
+                              </span>
+                              <span>
+                                {isTcRow ? (
+                                  <button
+                                    aria-label={`Calcular TC ${season.title}`}
+                                    className="executive-otb-button"
+                                    type="button"
+                                    disabled={!canSaveSeasonInput || savingTcKey === season.key}
+                                    title={canSaveSeasonInput ? 'Guardar TC y recalcular' : 'Selecciona Marca, Clase y Año'}
+                                    onClick={() => handleCalculateTc(season)}
+                                  >
+                                    <Calculator size={13} aria-hidden="true" />
+                                    {savingTcKey === season.key ? '...' : 'Calcular'}
+                                  </button>
+                                ) : formatExecutiveValue(row?.units ?? null)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </article>
+
+              </section>
+
+            </>
+          ) : null}
+    </div>
+  </>;
+}
