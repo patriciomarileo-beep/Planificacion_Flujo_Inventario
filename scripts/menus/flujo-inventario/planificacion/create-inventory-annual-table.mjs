@@ -1,12 +1,8 @@
 import nextEnv from '@next/env';
 import { BigQuery } from '@google-cloud/bigquery';
 import { registerHooks } from 'node:module';
-registerHooks({ resolve(specifier, context, next) {
-  if (specifier.startsWith('.') && !/\.[a-z]+$/i.test(specifier) && !context.parentURL?.includes('/node_modules/')) {
-    try { return next(specifier + '.ts', context); } catch { /* normal resolution */ }
-  }
-  return next(specifier, context);
-} });
+import { resolveTypeScriptImport } from '../../../compartido/resolve-typescript-import.mjs';
+registerHooks({ resolve: resolveTypeScriptImport });
 const { ANNUAL_PLAN_TABLE } = await import('../../../../lib/menus/flujo-inventario/compartido/inventory-annual-plan.ts');
 const { ANNUAL_PLAN_SCHEMA } = await import('../../../../lib/menus/flujo-inventario/compartido/inventory-annual-plan-store.ts');
 nextEnv.loadEnvConfig(process.cwd());
