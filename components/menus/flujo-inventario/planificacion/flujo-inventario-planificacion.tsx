@@ -33,6 +33,7 @@ import { INVENTORY_ADJUSTMENT_FORMULA } from '../compartido/projection-model';
 import { useSalesBusinessDetails } from './use-sales-business-details';
 import { planningActualOrigin } from '../compartido/planning-actuals';
 import styles from '../compartido/flujo-inventario.module.css';
+import { MonthlyPlanSaveStatus } from './monthly-plan-save-status';
 
 interface PlanningSheetProps {
   variationReferences?: SourcedSalesValues;
@@ -43,6 +44,8 @@ interface PlanningSheetProps {
   onBusinessChange: (key: string, name: string | null, field: BusinessField, raw: string, entries: BusinessPlanEntry[]) => void;
   persistence?: {
     plan: AnnualInventoryPlan | null; pristine: boolean; dirty: boolean; saving: boolean; error: string | null;
+    confirmation?: AnnualInventoryPlan | null;
+    onReload?: () => void;
     onSave: (months: AnnualPlanMonth[]) => Promise<void>;
   };
   sourcedSales?: SourcedSalesValues;
@@ -434,14 +437,8 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
         {persistence.saving ? <LoaderCircle size={19} className={styles.planSaveSpinner} aria-hidden="true" /> : <Save size={19} aria-hidden="true" />}
         {persistence.saving ? 'Guardando...' : 'GUARDAR'}
       </button>}
-      status={persistence && <div className={styles.planSaveStatus} aria-live="polite">
-        <p className={styles.planFootnote}>{persistence.plan
-          ? `Plan guardado · ${new Date(persistence.plan.updatedAt).toLocaleString('es-CL')} · ${persistence.plan.updatedBy}.`
-          : 'Sin plan guardado para este año, marca y clase. Se utiliza la lógica de cálculo habitual.'}
-          {' '}Se guardan los 12 meses de {year}; los pendientes se conservan sin completar con ceros.
-          {persistence.dirty && ' Hay cambios en el escenario posteriores a la carga o al último guardado.'}</p>
-        {(validationError || persistence.error) && <p className={styles.scenarioMissing} role="alert">{validationError || persistence.error}</p>}
-      </div>}
+      status={persistence && <MonthlyPlanSaveStatus year={year} {...persistence} error={validationError || persistence.error}
+        onReload={persistence.error ? persistence.onReload : undefined} />}
       months={rows.map((row) => {
         const key = row.year + '-' + row.month;
         const actual = [props.sourcedSales, props.sourcedCosts, props.sourcedMargins].some(source =>

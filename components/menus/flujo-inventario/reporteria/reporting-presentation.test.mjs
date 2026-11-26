@@ -12,6 +12,11 @@ registerHooks({ resolve(specifier, context, next) {
 } });
 const { buildReportingPresentation, PRESENTATION_OWNER } = await import('./reporting-presentation-model.ts');
 const { createReportingPresentation } = await import('./reporting-presentation.ts');
+const { collectionPurchasesFromMonthlyPlan } = await import('./collection-purchases-plan.ts');
+const { buildCollectionPurchaseSummary, collectionPurchaseMonths } = await import('./dashboard-collection-summary-model.ts');
+const { brandMonthlyCalendars } = await import('../compartido/brand-monthly-calendars.ts');
+const { buildDashboardFinancialSummary } = await import('./dashboard-financial-summary-model.ts');
+const { calculatePlanningFinancialDays } = await import('../compartido/planning-financial-days.ts');
 const requirePptx = createRequire(import.meta.resolve('pptxgenjs'));
 const JSZip = requirePptx('jszip');
 
@@ -40,6 +45,53 @@ async function archive(input) {
   const model = buildReportingPresentation(input), presentation = createReportingPresentation(model);
   return { model, zip: await JSZip.loadAsync(await presentation.write({ outputType: 'nodebuffer', compression: true })) };
 }
+
+test('the PowerPoint purchase table uses exactly the same edited monthly receipts as the web summary', async () => {
+  const input = presentationFixture();
+  input.purchases = collectionPurchasesFromMonthlyPlan(input.purchases, { brand: input.brand, className: input.className,
+    year: input.year, plans: [], months: [{ year: input.year, month: 7, receipts: 1234.56789, receiptsOrigin: 'Supuesto manual' }] });
+  const selected = input.purchases.collections.find(row => row.collection === input.collection);
+  const web = buildCollectionPurchaseSummary(selected, collectionPurchaseMonths(input.collection));
+  const { model, zip } = await archive(input);
+  assert.deepEqual(model.purchases.summary, web);
+  assert.equal(model.purchases.summary.total.values[0], 1234.56789);
+  assert.equal(model.purchases.summary.total.total, 1779.56789);
+  assert.ok(Object.keys(zip.files).some(path => path.startsWith('ppt/slides/')));
+});
+
+test('December automatic income moved from next winter to the calendar summer is included in PowerPoint', async () => {
+  const input = presentationFixture();
+  const filters = { brand: input.brand, className: input.className };
+  input.purchases.collections.push({ collection: 'INVIERNO2027', classes: [{ className: input.className, months: [{ month: 12, value: 792.913776 }] }] });
+  input.purchases = collectionPurchasesFromMonthlyPlan(input.purchases, { ...filters, year: 2026, months: [], plans: [],
+    sourcedReceipts: { source: 'bigquery', ...filters, months: [{ year: 2026, month: 12, value: 792.913776, origin: 'Respaldo COMPRA' }] } });
+  const { model, zip } = await archive(input);
+  assert.equal(model.purchases.collection, 'VERANO2026');
+  assert.equal(model.purchases.summary.total.values.at(-1), 792.913776);
+  assert.ok(Math.abs(model.purchases.summary.total.total - 1332.913776) < 1e-10);
+  assert.equal(input.purchases.collections.find(row => row.collection === 'INVIERNO2027').classes[0].months[0].value, 0);
+  assert.ok(Object.keys(zip.files).some(path => path.startsWith('ppt/slides/')));
+});
+
+test('future consolidated purchases and financial days match the monthly sheet in the actual PowerPoint', async () => {
+  const year=2031;
+  const plans=[2029,2030,2031].flatMap(year=>['CALZADO','VESTUARIO'].map((className,index)=>({year,brand:'KEDS',className,
+    months:Array.from({length:12},(_,i)=>({year,month:i+1,phase:'projection',opening:100+index*200,closing:100+index*200,
+      sales:100+index*100,cost:60+index*60,margin:40,receipts:60+index*60,adjustments:0,
+      salesOrigin:'Guardado',receiptsOrigin:'Supuesto manual',missing:[]}))})));
+  const calendar=brandMonthlyCalendars({brand:'KEDS',years:[2029,2030,2031],history:[],plans,sources:[],receipts:null,boundary:{year:2026,month:10}});
+  const current=calendar.months.filter(row=>row.year===year),previous=calendar.months.filter(row=>row.year===year-1),older=calendar.months.filter(row=>row.year===year-2);
+  const input={...presentationFixture(),year,className:'__TOTAL_BRAND__',current,previous,older,previousFinancial:previous,olderFinancial:older,
+    accountingMargin:null,budgetSource:null,collection:'VERANO 2031',sheet:{year,current,previous,older,budget:[],budgetExecutionDate:null},
+    purchases:collectionPurchasesFromMonthlyPlan({source:'bigquery',brand:'KEDS',className:'__TOTAL_BRAND__',year,collections:[]},
+      {brand:'KEDS',className:'__TOTAL_BRAND__',year,months:current,plans,classMonths:calendar.classes})};
+  const {model,zip}=await archive(input);
+  assert.deepEqual(model.financial,buildDashboardFinancialSummary({year,current,previous,older}));
+  for(let month=1;month<=12;month++)assert.equal(model.charts[1].current[month-1],calculatePlanningFinancialDays(current,year,month).value);
+  assert.equal(model.purchases.summary.total.total,1080);
+  const xml=(await Promise.all(Object.keys(zip.files).filter(path=>/^ppt\/slides\/slide\d+\.xml$/.test(path)).map(path=>zip.file(path).async('string')))).join('\n');
+  assert.ok(xml.includes('2031'));assert.ok(xml.includes('VERANO 2031'));assert.ok(!xml.includes('NaN'));
+});
 const slides = zip => Object.keys(zip.files).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 
 test('snapshot uses the current filters, exact commercial values, selected collection and original financial precision', () => {

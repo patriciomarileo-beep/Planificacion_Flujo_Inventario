@@ -20,14 +20,17 @@ const history = [2025, 2026].flatMap(year => Array.from({ length: year === 2026 
 const inputs = { growth: 0, margin: 40, manualOpening: null, salesBases: {}, receipts: {}, adjustments: {} };
 const calendar = Array.from({ length: 12 }, (_, index) => index + 1);
 
-test('receipts sources complete observed 2026 months without changing actual stock, and stay restricted to 2026/2027',()=>{
-  const source={'2026-1':{value:234.56789,origin:'COMPRA del mes'},'2026-2':{value:null,origin:'Ingreso pendiente'},'2025-1':{value:9999,origin:'No aplicar'}};
+test('receipts sources cover 2026 and future years without changing observed stock or earlier historical references',()=>{
+  const source={'2026-1':{value:234.56789,origin:'COMPRA del mes'},'2026-2':{value:null,origin:'Ingreso pendiente'},'2025-1':{value:9999,origin:'No aplicar'},
+    '2030-12':{value:321.987654,origin:'COMPRA 2030'}};
   const rows=scenarioYearMonths([],history,2026,{},{},{},source);
   assert.equal(rows[0].receipts,234.56789);assert.equal(rows[0].receiptsOrigin,'COMPRA del mes');
   assert.equal(rows[0].closing,100);assert.equal(rows[0].readOnly,true);
   assert.equal(rows[0].adjustments,100-100-234.56789+60);
   assert.equal(rows[1].receipts,null);assert.equal(rows[1].adjustments,null);
   assert.equal(scenarioYearMonths([],history,2025,{},{},{},source)[0].receipts,60);
+  const future=scenarioYearMonths([],[observed(2030,12)],2030,{},{},{},source)[11];
+  assert.equal(future.receipts,321.987654);assert.equal(future.closing,100);assert.equal(future.readOnly,true);
 });
 
 test('current year displays January-December around a July simulation base', () => {
