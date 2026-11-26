@@ -8,13 +8,13 @@
 .activeBadge { padding: 5px 9px; background: var(--accent-soft); color: var(--accent-strong); }
 .card { background: #fff; border: 1px solid var(--border); border-top: 3px solid var(--accent); border-radius: 15px; box-shadow: 0 4px 18px #213e5b04; overflow: hidden; }
 .listHeader { padding: 24px; border-bottom: 1px solid var(--border); }
-.module h3 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 16px; font-weight: 650; }
+.module h3 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: var(--financial-heading-size); font-weight: 700; }
 .search { display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; color: var(--muted); min-width: 250px; background: #fff; }
 .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(0 85 164 / 12%); }
 .search input { font: inherit; font-size: 13px; color: var(--ink); width: 100%; min-width: 0; border: 0; outline: 0; padding: 11px 0; background: transparent; }
 .tableWrap { width: 100%; overflow-x: auto; }
-.tableWrap table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
-.tableWrap th { padding: 13px 24px; color: var(--table-header-ink); font-size: 10px; letter-spacing: .9px; text-transform: uppercase; background: var(--table-header-bg); font-weight: 650; }
+.tableWrap table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--financial-value-size); }
+.tableWrap th { padding: 9px 16px; color: var(--financial-table-header-ink); font-size: 12px; letter-spacing: 0; text-transform: none; background: var(--financial-table-header-bg); font-weight: 600; }
 .tableWrap td { padding: 13px 24px; border-top: 1px solid var(--border); }
 .tableWrap tbody tr:hover { background: var(--row-hover); }
 .userLink { display: grid; gap: 5px; text-align: left; border: 0; background: transparent; padding: 3px 0; cursor: pointer; font: inherit; color: var(--accent-strong); }

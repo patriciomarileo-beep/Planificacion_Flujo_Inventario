@@ -124,6 +124,8 @@ Para desplegar cambios, repite el mismo comando. Si una orden de GCP falla, el s
 
 La cache en memoria y `.cache/inventory-data-v1/` pertenecen a cada instancia. En Cloud Run el disco es efimero, consume memoria y puede perderse al reiniciar o escalar. BigQuery conserva los datos guardados; la cache se reconstruye y valida sus versiones antes de reutilizar datos. No se requiere afinidad de sesion porque las cookies estan firmadas con el mismo secreto.
 
+El ingreso desde otro portal con Google corporativo intenta SSO automaticamente usando `prompt=none`. Se conserva el mismo cliente OAuth y retorno autorizado; no se comparten cookies ni secretos de sesion entre portales. Google debe tener una sesion vigente y el consentimiento de esta aplicacion; si necesita interaccion, se muestra el acceso corporativo sin repetir el intento automaticamente. Tras verificar la identidad se consulta el usuario activo, rol y marcas en BigQuery antes de crear la sesion local. Para comprobarlo entre portales, utiliza el mismo navegador y cuenta corporativa, con el retorno OAuth de este servicio correctamente registrado.
+
 ```powershell
 npm.cmd run build
 npm.cmd run lint

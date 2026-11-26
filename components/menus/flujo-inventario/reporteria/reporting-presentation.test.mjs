@@ -1,0 +1,183 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire, registerHooks } from 'node:module';
+import { extname } from 'node:path';
+
+registerHooks({ resolve(specifier, context, next) {
+  if (specifier.startsWith('@/')) return next(new URL('../../../../' + specifier.slice(2) + '.ts', import.meta.url).href, context);
+  if (specifier.startsWith('.') && !extname(specifier) && !context.parentURL?.includes('/node_modules/')) {
+    try { return next(specifier + '.ts', context); } catch { /* normal resolution */ }
+  }
+  return next(specifier, context);
+} });
+const { buildReportingPresentation, PRESENTATION_OWNER } = await import('./reporting-presentation-model.ts');
+const { createReportingPresentation } = await import('./reporting-presentation.ts');
+const requirePptx = createRequire(import.meta.resolve('pptxgenjs'));
+const JSZip = requirePptx('jszip');
+
+export function presentationFixture() {
+  const months = (year, first, second, margin) => Array.from({ length: 12 }, (_, index) => {
+    const sales = (index < 6 ? first : second) / 6;
+    return { year, month: index + 1, sales, cost: sales * (1 - margin / 100), margin, closing: 1500 + index * 40, receipts: 300 };
+  });
+  const current = months(2026, 11161.6, 11116.8, 57.3), previous = months(2025, 9670, 10109, 56.5);
+  const older = months(2024, 9000, 9606, 54), budget = months(2026, 12000, 13000, 57.5);
+  return { brand: 'KEDS', className: 'CALZADO', year: 2026, current, previous, older,
+    accountingMargin: { source: 'bigquery', table: 'Toolbox', brand: 'KEDS', className: 'CALZADO', year: 2026, scenario: '2026E', executionDate: '2026-11-18',
+      months: current.map(row => ({ month: row.month, value: row.sales * 0.4, records: 1 })) },
+    previousFinancial: previous, olderFinancial: older,
+    sheet: { year: 2026, current, previous, older, budget, budgetExecutionDate: '2026-11-18' },
+    budgetSource: { year: 2026, scenarios: [{ scenario: '2026_E', executionDate: '2026-11-18', months: budget.map(row => ({
+      month: row.month, sales: row.sales, cost: -row.cost, records: 1, nullRecords: 0, nullCostRecords: 0,
+    })) }] },
+    purchases: { source: 'bigquery', brand: 'KEDS', className: 'CALZADO', year: 2026, collections: ['INVIERNO2026', 'VERANO2026'].map(collection => ({
+      collection, classes: [{ className: 'CALZADO', months: Array.from({ length: 12 }, (_, index) => ({ month: index + 1, value: 100 + index })) }],
+    })) },
+    collection: 'VERANO2026', fullYear: false, moneyDecimals: 0, generatedAt: new Date('2026-11-25T16:30:00Z'),
+  };
+}
+async function archive(input) {
+  const model = buildReportingPresentation(input), presentation = createReportingPresentation(model);
+  return { model, zip: await JSZip.loadAsync(await presentation.write({ outputType: 'nodebuffer', compression: true })) };
+}
+const slides = zip => Object.keys(zip.files).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+
+test('snapshot uses the current filters, exact commercial values, selected collection and original financial precision', () => {
+  const input = presentationFixture(), before = structuredClone(input);
+  const model = buildReportingPresentation(input);
+  assert.equal(model.owner, 'Planificación Financiera Forus');
+  assert.equal(model.brand, 'KEDS'); assert.equal(model.year, 2026);
+  assert.ok(Math.abs(model.commercial.annual[0].values[0] - 22278.4) < 1e-8);
+  assert.ok(Math.abs(model.commercial.annual[1].values[0] - 57.3) < 1e-8);
+  assert.ok(Math.abs(model.annualAccountingMargin.value - 40) < 1e-8);
+  assert.equal(model.annualAccountingMargin.count, 12);
+  assert.deepEqual(model.purchases.months, [7, 8, 9, 10, 11, 12]);
+  assert.equal(model.purchases.summary.total.total, 651);
+  assert.equal(model.charts[0].current[0], input.current[0].closing);
+  assert.deepEqual(input, before);
+  input.current[0].sales += 12.3456789;
+  const changed = buildReportingPresentation(input);
+  assert.ok(Math.abs(changed.commercial.annual[0].values[0] - model.commercial.annual[0].values[0] - 12.3456789) < 1e-8);
+  assert.equal(model.commercial.annual[0].values[0], buildReportingPresentation(before).commercial.annual[0].values[0]);
+});
+
+test('missing purchases, monthly values and comparison bases never become artificial zeroes', () => {
+  const input = presentationFixture();
+  input.current[3].closing = null; input.current[4].cost = null;
+  input.current[2].closing = 0;
+  input.purchases.collections[1].classes[0].months[8].value = null;
+  let model = buildReportingPresentation(input);
+  assert.equal(model.charts[0].current[2], 0); assert.equal(model.charts[0].current[3], null);
+  assert.equal(model.costs.annual.values[0], null);
+  assert.equal(model.purchases.summary.total.total, null);
+  input.purchases.brand = 'ROCKFORD';
+  model = buildReportingPresentation(input);
+  assert.equal(model.purchases.summary, null);
+  assert.ok(model.purchases.message.includes('Sin compras'));
+  assert.throws(() => buildReportingPresentation({ ...input, year: 2027 }), /filtros/);
+});
+
+test('the actual PPTX contains every reporting section, two editable charts and the department signature on every slide', async () => {
+  const input = presentationFixture(); input.current[2].closing = 0; input.current[3].closing = null;
+  const { model, zip } = await archive(input);
+  const paths = slides(zip);
+  assert.equal(paths.length, 10);
+  const xml = await Promise.all(paths.map(path => zip.file(path).async('string')));
+  for (const page of xml) {
+    assert.ok(page.includes(PRESENTATION_OWNER));
+    assert.ok(!page.includes('NaN')); assert.ok(!page.includes('Infinity'));
+  }
+  const content = xml.join('\n');
+  assert.ok(xml[0].includes('Margen contable del año'));
+  assert.ok(xml[0].includes('40,0%'));
+  assert.ok(!xml[0].includes('Margen estimado'));
+  for (const label of ['Visión anual', 'Acumulado y saldo del año', 'Venta por temporada', 'VERANO2026', 'Días financieros', 'Stock final proyectado', 'Ejecución mensual y presupuesto', 'Diferencias y acumulados mensuales', 'Visión por trimestre']) assert.ok(content.includes(label), label);
+  const core = await zip.file('docProps/core.xml').async('string');
+  assert.ok(core.includes(`<dc:creator>${PRESENTATION_OWNER}</dc:creator>`));
+  const charts = Object.keys(zip.files).filter(name => /^ppt\/charts\/chart\d+\.xml$/.test(name));
+  assert.equal(charts.length, 2);
+  const stock = await zip.file(charts[0]).async('string');
+  const financialDays = await zip.file(charts[1]).async('string');
+  for (const chart of [stock, financialDays]) {
+    assert.ok(chart.includes('<c:barChart>'), 'Stock and financial days both use column charts');
+    assert.ok(chart.includes('<c:barDir val="col"/>'));
+    assert.ok(chart.includes('<c:grouping val="clustered"/>'));
+    assert.ok(!chart.includes('<c:lineChart>'));
+    assert.ok(chart.includes('val="0055A4"')); assert.ok(chart.includes('val="9EAFBF"'));
+  }
+  assert.ok(stock.includes('<c:pt idx="2"><c:v>0</c:v></c:pt>'));
+  assert.ok(stock.includes('<c:pt idx="3"><c:v></c:v></c:pt>'));
+  assert.equal(Object.keys(zip.files).filter(name => name.endsWith('.xlsx')).length, 2);
+  assert.ok(model.fileName.endsWith('.pptx'));
+  const closing = xml.at(-1);
+  for (const label of ['Visión consolidada del negocio', 'Visión anual', 'Plan de compras', 'Días financieros y rotación', 'Stock final proyectado', 'Días financieros', 'VERANO2026', 'Margen contable del año: 40,0%']) assert.ok(closing.includes(label), label);
+  assert.equal((closing.match(/<a:tbl>/g) ?? []).length, 3, 'The closing dashboard contains all three editable tables');
+  assert.ok(!closing.includes('<c:chart'), 'The closing charts use labeled overlapping shapes rather than a default chart style');
+  assert.ok(closing.includes('val="526584"')); assert.ok(closing.includes('val="8F929C"'));
+});
+
+test('exported annual accounting KPI stays pending without a matching source, rather than using the estimated margin', () => {
+  const input = presentationFixture();
+  input.accountingMargin.brand = 'ROCKFORD';
+  let model = buildReportingPresentation(input);
+  assert.equal(model.annualAccountingMargin.value, null);
+  assert.ok(model.commercial.annual[1].values[0] !== null);
+  input.accountingMargin.brand = input.brand;
+  input.accountingMargin.months[11].value = null;
+  model = buildReportingPresentation(input);
+  assert.equal(model.annualAccountingMargin.count, 11);
+  assert.ok(Math.abs(model.annualAccountingMargin.value - 40) < 1e-8);
+});
+
+test('full-year collections and long class lists are paged without dropping months or classes', async () => {
+  const input = presentationFixture(); input.fullYear = true;
+  const base = input.purchases.collections[1].classes[0];
+  input.purchases.collections[1].classes = Array.from({ length: 11 }, (_, index) => ({ ...base, className: 'CLASE ' + index }));
+  const { zip } = await archive(input);
+  const pages = await Promise.all(slides(zip).map(path => zip.file(path).async('string')));
+  assert.equal(pages.length, 13);
+  for (let index = 0; index < 11; index++) assert.ok(pages.some(page => page.includes(`CLASE ${index}</a:t>`)));
+  const purchasePages = pages.filter(page => page.includes('Compras · VERANO2026'));
+  assert.equal(purchasePages.length, 4);
+  assert.ok(purchasePages.some(page => page.includes('Ene–Jun')));
+  assert.ok(purchasePages.some(page => page.includes('Jul–Dic')));
+  assert.ok(pages.at(-1).includes('Consolidado de 11 clases'));
+});
+
+test('closing dashboard keeps signed, zero and missing chart values and both years visible', async () => {
+  const input = presentationFixture();
+  input.current[0].closing = -1250; input.previous[0].closing = -900;
+  input.current[1].closing = 0; input.current[2].closing = null;
+  const { zip } = await archive(input);
+  const page = await zip.file(slides(zip).at(-1)).async('string');
+  for (const value of ['-1.250', '-900', '0', '—']) assert.ok(page.includes(`<a:t>${value}</a:t>`), value);
+  for (const month of ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']) {
+    assert.equal((page.match(new RegExp(`<a:t>${month}</a:t>`, 'g')) ?? []).length, 2, `${month}: both charts retain the twelve calendar months`);
+  }
+  assert.ok(!/NaN|Infinity/.test(page));
+});
+
+test('long purchase class labels are consolidated on the closing slide while their full detail remains available', async () => {
+  const input = presentationFixture(), base = input.purchases.collections[1].classes[0];
+  const labels = Array.from({ length: 6 }, (_, index) => `CLASE ${index} CON UNA DESCRIPCIÓN COMERCIAL EXTENSA Y DETALLE ADICIONAL`);
+  input.purchases.collections[1].classes = labels.map(className => ({ ...base, className }));
+  const { zip } = await archive(input);
+  const pages = await Promise.all(slides(zip).map(path => zip.file(path).async('string')));
+  assert.ok(pages.at(-1).includes('Consolidado de 6 clases'));
+  for (const label of labels) assert.ok(pages.slice(0, -1).some(page => page.includes(label)), label);
+});
+
+test('unavailable data still produces a valid deck and filenames cannot escape the download location', async () => {
+  const input = presentationFixture();
+  input.brand = 'Marca / <Especial> & Asociados'; input.className = '__TOTAL_BRAND__'; input.purchases = null;
+  input.purchaseError = 'An internal service error';
+  input.current = []; input.previous = []; input.previousFinancial = []; input.olderFinancial = [];
+  const { model, zip } = await archive(input);
+  assert.equal(model.classLabel, 'TODAS LAS CLASES');
+  assert.ok(!model.fileName.includes('/')); assert.ok(!model.fileName.includes('<')); assert.ok(!model.fileName.includes('&'));
+  const content = (await Promise.all(slides(zip).map(path => zip.file(path).async('string')))).join('\n');
+  assert.ok(content.includes('Sin información de compras disponible'));
+  assert.ok(content.includes('Sin valores disponibles para los años comparados'));
+  assert.ok(content.includes('&lt;Especial&gt; &amp; Asociados'));
+  assert.ok(!content.includes('An internal service error'));
+});

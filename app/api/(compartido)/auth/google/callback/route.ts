@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const flow = readGoogleFlow(request.cookies.get(GOOGLE_FLOW_COOKIE_NAME)?.value, params.get('state'));
   if (!flow || params.getAll('state').length !== 1) return failure('invalid_callback');
-  if (params.has('error')) return failure('google_cancelled');
+  if (params.has('error')) return failure(flow.mode === 'silent' ? 'sso_required' : 'google_cancelled');
   const code = params.get('code');
   if (!code || code.length > 4096 || params.getAll('code').length !== 1) return failure('invalid_callback');
   try {

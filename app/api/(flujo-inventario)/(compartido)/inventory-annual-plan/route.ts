@@ -6,6 +6,7 @@ import { AnnualPlanValidationError, parseAnnualPlanFilters } from '@/lib/menus/f
 import { AnnualPlanConflictError, createAnnualPlanStore } from '@/lib/menus/flujo-inventario/compartido/inventory-annual-plan-store';
 import { inventoryBigQuery, inventoryLocation } from '@/lib/compartido/inventory-bigquery';
 import { applicationOrigin } from '@/lib/compartido/google-login';
+import { TOTAL_BRAND_VALUE } from '@/lib/menus/flujo-inventario/compartido/inventory-brand-plan';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -22,8 +23,17 @@ export async function GET(request: NextRequest) {
   if (!access.user) return NextResponse.json({ error: access.error }, { status: access.status, headers });
   try {
     const params = request.nextUrl.searchParams;
-    const filters = parseAnnualPlanFilters({ year: params.get('anio'), brand: params.get('marca'), className: params.get('clase') });
+    const allClasses = params.get('clase') === TOTAL_BRAND_VALUE;
+    const filters = parseAnnualPlanFilters({ year: params.get('anio'), brand: params.get('marca'), className: allClasses ? 'CONSOLIDADO' : params.get('clase') });
     if (!canAccessBrand(access.user, filters.brand)) return NextResponse.json({ error: 'No tienes acceso a esta marca.' }, { status: 403, headers });
+    if (allClasses) {
+      const rawYears = params.get('anios')?.split(',') ?? [String(filters.year)];
+      if (rawYears.length > 10) throw new AnnualPlanValidationError('Se permiten hasta 10 años para el consolidado.');
+      const years = [...new Set([filters.year, ...rawYears.map(year => parseAnnualPlanFilters({ ...filters, year }).year)])];
+      if (years.length > 10) throw new AnnualPlanValidationError('Se permiten hasta 10 años para el consolidado.');
+      return NextResponse.json({ source: 'bigquery', brand: filters.brand, className: TOTAL_BRAND_VALUE,
+        plans: await store.readBrand({ brand: filters.brand, years }) }, { headers });
+    }
     return NextResponse.json({ source: 'bigquery', plan: await store.read(filters) }, { headers });
   } catch (error) { return failure(error); }
 }

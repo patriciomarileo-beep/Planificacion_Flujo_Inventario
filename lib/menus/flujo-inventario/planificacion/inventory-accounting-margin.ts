@@ -16,6 +16,23 @@ export function accountingMarginPercent(amount: number | null | undefined, sales
   return Number.isFinite(ratio) ? ratio : null;
 }
 
+export function accountingMarginPeriod(response: AccountingMarginResponse | null | undefined, year: number,
+  sales: readonly { month: number; value: number | null | undefined }[], period: 1 | 2 | 'year' = 'year') {
+  const source = response?.year === year && response.scenario === `${year}E` ? response : null;
+  const months = Array.from({ length: period === 'year' ? 12 : 6 }, (_, index) => index + (period === 2 ? 7 : 1));
+  const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+  const included = months.flatMap(month => {
+    const amounts = source?.months.filter(point => point.month === month) ?? [];
+    const revenues = sales.filter(point => point.month === month);
+    return amounts.length === 1 && revenues.length === 1 && finite(amounts[0].value) && finite(revenues[0].value)
+      ? [{ month, amount: amounts[0].value, sale: revenues[0].value }] : [];
+  });
+  const amount = included.length ? included.reduce((sum, point) => sum + point.amount, 0) : null;
+  const revenue = included.length ? included.reduce((sum, point) => sum + point.sale, 0) : null;
+  return { value: accountingMarginPercent(amount, revenue), amount, sales: revenue,
+    count: included.length, expected: months.length, months: included.map(point => point.month) };
+}
+
 export function accountingMarginMonthOrigin(point: AccountingMarginMonth | undefined, year: number, executionDate: string | null) {
   if (!point || point.records === 0) return `Sin valor utilizable en REAL, FR ni ${year}_E para este mes.`;
   const scenario = point.scenario ?? `${year}E`;

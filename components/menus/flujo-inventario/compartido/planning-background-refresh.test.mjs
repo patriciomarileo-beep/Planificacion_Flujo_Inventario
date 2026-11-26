@@ -40,6 +40,21 @@ const { useToolboxSales } = await import('./use-toolbox-sales.ts');
 const { useAccountingMargin } = await import('./use-accounting-margin.ts');
 const { useInventoryBudget } = await import('./use-inventory-budget.ts');
 const settle = () => new Promise(resolve => setImmediate(resolve));
+test('TODAS requests class baselines with the totals and rejects obsolete or invalid class breakdowns', async t => {
+  const h = harness(t, 'sales'); h.render({ className: '__TOTAL_BRAND__' });
+  assert.equal(new URL(h.requests[0].url, 'http://local').searchParams.get('detalle'), 'clase');
+  const total = body('sales', 300, h.brand, h.className);
+  total.classes = [{ className: 'CALZADO', scenarios: body('sales', 300).scenarios }];
+  h.requests[0].finish(total); await settle();
+  assert.equal(h.render().responses[0].classes[0].className, 'CALZADO');
+  h.render({ revision: '1' });
+  h.requests.at(-1).finish(body('sales', 999, h.brand, h.className)); await settle();
+  assert.equal(h.render().response.classes[0].className, 'CALZADO');
+  assert.match(h.value.error, /incompatibles/);
+  h.value.retry(); h.render();
+  h.requests.at(-1).finish({ ...total, classes: [{ className: 'CALZADO', scenarios: null }] }); await settle();
+  assert.match(h.render().error, /incompatibles/);
+});
 const year = new Date().getFullYear();
 function body(kind, value, brand = 'CATERPILLAR', className = 'CALZADO', selectedYear = year) {
   const base = { source: 'bigquery', brand, className, year: selectedYear, scenario: `${selectedYear}E` };

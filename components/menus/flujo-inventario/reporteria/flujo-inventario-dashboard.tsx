@@ -1,11 +1,13 @@
 'use client';
 
 import type { SourcedSalesValues, ToolboxSalesResponse } from '@/lib/menus/flujo-inventario/compartido/flujo-inventario-sales';
+import type { AccountingMarginResponse } from '@/lib/menus/flujo-inventario/planificacion/inventory-accounting-margin';
 import type { InventoryMonth } from '../compartido/demo-data';
 import { DashboardCostSummary } from './dashboard-cost-summary';
 import { DashboardCommercialSummary } from './dashboard-commercial-summary';
 import { DashboardCollectionPurchases } from './dashboard-collection-purchases';
 import { DashboardFinancialSummary } from './dashboard-financial-summary';
+import { ReportingPresentationDownload } from './reporting-presentation-download';
 import type { CollectionPurchasesState } from '../compartido/use-collection-purchases';
 import { PlanningCharts } from '../compartido/planning-charts';
 import { planningHistoryCalendar } from '../compartido/planning-history-calendar';
@@ -17,6 +19,11 @@ import { monthlySheetCommercialData } from '../compartido/monthly-sheet-commerci
 import type { MonthlySheetCommercialData } from '../compartido/monthly-sheet-commercial-data';
 
 interface Props {
+  accountingMargin?: AccountingMarginResponse | null;
+  brand: string;
+  className: string;
+  loading?: boolean;
+  warnings?: string[];
   commercialData?: MonthlySheetCommercialData;
   collectionPurchases?: CollectionPurchasesState;
   year: number;
@@ -29,7 +36,7 @@ interface Props {
   budgetSource?: ToolboxSalesResponse | null;
 }
 
-export function DashboardFlujoInventario({ commercialData, collectionPurchases, year, rows, scenarioMonths, history, sourcedSales, sourcedCosts, sourcedMargins, budgetSource = null }: Props) {
+export function DashboardFlujoInventario({ brand, className, loading, warnings, accountingMargin, commercialData, collectionPurchases, year, rows, scenarioMonths, history, sourcedSales, sourcedCosts, sourcedMargins, budgetSource = null }: Props) {
   const sheet = commercialData ?? monthlySheetCommercialData({ year, rows, scenarioMonths, history, sourcedSales, sourcedCosts, sourcedMargins, budgetSource });
   const previousCalendar = scenarioYearMonths(scenarioMonths, history, year - 1, sourcedSales, sourcedCosts, sourcedMargins);
   const olderCalendar = scenarioYearMonths(scenarioMonths, history, year - 2, sourcedSales, sourcedCosts, sourcedMargins);
@@ -40,8 +47,12 @@ export function DashboardFlujoInventario({ commercialData, collectionPurchases, 
   const olderFinancialCalendar = year - 2 === 2024 || year - 2 === 2025
     ? planningHistoryCalendar(history, year - 2, sourcedCosts) : olderCalendar;
 
-  return <div className={`${styles.panelStack} ${styles.dashboardPanel}`}>
-    <DashboardCommercialSummary data={sheet} cutoffMonth={6} />
+  return <div className={`${styles.panelStack} ${styles.dashboardPanel}`} data-reporting-dashboard>
+    <ReportingPresentationDownload brand={brand} className={className} year={year} sheet={sheet} current={rows}
+      previous={previousCalendar} older={olderCalendar} previousFinancial={previousFinancialCalendar} olderFinancial={olderFinancialCalendar}
+      budgetSource={budgetSource} purchases={collectionPurchases?.response} purchaseError={collectionPurchases?.error}
+      loading={loading || collectionPurchases?.loading} warnings={warnings} accountingMargin={accountingMargin} />
+    <DashboardCommercialSummary data={sheet} cutoffMonth={6} accountingMargin={accountingMargin} />
     <div className={styles.dashboardSupportingGrid}>
       <DashboardCollectionPurchases year={year} state={collectionPurchases} />
       <DashboardFinancialSummary year={year} current={rows} previous={previousFinancialCalendar} older={olderFinancialCalendar} />

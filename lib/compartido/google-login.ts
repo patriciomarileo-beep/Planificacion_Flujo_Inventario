@@ -30,7 +30,7 @@ function client(config: ReturnType<typeof googleLoginConfig>) {
 }
 export function googleAuthorizationUrl(flow: GoogleFlow) {
   const config = googleLoginConfig();
-  const url = new URL(client(config).generateAuthUrl({ scope: ['openid', 'email'], access_type: 'online', prompt: 'select_account',
+  const url = new URL(client(config).generateAuthUrl({ scope: ['openid', 'email'], access_type: 'online', prompt: flow.mode === 'silent' ? 'none' : 'select_account',
     state: flow.state, hd: companyDomains()[0], code_challenge_method: CodeChallengeMethod.S256,
     code_challenge: createHash('sha256').update(flow.verifier).digest('base64url') }));
   url.searchParams.set('nonce', flow.nonce);

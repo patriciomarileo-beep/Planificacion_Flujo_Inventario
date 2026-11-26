@@ -2,6 +2,7 @@ import type { ScenarioMonth } from './projection-model';
 
 type FinancialMonth = Pick<ScenarioMonth, 'year' | 'month' | 'closing' | 'cost'>;
 export const PLANNING_FINANCIAL_DAYS_FORMULA = 'Stock final proyectado / (SUM(Salidas a costo de enero al mes) / (30 × mes))';
+export const PLANNING_FINANCIAL_DAYS_RECEIPTS_FORMULA = 'Días objetivo × costo diario acumulado − stock inicial − ajustes + salidas a costo';
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const format = (value: number | null) => value === null ? 'Pendiente' : new Intl.NumberFormat('es-CL', { maximumFractionDigits: 6 }).format(value);
 
@@ -29,6 +30,31 @@ export function calculatePlanningFinancialDays(rows: readonly FinancialMonth[], 
     + (closing === null ? 'Stock final pendiente o duplicado. ' : '')
     + (status === 'not-calculable' ? 'No calculable: período inválido, denominador cero o resultado no finito.' : 'Valores de la Hoja Mensual del año seleccionado, sin redondeo previo.');
   return { year, month, status, value, closing, cumulativeCost, dailyCost, periodDays, description };
+}
+
+type ReceiptTargetMonth = FinancialMonth & Pick<ScenarioMonth, 'opening' | 'adjustments' | 'readOnly'>;
+export function calculatePlanningReceiptsFromFinancialDays(rows: readonly ReceiptTargetMonth[], year: number, month: number, targetDays: number | null) {
+  const indicator = calculatePlanningFinancialDays(rows, year, month);
+  const matches = rows.filter(row => row.year === year && row.month === month);
+  const row = matches.length === 1 ? matches[0] : undefined;
+  const dailyCost = indicator.dailyCost;
+  const unavailable = !row ? 'No hay un único registro para el mes seleccionado.'
+    : row.readOnly ? 'Este mes es de solo lectura.'
+    : !finite(row.opening) || !finite(row.adjustments) || !finite(row.cost) ? 'Completa el stock inicial, los ajustes y las salidas a costo del mes.'
+    : !finite(dailyCost) || dailyCost <= 0 ? 'Se requiere un costo diario acumulado positivo y los costos de todos los meses desde enero.' : null;
+  if (unavailable) return { canEdit: false, receipts: null, targetClosing: null, minimumDays: null, error: unavailable };
+  const minimumDays = Math.max(0, (row!.opening! + row!.adjustments! - row!.cost!) / dailyCost!);
+  if (!finite(targetDays) || targetDays < 0) return { canEdit: true, receipts: null, targetClosing: null, minimumDays,
+    error: 'Ingresa un objetivo de días válido, mayor o igual a cero.' };
+  const targetClosing = targetDays * dailyCost!;
+  const candidate = targetClosing - row!.opening! - row!.adjustments! + row!.cost!;
+  if (!finite(targetClosing) || !finite(candidate)) return { canEdit: true, receipts: null, targetClosing: null, minimumDays,
+    error: 'El objetivo está fuera del rango calculable.' };
+  const tolerance = Number.EPSILON * 8 * Math.max(1, Math.abs(targetClosing), Math.abs(row!.opening!), Math.abs(row!.adjustments!), Math.abs(row!.cost!));
+  const receipts = Math.abs(candidate) <= tolerance ? 0 : candidate;
+  if (receipts < 0) return { canEdit: true, receipts: null, targetClosing, minimumDays,
+    error: `El objetivo requiere ingresos negativos (${format(receipts)} MM CLP). El mínimo para este mes es ${format(minimumDays)} días, con ingresos cero.` };
+  return { canEdit: true, receipts, targetClosing, minimumDays, error: null };
 }
 
 export function planningFinancialDaysCell(indicator: ReturnType<typeof calculatePlanningFinancialDays>, testId?: string) {

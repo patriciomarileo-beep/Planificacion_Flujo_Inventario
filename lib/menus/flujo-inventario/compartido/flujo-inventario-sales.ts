@@ -5,6 +5,7 @@ export interface ToolboxSalesScenario { scenario: string; executionDate: string 
 export interface ToolboxSalesResponse extends ToolboxSalesFilters {
   cacheVersion?: string | null;
   source: 'bigquery'; table: string; scenarios: ToolboxSalesScenario[];
+  classes?: Array<{ className: string; scenarios: ToolboxSalesScenario[] }>;
 }
 export interface SourcedSales { value: number | null; origin: string }
 export type SourcedSalesValues = Record<string, SourcedSales>;

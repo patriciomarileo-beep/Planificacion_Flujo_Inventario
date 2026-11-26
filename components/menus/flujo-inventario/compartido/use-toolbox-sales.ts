@@ -19,9 +19,12 @@ export function useToolboxSales(active: boolean, brand: string, className: strin
   const applicable = year === 2024 || year === 2025 || year >= boundary.year;
   const selection = `${brand}|${className}|${year}`;
   const cached = responses[key];
-  const valid = (body: ToolboxSalesResponse | undefined) => Array.isArray(body?.scenarios)
-    && body.scenarios.every(item => Array.isArray(item.months)
+  const validScenarios = (scenarios: ToolboxSalesResponse['scenarios'] | undefined) => Array.isArray(scenarios)
+    && scenarios.every(item => Array.isArray(item.months)
       && item.months.every(row => row && Number.isFinite(row.realRecords) && 'totalSales' in row && 'realCost' in row));
+  const valid = (body: ToolboxSalesResponse | undefined) => validScenarios(body?.scenarios)
+    && (className !== '__TOTAL_BRAND__' || Array.isArray(body?.classes)
+      && body.classes.every(group => typeof group?.className === 'string' && validScenarios(group.scenarios)));
   const freshResponse = valid(cached) ? cached : null;
   const latest = new Map<number, ToolboxSalesResponse>();
   for (const body of Object.values(responses)) {
@@ -39,6 +42,7 @@ export function useToolboxSales(active: boolean, brand: string, className: strin
     setFailure(null);
     Promise.all(years.map(async selectedYear => {
       const params = new URLSearchParams({ marca: brand, clase: className, anio: String(selectedYear) });
+      if (className === '__TOTAL_BRAND__') params.set('detalle', 'clase');
       if (attempt > 0) params.set('actualizar', '1');
       const result = await planningFetch(`/api/flujo-inventario-sales?${params}`, Boolean(cached && !freshResponse));
       const body = await result.json();
@@ -69,7 +73,7 @@ export function useToolboxSales(active: boolean, brand: string, className: strin
     if (active && applicable && !response) Object.assign(values, selectValues(null, '', year, boundary));
     return values;
   };
-  return { response, scenario, values: collectValues(toolboxScenarioSales), costValues: collectValues(toolboxScenarioCosts), marginValues: collectValues(toolboxScenarioMargins), boundary, error, loading: active && applicable && !response && !error,
+  return { response, responses: [...latest.values()], scenario, values: collectValues(toolboxScenarioSales), costValues: collectValues(toolboxScenarioCosts), marginValues: collectValues(toolboxScenarioMargins), boundary, error, loading: active && applicable && !response && !error,
     setScenario: (value: string) => setSelections(current => ({ ...current, [selection]: value })),
     retry: () => {
       setFailure(null);

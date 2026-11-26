@@ -17,6 +17,8 @@ import { DashboardFlujoInventario } from '../reporteria/flujo-inventario-dashboa
 import { ToolboxMarginControls } from './toolbox-margin-controls';
 import { useInventoryBudget } from './use-inventory-budget';
 import { useAnnualInventoryPlan } from './use-annual-inventory-plan';
+import { useBrandAnnualPlans } from './use-brand-annual-plans';
+import { brandCommercialPlan } from './brand-commercial-plan';
 import { useToolboxSales } from './use-toolbox-sales';
 import { useAccountingMargin } from './use-accounting-margin';
 import { useInventoryReceipts } from './use-inventory-receipts';
@@ -84,14 +86,17 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   const comparisonSourceYears = [...new Set([...historicalYears, ...priorPlanYears, selectedYear - 1, selectedYear - 2])]
     .filter(year => year >= 2024 && year < selectedYear);
   const sourcedSales = useToolboxSales(active && !catalogLoading && !catalogError, brand, className, selectedYear, priorPlanYears);
-  const accountingMargin = useAccountingMargin(active && view === 'planning' && !catalogLoading && !catalogError, brand, className, selectedYear);
+  const accountingMargin = useAccountingMargin(active && !catalogLoading && !catalogError, brand, className, selectedYear);
   const sales2024 = useToolboxSales(active && !catalogLoading && !catalogError, brand, className, 2024);
   const sales2025 = useToolboxSales(active && !catalogLoading && !catalogError, brand, className, 2025);
   const previousSales = useToolboxSales(active && !catalogLoading && !catalogError, brand, className, selectedYear - 1);
   const olderSales = useToolboxSales(active && !catalogLoading && !catalogError, brand, className, selectedYear - 2);
-  const allSourcedSales = { ...sales2024.values, ...sales2025.values, ...previousSales.values, ...olderSales.values, ...sourcedSales.values };
-  const allSourcedCosts = { ...sales2024.costValues, ...sales2025.costValues, ...previousSales.costValues, ...olderSales.costValues, ...sourcedSales.costValues };
-  const allSourcedMargins = { ...sales2024.marginValues, ...sales2025.marginValues, ...previousSales.marginValues, ...olderSales.marginValues, ...sourcedSales.marginValues };
+  const brandPlans = useBrandAnnualPlans(active && allClasses && !catalogLoading && !catalogError, brand, selectedYear, comparisonSourceYears);
+  const consolidated = brandCommercialPlan(brand, allClasses ? brandPlans.plans : [],
+    [...sales2024.responses, ...sales2025.responses, ...previousSales.responses, ...olderSales.responses, ...sourcedSales.responses], sourcedSales.boundary);
+  const allSourcedSales = { ...sales2024.values, ...sales2025.values, ...previousSales.values, ...olderSales.values, ...sourcedSales.values, ...consolidated.sales };
+  const allSourcedCosts = { ...sales2024.costValues, ...sales2025.costValues, ...previousSales.costValues, ...olderSales.costValues, ...sourcedSales.costValues, ...consolidated.costs };
+  const allSourcedMargins = { ...sales2024.marginValues, ...sales2025.marginValues, ...previousSales.marginValues, ...olderSales.marginValues, ...sourcedSales.marginValues, ...consolidated.margins };
   const refreshSales = () => { sourcedSales.retry(); sales2024.retry(); sales2025.retry(); previousSales.retry(); olderSales.retry(); };
   const receipts = receiptPlan.values;
   const draftSignature = JSON.stringify({ growth, marginOverride, manualOpening, salesBases, receipts,
@@ -225,6 +230,10 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   if (catalogLoading) return <div className={styles.emptyState} role="status">Cargando opciones reales de BigQuery...</div>;
   if (catalogError) return <div className={styles.warning} role="alert">{catalogError}</div>;
   if (!brand || !className) return <div className={styles.emptyState}>Selecciona una marca y clase disponibles.</div>;
+  if (allClasses && brandPlans.loading) return <div className={styles.emptyState} role="status">Consolidando los planes guardados por clase...</div>;
+  if (allClasses && brandPlans.error) return <div className={styles.warning} role="alert">{brandPlans.error}{' '}
+    <button type="button" className={styles.targetButton} onClick={brandPlans.retry}>Reintentar consolidado</button>
+    <p>No se puede calcular el consolidado sin verificar los registros guardados.</p></div>;
   if (annualPlan.readError && !annualPlan.hasLoaded) return <div className={styles.warning} role="alert">{annualPlan.readError}{' '}
     <button type="button" className={styles.targetButton} onClick={annualPlan.retry}>Reintentar lectura del plan guardado</button>
     <p>No se reemplazaron los datos guardados por un cálculo nuevo.</p></div>;
@@ -232,6 +241,10 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   if (error && !annualPlan.plan && !hasHistory) return <div className={styles.warning} role="alert">{error}</div>;
   if (!annualPlan.plan && !hasHistory && (loading || (yearsKey !== '' && loadedKey !== queryKey))) return <div className={styles.emptyState} role="status">Cargando histórico real para la simulación...</div>;
 
+  const accountingMarginStatus = <>
+    {accountingMargin.loading && <p role="status">Cargando margen contable de Toolbox...</p>}
+    {accountingMargin.error && <p role="alert">{accountingMargin.error} <button type="button" className={styles.targetButton} onClick={accountingMargin.retry}>Reintentar margen contable</button></p>}
+  </>;
   const salesStatus = <>
     {annualPlan.readError && annualPlan.hasLoaded && <p role="status">No se pudo actualizar el plan guardado. Se conserva la última lectura. <button type="button" className={styles.targetButton} onClick={annualPlan.retry}>Reintentar</button></p>}
     {error && hasHistory && <p role="status">No se pudo actualizar el histórico. Se conserva la última lectura disponible.</p>}
@@ -249,8 +262,13 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   </>;
 
   if (view === 'dashboard') return <div className={styles.panelStack}>
+    {accountingMarginStatus}
     {salesStatus}
-    <DashboardFlujoInventario commercialData={commercialData} year={selectedYear} rows={selectedMonths} scenarioMonths={simulation.months}
+    <DashboardFlujoInventario brand={brand} className={className} commercialData={commercialData} year={selectedYear} rows={selectedMonths} scenarioMonths={simulation.months}
+      accountingMargin={accountingMargin.response}
+      loading={loading || accountingMargin.loading || sourcedSales.loading || sourcedReceipts.loading || sales2024.loading || sales2025.loading || previousSales.loading || olderSales.loading || annualPlan.comparisonPendingYears.length > 0}
+      warnings={[error, accountingMargin.error, sourcedSales.error, sourcedReceipts.error, sales2024.error, sales2025.error, previousSales.error, olderSales.error, annualPlan.readError,
+        ...Object.values(annualPlan.comparisonErrors)].filter((message): message is string => Boolean(message))}
       history={history} sourcedSales={allSourcedSales} sourcedCosts={allSourcedCosts} sourcedMargins={allSourcedMargins} budgetSource={sourcedSales.response} collectionPurchases={collectionPurchases} />
   </div>;
 
@@ -270,11 +288,11 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
 
 
     {view === 'planning' && <>
-      {accountingMargin.loading && <p role="status">Cargando margen contable de Toolbox...</p>}
-      {accountingMargin.error && <p role="alert">{accountingMargin.error} <button type="button" className={styles.targetButton} onClick={accountingMargin.retry}>Reintentar margen contable</button></p>}
+      {accountingMarginStatus}
       {salesStatus}
     </>}
     <PlanificacionFlujoInventario commercialData={commercialData} year={selectedYear} rows={selectedMonths} scenarioMonths={simulation.months}
+      variationReferences={allClasses ? consolidated.references : undefined}
       accountingMargin={accountingMargin.response}
       persistence={allClasses ? undefined : { plan: annualPlan.plan, pristine: annualPlan.pristine, dirty: annualPlan.dirty, saving: annualPlan.saving,
         error: annualPlan.saveError, onSave: annualPlan.save }}

@@ -43,10 +43,10 @@ export function DashboardCollectionPurchases({ year, state }: { year: number; st
       : !collection || !summary ? <p className={styles.collectionEmpty}>Sin compras por colección para los filtros seleccionados.</p> : <>
         <div className={styles.collectionToolbar}>
           <span className={styles.commercialCardIcon}><ShoppingBag size={19} aria-hidden="true" /></span>
-          <label>Colección<select value={name} onChange={event => update({ collection: event.target.value, fullYear: false })}>
+          <label>Colección<select data-reporting-collection value={name} onChange={event => update({ collection: event.target.value, fullYear: false })}>
             {collections.map(item => <option key={item.collection} value={item.collection}>{item.collection}</option>)}
           </select></label>
-          <label>Período<select value={fullYear ? 'year' : 'season'} onChange={event => update({ collection: name, fullYear: event.target.value === 'year' })}>
+          <label>Período<select data-reporting-purchase-period value={fullYear ? 'year' : 'season'} onChange={event => update({ collection: name, fullYear: event.target.value === 'year' })}>
             <option value="season">{collectionPurchaseMonths(name).length === 12 ? 'Enero–diciembre' : name.startsWith('VERANO') ? 'Julio–diciembre' : 'Enero–junio'}</option>
             {collectionPurchaseMonths(name).length < 12 && <option value="year">Enero–diciembre</option>}
           </select></label>
