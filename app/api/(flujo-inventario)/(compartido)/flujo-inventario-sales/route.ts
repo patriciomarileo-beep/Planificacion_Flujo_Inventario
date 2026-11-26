@@ -19,10 +19,12 @@ export async function GET(request: NextRequest) {
   const filters = parseToolboxSalesFilters(request.nextUrl.searchParams);
   if (!filters) return NextResponse.json({ error: 'Marca, clase o año inválidos.' }, { status: 400, headers });
   if (!canAccessBrand(access.user, filters.brand)) return NextResponse.json({ error: 'No tienes acceso a esta marca.' }, { status: 403, headers });
-  return cached(JSON.stringify([filters, request.nextUrl.searchParams.get('detalle') === 'negocio']), async version => {
+  const includeBusinessDetails = request.nextUrl.searchParams.get('detalle') === 'negocio';
+  const variant = includeBusinessDetails ? true : filters.className === '__TOTAL_BRAND__' ? 'clases-v1' : false;
+  return cached(JSON.stringify([filters, variant]), async version => {
   try { return NextResponse.json(await reader(version)(filters, {
     force: true,
-    includeBusinessDetails: request.nextUrl.searchParams.get('detalle') === 'negocio',
+    includeBusinessDetails,
   }), { headers }); }
   catch (error) {
     return NextResponse.json({ error: error instanceof SalesReadError ? error.message : 'No se pudieron leer las ventas y costos Toolbox. Revisa la sesión de Google Cloud y los permisos.' },

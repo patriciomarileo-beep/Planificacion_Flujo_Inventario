@@ -2,7 +2,7 @@
 
 import { Fragment, useId } from 'react';
 import type { ReactNode } from 'react';
-import { BadgeCheck, Calculator, ChevronDown, LockKeyhole, Pencil, RotateCcw, TriangleAlert } from 'lucide-react';
+import { BadgeCheck, Calculator, ChartNoAxesCombined, ChevronDown, LockKeyhole, Package, Pencil, RotateCcw, TrendingUp, TriangleAlert } from 'lucide-react';
 import { MONTHS } from '../compartido/demo-data';
 import { calculateAnnual, calculateSemester, planningColumns } from '../compartido/semester-totals';
 import type { PlanningPeriod, SemesterRule } from '../compartido/semester-totals';
@@ -47,7 +47,7 @@ export interface MonthlyGridRow {
   unit: string;
   hideUnit?: boolean;
   kind: 'editable' | 'calculated' | 'reference';
-  groupStart?: 'commercial' | 'inventory';
+  groupStart?: 'commercial' | 'inventory' | 'ratios';
   emphasis?: 'sales' | 'closing' | 'days';
   description?: string;
   cells: MonthlyGridCell[];
@@ -60,6 +60,15 @@ export interface MonthlyGridRow {
   attributes?: DataAttributes;
 }
 export type MonthlyReadonlyRow = Omit<MonthlyGridRow, 'cells' | 'kind'> & { cells: MonthlyValueCell[]; kind: 'calculated' | 'reference' };
+const ROW_GROUPS = {
+  commercial: { label: 'Plan Comercial', description: 'Ventas y margen del escenario', icon: TrendingUp },
+  inventory: { label: 'Flujo de Inventario', description: 'Cierre = apertura + ingresos + ajustes - salidas a costo', icon: Package },
+  ratios: { label: 'Ratios', description: 'Indicadores de eficiencia y rentabilidad', icon: ChartNoAxesCombined },
+};
+function MonthlyGroupIcon({ group }: { group: NonNullable<MonthlyGridRow['groupStart']> }) {
+  const Icon = ROW_GROUPS[group].icon;
+  return <Icon size={17} strokeWidth={1.8} />;
+}
 export interface MonthlyComparisons {
   budgetYear?: number;
   availableYears: number[];
@@ -207,8 +216,17 @@ export function MonthlyPlanningGrid(props: Props) {
             </div>{actual && <span className={styles.planActualMonthLabel}>REAL</span>}</th>;
         })}</tr></thead>
         <tbody>{rows.map((row) => <Fragment key={row.id}>
-          {row.groupStart && <tr className={styles.planGroup}><th scope="row">{row.groupStart === 'commercial' ? 'PLAN COMERCIAL' : 'FLUJO DE INVENTARIO'}</th>
-            <td colSpan={columns.length}>{row.groupStart === 'commercial' ? 'Ventas y margen del escenario' : 'Cierre = apertura + ingresos + ajustes - salidas a costo'}</td></tr>}
+          {row.groupStart && <tr className={styles.planGroup} data-planning-group={row.groupStart}>
+            <th colSpan={columns.length + 1}>
+              <div className={styles.planGroupHeading}>
+                <span className={styles.planGroupTitle}>
+                  <span className={styles.planGroupIcon} aria-hidden="true"><MonthlyGroupIcon group={row.groupStart} /></span>
+                  {ROW_GROUPS[row.groupStart].label}
+                </span>
+                <span className={styles.planGroupDescription}>{ROW_GROUPS[row.groupStart].description}</span>
+              </div>
+            </th>
+          </tr>}
           <tr className={row.emphasis === 'sales' ? styles.planSales : row.emphasis === 'closing' ? styles.planClosing : row.emphasis === 'days' ? styles.planDays : undefined} {...row.attributes}>
             <th scope="row" title={row.description}>{row.label}
               {row.disclosure && <button type="button" className={styles.planRowDisclosure} aria-expanded={row.disclosure.expanded}

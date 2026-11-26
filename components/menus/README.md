@@ -33,12 +33,17 @@ components/
 
 - `flujo-inventario-proyecciones.tsx`: coordina fuentes, escenarios y las vistas de Planificación y Reportería.
 - `flujo-inventario.module.css`: estilos comunes y adaptación a distintos tamaños de pantalla.
+- La tipografía Arial, los valores financieros de 15 px y los colores base de tablas se definen con variables en `app/(compartido)/globals.css`. Las tablas de Reportería y los detalles desplegados de los gráficos comparten en `flujo-inventario.module.css` la presentación de Hoja Mensual, independientemente del ancho de pantalla.
 - `planning-data-cache.ts`, `planning-preload.ts` y `use-planning-filters-ready.ts`: reutilización de datos y espera de cambios de filtros.
 - `use-*.ts`: lecturas y estado de las fuentes de datos comunes.
+- `brand-commercial-plan.ts` y `use-brand-annual-plans.ts`: consolidan las ventas y referencias de los planes guardados por clase para la opción TODAS; las clases sin plan conservan sus importes de Toolbox. La variación se calcula sobre las sumas monetarias, sin promediar porcentajes.
+- `planning-financial-days.ts`: calcula Días Financieros y despeja Ingresos previstos al editar los días de un mes habilitado. Los objetivos que requieren ingresos negativos se rechazan; el guardado conserva los ingresos y el indicador recalculados.
 - `projection-model.ts`, `scenario-year.ts`, `monthly-sheet-commercial-data.ts` y los modelos de indicadores: cálculos reutilizados por las vistas.
 - `planning-charts.tsx`, `stock-comparison-chart.tsx` y `planning-display.tsx`: gráficos y formato compartido de valores.
 
 Las pruebas `*.test.mjs` se ubican junto al código que verifican. Las pruebas que abarcan varios submenús están junto a la vista principal que ejercitan o en `compartido/`.
+
+Reportería permite descargar una presentación PowerPoint mediante `reporting-presentation-download.tsx`. `reporting-presentation-model.ts` captura los filtros, la colección, el período y los valores visibles; `reporting-presentation.ts` genera las diapositivas con la firma de Planificación Financiera Forus. La lámina final, en `reporting-presentation-overview.ts`, reúne Visión anual, compras por clase (TTL, Aprobado y A pedir), días financieros y rotación, junto con los gráficos de stock y días financieros. Estos gráficos comparten las coordenadas de `comparisonChartLayout` con la web y conservan columnas superpuestas, colores y etiquetas de ambos años como objetos editables. Si hay más de ocho clases o sus nombres exceden el espacio disponible, la lámina final presenta el consolidado; las láminas de compras conservan todo el detalle mensual por clase. La generación se realiza en el navegador y no inicia consultas adicionales a BigQuery. PptxGenJS se carga al descargar; su adaptación de Webpack se limita al cliente y a sus importaciones de Node. El override de `image-size` en `package.json` mantiene una versión corregida de esa dependencia transitiva (CVE-2025-71329 y CVE-2025-71330).
 
 ## Rutas y servicios del servidor
 

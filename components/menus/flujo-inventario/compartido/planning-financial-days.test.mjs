@@ -1,10 +1,66 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculatePlanningFinancialDays, planningFinancialDaysCell, planningFinancialPeriodCells } from './planning-financial-days.ts';
+import { calculatePlanningFinancialDays, calculatePlanningReceiptsFromFinancialDays, planningFinancialDaysCell, planningFinancialPeriodCells } from './planning-financial-days.ts';
 
 const row = (year, month, cost, closing = 1000) => ({ year, month, cost, closing });
 const yearRows = (year, cost = 100, closing = 1000) => Array.from({ length: 12 }, (_, index) => row(year, index + 1, cost, closing));
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+const editableRows = () => yearRows(2027, 270, 1000).map(point => ({ ...point, opening: 1000, adjustments: 0, readOnly: point.month === 1 }));
+
+test('editing financial days solves the same monthly inventory equation using cumulative daily cost', () => {
+  const rows = editableRows();
+  rows[0].cost = 200; rows[1].cost = 300;
+  rows[1].adjustments = 50;
+  const before = structuredClone(rows);
+  const target = calculatePlanningReceiptsFromFinancialDays(rows, 2027, 2, 120);
+  assert.equal(target.canEdit, true); assert.equal(target.error, null);
+  near(target.receipts, 250); near(target.targetClosing, 1000);
+  const closing = rows[1].opening + target.receipts + rows[1].adjustments - rows[1].cost;
+  near(calculatePlanningFinancialDays(rows.map(point => point.month === 2 ? { ...point, closing } : point), 2027, 2).value, 120);
+  assert.deepEqual(rows, before);
+});
+
+test('financial-day targets respect negative adjustments, true zero receipts and zero target days', () => {
+  const rows = editableRows(); rows[1].opening = 270; rows[1].adjustments = 0;
+  const zero = calculatePlanningReceiptsFromFinancialDays(rows, 2027, 2, 0);
+  assert.equal(zero.receipts, 0); assert.equal(zero.targetClosing, 0);
+  rows[1].opening = 1000; rows[1].adjustments = -50;
+  near(calculatePlanningReceiptsFromFinancialDays(rows, 2027, 2, 120).receipts, 400);
+});
+
+test('an impossible target reports its minimum without creating negative or clamped receipts', () => {
+  const rows = editableRows(), before = structuredClone(rows);
+  const result = calculatePlanningReceiptsFromFinancialDays(rows, 2027, 2, 60);
+  assert.equal(result.canEdit, true); assert.equal(result.receipts, null);
+  near(result.minimumDays, 730 / 9);
+  assert.match(result.error, /ingresos negativos/);
+  assert.deepEqual(rows, before);
+  const minimum = calculatePlanningReceiptsFromFinancialDays(rows, 2027, 2, result.minimumDays);
+  assert.equal(minimum.receipts, 0); assert.equal(minimum.error, null);
+});
+
+test('readonly months, missing or duplicate costs and unavailable balances never produce an editable target', () => {
+  const rows = editableRows();
+  assert.equal(calculatePlanningReceiptsFromFinancialDays(rows, 2027, 1, 120).canEdit, false);
+  for (const invalid of [rows.filter(point => point.month !== 1), [...rows, rows[0]],
+    rows.map(point => point.month === 1 ? { ...point, cost: null } : point),
+    rows.map(point => ({ ...point, cost: 0 })), rows.map(point => ({ ...point, cost: -100 })),
+    rows.map(point => point.month === 2 ? { ...point, opening: null } : point),
+    rows.map(point => point.month === 2 ? { ...point, adjustments: null } : point)]) {
+    const result = calculatePlanningReceiptsFromFinancialDays(invalid, 2027, 2, 120);
+    assert.equal(result.canEdit, false); assert.equal(result.receipts, null); assert.ok(result.error);
+  }
+});
+
+test('decimal targets retain original source precision and invalid or overflowing targets cannot change receipts', () => {
+  const rows = editableRows().map(point => ({ ...point, cost: 270.123456789 }));
+  const result = calculatePlanningReceiptsFromFinancialDays(rows, 2027, 2, 120.123456789);
+  near(result.receipts, 120.123456789 * (270.123456789 / 30) - 1000 + 270.123456789);
+  for (const target of [null, NaN, Infinity, -1, Number.MAX_VALUE]) {
+    const invalid = calculatePlanningReceiptsFromFinancialDays(rows, 2027, 2, target);
+    assert.equal(invalid.receipts, null); assert.ok(invalid.error);
+  }
+});
 
 test('confirmed example uses stock divided by cumulative cost per day: 1000 / (500 / 60) = 120', () => {
   const result = calculatePlanningFinancialDays([row(2026, 1, 200), row(2026, 2, 300)], 2026, 2);

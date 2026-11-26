@@ -4,7 +4,7 @@ import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { MONTHS } from './demo-data';
 import type { PlanningChartMonth } from './planning-chart-model';
-import { planningChartScale } from './planning-chart-model';
+import { comparisonChartLayout } from './planning-chart-model';
 import { usePlanningDisplay } from './planning-display';
 import { formatPlanningMoney } from './planning-number-format';
 import styles from './flujo-inventario.module.css';
@@ -22,14 +22,10 @@ export function MonthlyComparisonChart({ rows, previousRows, year, kind }: {
   const [activeMonth, setActiveMonth] = useState(1);
   const [showValues, setShowValues] = useState(false);
   const { moneyDecimals } = usePlanningDisplay();
-  const hasData = [...rows, ...previousRows].some(row => row.value !== null);
-  const scale = planningChartScale([...rows, ...previousRows].map(row => row.value));
+  const { hasData, left, right, bottom, columnWidth, barWidth, x, y, points } = comparisonChartLayout(
+    rows.map(row => row.value), previousRows.map(row => row.value));
   const title = kind === 'stock' ? 'Stock final proyectado' : 'Días Financieros';
   const unit = kind === 'stock' ? 'MM CLP' : 'días';
-  const left = 16, right = 624, top = 34, bottom = hasData ? 270 : 80;
-  const columnWidth = (right - left) / 12, barWidth = columnWidth * 0.78;
-  const x = (month: number) => left + (month - 0.5) * columnWidth;
-  const y = (value: number) => bottom - (value - scale.minimum) / (scale.maximum - scale.minimum) * (bottom - top);
   const format = (value: number | null) => value === null ? 'Sin dato' : kind === 'financial-days' ? label(value) : formatPlanningMoney(value, moneyDecimals);
   const active = rows[activeMonth - 1], previous = previousRows[activeMonth - 1];
   const navigate = (event: KeyboardEvent<SVGRectElement>, month: number) => {
@@ -57,16 +53,10 @@ export function MonthlyComparisonChart({ rows, previousRows, year, kind }: {
           <line x1={left} x2={right} y1={y(0)} y2={y(0)} className={styles.stockComparisonBaseline} />
           {rows.map((row, index) => {
             const current = row.value, prior = previousRows[index].value;
-            const zero = y(0), priorHeight = prior === null ? 0 : Math.abs(y(prior) - zero);
+            const { zero, priorHeight, priorInset, priorLabelY, currentLabelY, priorLabel, badgeWidth } = points[index];
             const barX = x(row.month) - barWidth / 2;
             // Transparency reveals the shared area. A narrow blue edge also remains visible
             // when the previous year's bar is taller or the two values are identical.
-            const priorInset = current !== null && prior !== null ? 2 : 0;
-            const priorLabelY = prior !== null && prior < 0 ? zero + Math.min(Math.max(priorHeight / 2, 15), 20)
-              : zero - Math.min(Math.max(priorHeight / 2, 12), 18);
-            const currentLabelY = current !== null && current < 0 ? Math.max(y(current), y(Math.min(prior ?? 0, 0))) + 20
-              : Math.min(y(Math.max(current ?? 0, prior ?? 0)) - 13, priorLabelY - 24);
-            const priorLabel = label(prior), badgeWidth = Math.min(columnWidth - 4, Math.max(28, priorLabel.length * 7 + 12));
             const description = `${MONTHS[row.month - 1]}: ${year} ${format(current)}; ${year - 1} ${format(prior)}. ${unit}`;
             return <g key={row.month}>
               <title>{description}</title>

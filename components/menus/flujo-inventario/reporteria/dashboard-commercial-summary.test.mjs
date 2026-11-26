@@ -136,7 +136,7 @@ test('budget sales and costs use only the selected-year _E and preserve missing 
   assert.ok(dashboardBudgetCommercialMonths(source, 2026).every(row => row.sales === null && row.cost === null));
 });
 
-test('the Dashboard renders three compact comparison tables, percentage growth, weighted margin and a visible YTD cutoff', async () => {
+test('the Dashboard consolidates all commercial periods under one header and preserves their financial values', async () => {
   const { DashboardCommercialSummary } = await import('./dashboard-commercial-summary.tsx');
   const { PlanningDisplayProvider } = await import('../compartido/planning-display.tsx');
   const input = fixture();
@@ -145,16 +145,27 @@ test('the Dashboard renders three compact comparison tables, percentage growth, 
   const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, createElement(DashboardCommercialSummary, {
     data: { ...input, budget: dashboardBudgetCommercialMonths(budgetSource, input.year), budgetExecutionDate: '2026-11-18' }, cutoffMonth: 6,
   })));
-  assert.equal((html.match(/data-commercial-summary="/g) ?? []).length, 3);
+  assert.equal((html.match(/<table\b/g) ?? []).length, 1);
+  assert.equal((html.match(/<thead>/g) ?? []).length, 1);
+  assert.ok(html.includes('data-commercial-summary="consolidated"'));
+  assert.equal((html.match(/scope="rowgroup"/g) ?? []).length, 3);
+  for (const group of ['annual', 'progress', 'seasons']) assert.ok(html.includes(`data-commercial-summary-group="${group}"`));
   for (const row of ['annual-sales', 'annual-margin', 'ytd', 'ytg', 'winter', 'summer']) assert.ok(html.includes(`data-commercial-summary-row="${row}"`));
-  assert.ok(html.includes('>26Ppto</th>')); assert.ok(html.includes('>26/26P</th>'));
+  const expected = buildDashboardCommercialSummary({ ...input, budget: dashboardBudgetCommercialMonths(budgetSource, input.year) });
+  for (const row of [...expected.annual, ...expected.progress, ...expected.seasons]) {
+    const renderedRow = html.split(`data-commercial-summary-row="${row.id}"`)[1].split('</tr>')[0];
+    assert.equal((renderedRow.match(/<td\b/g) ?? []).length, 7);
+    row.values.forEach((value, index) => {
+      assert.ok(renderedRow.includes(`data-commercial-summary-column="${index}"${value === null ? '' : ` data-commercial-summary-value="${value}"`}`));
+    });
+  }
+  assert.ok(html.includes('>PPTO 2026</span>')); assert.ok(html.includes('>2026 / PPTO</span>'));
+  for (const label of ['Visión anual', 'Acumulado y saldo del año', 'Venta por temporada', 'YTD · Acumulado', 'YTG · Saldo del año', 'Invierno', 'Verano']) assert.ok(html.includes(label));
   assert.ok(html.includes('>22.278</td>')); assert.ok(html.includes('>11.162</td>')); assert.ok(html.includes('>11.117</td>'));
   assert.ok(html.includes('>57,3</td>')); assert.ok(html.includes('>+13%</span>')); assert.ok(html.includes('>+15%</span>'));
   assert.equal((html.match(/aria-label="No aplica"/g) ?? []).length, 3);
   assert.match(html, /Corte YTD: <strong>Jun<\/strong>/);
   assert.match(html, /Corte fijo en junio/);
-  assert.match(html, /YTD acumula enero–junio/);
   assert.ok(!html.includes('<select'));
   assert.ok(!html.includes('NaN')); assert.ok(!html.includes('Infinity'));
-  assert.match(html, /Inv\.: enero–junio\. Ver\.: julio–diciembre/);
 });

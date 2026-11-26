@@ -5,6 +5,7 @@ import type { AnnualInventoryPlan, AnnualPlanMonth } from '@/lib/menus/flujo-inv
 import { planningDataCache } from './planning-data-cache';
 
 interface Entry { plan: AnnualInventoryPlan | null; signature: string }
+export const ANNUAL_PLAN_SAVED_EVENT = 'inventory-annual-plan-saved';
 export function useAnnualInventoryPlan(active: boolean, brand: string, className: string, year: number, signature: string, comparisonYears: readonly number[] = []) {
   const [entries, setEntries] = useState<Record<number, Entry>>({});
   const [comparisonErrors, setComparisonErrors] = useState<Record<number, string>>({});
@@ -95,6 +96,7 @@ export function useAnnualInventoryPlan(active: boolean, brand: string, className
         writeRevision.current[year] = (writeRevision.current[year] ?? 0) + 1;
         setEntries(current => ({ ...current, [year]: { plan: body.plan, signature: submittedSignature } }));
       }
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(ANNUAL_PLAN_SAVED_EVENT, { detail: { brand, year } }));
     } catch (error) {
       if (mounted.current) setSaveError({ year, message: error instanceof Error ? error.message : 'No se pudo guardar el plan anual.' });
     } finally { if (mounted.current) setSavingYear(null); }

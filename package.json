@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24 <25" },
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "dev": "next dev --webpack --hostname localhost -p 3000",
     "build": "next build --webpack",
@@ -15,8 +17,12 @@
     "google-auth-library": "10.9.1",
     "lucide-react": "^0.562.0",
     "next": "16.4.6",
+    "pptxgenjs": "4.0.1",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"
+  },
+  "overrides": {
+    "pptxgenjs": { "image-size": "2.1.0" }
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

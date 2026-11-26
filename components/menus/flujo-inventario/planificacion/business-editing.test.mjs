@@ -7,7 +7,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 const moduleRoot = new URL('../../../../', import.meta.url);
-globalThis.__businessEditingHooks = { useState: initial => [typeof initial === 'boolean' ? true : initial, () => {}] };
+globalThis.__businessEditingHooks = { useState: initial => globalThis.__businessEditingState
+  ? globalThis.__businessEditingState.useState(initial) : [typeof initial === 'boolean' ? true : initial, () => {}] };
 const source = (businessDetail, value) => ({ businessDetail, months: Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`2027-${index + 1}`, { value, origin: 'Toolbox' }])) });
 globalThis.__businessEditingSource = { rows: [source('ONLINE', 100), source('TIENDAS', 300)], costs: [source('ONLINE', 60), source('TIENDAS', 210)], loading: false, error: null, retry() {} };
 const stateStub = 'data:text/javascript,' + encodeURIComponent('export const {useState} = globalThis.__businessEditingHooks;');
@@ -46,6 +47,9 @@ const { MonthlyPlanningGrid } = await import('./monthly-planning-grid.tsx');
 const { PlanningCharts } = await import('../compartido/planning-charts.tsx');
 const { calculateAnnual } = await import('../compartido/semester-totals.ts');
 const { calculateSemester } = await import('../compartido/semester-totals.ts');
+const { brandCommercialPlan } = await import('../compartido/brand-commercial-plan.ts');
+const { calculatePlanningFinancialDays } = await import('../compartido/planning-financial-days.ts');
+const { simulateInventory, buildProjectionContext } = await import('../compartido/projection-model.ts');
 const noop = () => {};
 function props() {
   return { year: 2027, rows: Array.from({ length: 12 }, (_, index) => ({ year: 2027, month: index + 1, phase: 'projection',
@@ -59,6 +63,97 @@ function props() {
     onSalesChange: noop, onMarginChange: noop, onCostChange: noop, onResetCost: noop, onResetMargin: noop, onReceiptChange: noop, onResetMonth: noop };
 }
 const gridFor = value => PlanificacionFlujoInventario(value).props.children.find(child => child?.type === MonthlyPlanningGrid);
+
+test('editing enabled financial days updates receipts, following balances, charts, period totals and saved values', t => {
+  const value = props(), original = structuredClone(value.rows), saves = [];
+  const state = { index: 0, slots: [], useState(initial) {
+    const index = this.index++;
+    if (!(index in this.slots)) this.slots[index] = initial;
+    return [this.slots[index], update => { this.slots[index] = typeof update === 'function' ? update(this.slots[index]) : update; }];
+  } };
+  globalThis.__businessEditingState = state;
+  t.after(() => { delete globalThis.__businessEditingState; });
+  const read = () => { state.index = 0; return gridFor(value); };
+  const financial = () => read().props.rows.find(row => row.id === 'financial-days');
+  value.persistence = { plan: { months: original }, saving: false, onSave: months => saves.push(months) };
+  const context = buildProjectionContext([]);
+  const resimulate = () => {
+    const result = simulateInventory(context, { growth: 0, margin: 32.5, manualOpening: null, salesBases: {},
+      receipts: Object.fromEntries(Object.entries(value.receipts).map(([key, raw]) => [key, Number(raw)])), adjustments: {}, savedMonths: original });
+    value.rows = result.months.filter(row => row.year === 2027); value.scenarioMonths = result.months;
+  };
+  value.onReceiptChange = (key, raw) => { value.receipts[key] = raw; resimulate(); };
+  assert.equal(financial().cells[0].kind, 'value');
+  assert.ok(financial().cells.slice(1).every(cell => cell.kind === 'editable' && cell.props.unit === 'days'));
+  financial().cells[1].props.onChange('120');
+  assert.equal(Number(value.receipts['2027-2']), 350);
+  assert.equal(value.rows[0].closing, 1000);
+  assert.equal(value.rows[1].closing, 1080);
+  assert.equal(value.rows[2].opening, 1080); assert.equal(value.rows[11].closing, 1080);
+  assert.ok(value.rows.every(row => row.sales === 400 && row.cost === 270));
+  financial().cells[1].props.onBlur();
+  assert.equal(financial().cells[1].props.value, 120);
+  assert.equal(financial().periodCells[1].value, 120);
+  assert.equal(financial().periodCells.year.value, 120);
+  const chart = DashboardFlujoInventario(value).props.children.find(child => child?.type === PlanningCharts);
+  assert.equal(PlanningCharts(chart.props).props.children[1].props.rows[1].value, 120);
+  read().props.actions.props.onClick();
+  assert.equal(saves.length, 1); assert.equal(saves[0].length, 12);
+  assert.equal(saves[0][1].receipts, 350); assert.equal(saves[0][1].inventoryDays, 120);
+  assert.equal(saves[0][0].inventoryDays, calculatePlanningFinancialDays(original, 2027, 1).value);
+  assert.ok(saves[0].every(row => row.inventoryDays !== null));
+  const restored = simulateInventory(context, { growth: 0, margin: 32.5, manualOpening: null, salesBases: {}, receipts: {}, adjustments: {}, savedMonths: saves[0] });
+  assert.equal(restored.months.find(row => row.year === 2027 && row.month === 2).receipts, 350);
+  assert.equal(calculatePlanningFinancialDays(restored.months, 2027, 2).value, 120);
+});
+
+test('impossible financial-day drafts cannot change receipts or be saved, and receipt edits clear the rejected objective', t => {
+  const value = props(), changes = [], saves = [];
+  const state = { index: 0, slots: [], useState(initial) {
+    const index = this.index++;
+    if (!(index in this.slots)) this.slots[index] = initial;
+    return [this.slots[index], update => { this.slots[index] = typeof update === 'function' ? update(this.slots[index]) : update; }];
+  } };
+  globalThis.__businessEditingState = state; t.after(() => { delete globalThis.__businessEditingState; });
+  const read = () => { state.index = 0; return gridFor(value); };
+  const financial = () => read().props.rows.find(row => row.id === 'financial-days');
+  value.persistence = { plan: null, saving: false, onSave: months => saves.push(months) };
+  value.onReceiptChange = (key, raw) => changes.push([key, raw]);
+  financial().cells[1].props.onChange('60');
+  assert.equal(changes.length, 0); assert.match(financial().cells[1].props.error, /ingresos negativos/);
+  read().props.actions.props.onClick(); assert.equal(saves.length, 0);
+  const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, read()));
+  assert.match(html, /aria-invalid="true"/); assert.match(html, /ingresos negativos/);
+  read().props.rows.find(row => row.id === 'receipts').cells[1].props.onChange('300');
+  assert.equal(financial().cells[1].props.error, undefined);
+  read().props.actions.props.onClick(); assert.equal(saves.length, 1);
+  value.rows = value.rows.map(row => ({ ...row, readOnly: true }));
+  assert.ok(financial().cells.every(cell => cell.kind === 'value'));
+  value.rows[1] = { ...value.rows[1], readOnly: false, opening: null };
+  assert.equal(financial().cells[1].kind, 'value');
+});
+
+test('TODAS displays stored class sales and weighted variations for months, semesters and the full year', () => {
+  const value = props();
+  const plan = (className, sales, reference) => ({ brand: 'KEDS', className, year: 2027,
+    months: value.rows.map(row => ({ ...row, sales: row.month === 1 ? sales * 2 : sales,
+      cost: sales * .6, previousYearSales: reference, variation: 999 })) });
+  const consolidated = brandCommercialPlan('KEDS', [plan('CALZADO', 220, 100), plan('VESTUARIO', 810, 900)], [], { year: 2026, month: 10 });
+  value.rows = value.rows.map(row => ({ ...row, readOnly: true, sales: consolidated.sales[`2027-${row.month}`].value,
+    cost: consolidated.costs[`2027-${row.month}`].value }));
+  value.variationReferences = consolidated.references;
+  value.history = []; value.scenarioMonths = []; // No fallback reference is necessary.
+  const grid = gridFor(value), variation = grid.props.rows.find(row => row.id === 'variation');
+  assert.equal(variation.cells[0].value, 106);
+  assert.equal(variation.cells[1].value, 3);
+  assert.ok(Math.abs(calculateSemester(variation.semester, 1).value - (7210 / 6000 - 1) * 100) < 1e-9);
+  assert.ok(Math.abs(calculateSemester(variation.semester, 2).value - 3) < 1e-9);
+  assert.ok(Math.abs(calculateAnnual(variation.semester).value - (13390 / 12000 - 1) * 100) < 1e-9);
+  assert.ok(variation.cells.every(cell => cell.kind === 'value'));
+  const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, grid));
+  assert.match(html, /Suma de referencias por clase/);
+  assert.match(html, /106,0%/);
+});
 
 test('REAL is identified per displayed monthly amount, including zero, without marking forecasts, manual edits or totals', () => {
   const value = props();
@@ -189,6 +284,39 @@ test('MARGEN CONTABLE handles zero projected sales, missing amounts and true zer
   assert.equal(gridFor(value).props.rows.find(row => row.id === 'accounting-margin'), undefined);
 });
 
+test('annual KPI cards in planning and reporting use the accounting total, including edits, partial months, zero and losses', () => {
+  const value = props();
+  value.accountingMargin = { source: 'bigquery', table: 'Toolbox', brand: 'KEDS', className: 'CALZADO', year: 2027,
+    scenario: '2027E', executionDate: '2026-11-13', months: Array.from({ length: 12 }, (_, index) => ({ month: index + 1, value: 100, records: 2 })) };
+  const cards = () => {
+    const reporting = DashboardFlujoInventario(value).props.children.find(child => child?.type === DashboardCommercialSummary);
+    assert.equal(reporting.props.accountingMargin, value.accountingMargin);
+    return [createElement(PlanificacionFlujoInventario, value), reporting].map((element, index) => {
+      const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, element));
+      const card = html.split(`data-accounting-margin-kpi="${index ? 'reporting' : 'planning'}"`)[1].split('</div>')[0];
+      assert.ok(card.includes('Margen contable del año'));
+      assert.ok(!card.includes('Margen estimado'));
+      return card;
+    });
+  };
+  const expectValue = expected => cards().forEach(card => {
+    assert.ok(card.includes(`data-accounting-margin-value="${expected}"`));
+  });
+  expectValue(25); // The estimated sales/cost margin is 32.5%, and must not be used here.
+  value.rows[0].sales = 800;
+  expectValue(1200 / 5200 * 100);
+  value.accountingMargin.months[11].value = null;
+  expectValue(1100 / 4800 * 100); // Excludes the sale of the month without an accounting amount.
+  cards().forEach(card => assert.ok(card.includes('11/12 meses')));
+  value.rows[0].sales = 400;
+  value.accountingMargin.months.forEach(month => { month.value = 0; });
+  expectValue(0);
+  value.accountingMargin.months.forEach(month => { month.value = -100; });
+  expectValue(-25);
+  value.accountingMargin = null;
+  cards().forEach(card => assert.ok(!card.includes('data-accounting-margin-value=')));
+});
+
 test('Margen Contable H2 and annual totals use only months with both amounts, without including unmatched forecast sales', () => {
   const value = props();
   value.year = 2026;
@@ -285,7 +413,7 @@ test('Dashboard owns the charts and matches the planning sheet, including edited
     const chart = DashboardFlujoInventario(value).props.children.find(child => child?.type === PlanningCharts);
     const days = PlanningCharts(chart.props).props.children[1];
     const sheetRow = grid.props.rows.find(row => row.id === 'financial-days');
-    assert.deepEqual(days.props.rows.map(row => row.value), sheetRow.cells.map(cell => cell.value));
+    assert.deepEqual(days.props.rows.map(row => row.value), sheetRow.cells.map(cell => cell.kind === 'editable' ? cell.props.value : cell.value));
     const reference = sheetRow.references;
     const previous = reference.type({ ...reference.props, years: [value.year - 1] })[0].props.row;
     assert.deepEqual(days.props.previousRows.map(row => row.value), previous.cells.map(cell => cell.value));
@@ -403,7 +531,7 @@ test('checked historical years add financial and coverage rows with historical c
     assert.ok(row.cells.every(cell => cell.kind === 'value' && cell.unit === 'days' && cell.dayDecimals === 0));
   }
   for (const id of ['financial-days', 'coverage-days']) {
-    assert.deepEqual(grid.props.rows.find(row => row.id === id).cells, baseline.props.rows.find(row => row.id === id).cells);
+    assert.equal(JSON.stringify(grid.props.rows.find(row => row.id === id).cells), JSON.stringify(baseline.props.rows.find(row => row.id === id).cells));
   }
   const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, createElement(PlanificacionFlujoInventario, value)));
   for (const [id, expected] of [['financial-days', '150'], ['coverage-days', '144']]) {

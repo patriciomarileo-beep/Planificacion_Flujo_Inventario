@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createToolboxSalesReader, MAX_SALES_BYTES, MAX_SALES_DETAILS_BYTES, SALES_QUERY, SALES_DETAILS_QUERY} from './reader.ts';
+import {createToolboxSalesReader, MAX_SALES_BYTES, MAX_SALES_DETAILS_BYTES, MAX_SALES_CLASSES_BYTES, SALES_QUERY, SALES_DETAILS_QUERY, SALES_CLASSES_QUERY} from './reader.ts';
 function fixture(){
  const state={calls:[],bytes:100,now:0,fail:false};
  const client={async createQueryJob(options){
   state.calls.push(options);
-  assert.equal(options.maximumBytesBilled,String(options.query === SALES_DETAILS_QUERY ? MAX_SALES_DETAILS_BYTES : MAX_SALES_BYTES));
+  assert.equal(options.maximumBytesBilled,String(options.query === SALES_DETAILS_QUERY ? MAX_SALES_DETAILS_BYTES : options.query === SALES_CLASSES_QUERY ? MAX_SALES_CLASSES_BYTES : MAX_SALES_BYTES));
   if(options.dryRun)return[{metadata:{statistics:{totalBytesProcessed:String(state.bytes)}}}];
   if(state.fail)throw new Error('Failed');
   return[{async getQueryResults(){return [[
@@ -166,11 +166,33 @@ test('failures remain retryable and Total marca is a parameter, never interpolat
  const{state,read}=fixture();state.fail=true;await assert.rejects(read(filters));state.fail=false;
  await read({...filters,className:'__TOTAL_BRAND__'});
  assert.equal(state.calls.at(-1).params.className,'__TOTAL_BRAND__');
- assert.equal(state.calls.at(-1).query,SALES_QUERY);
+ assert.equal(state.calls.at(-1).query,SALES_CLASSES_QUERY);
 });
 test('explicit refresh bypasses the five-minute cache and replaces it for later reads',async()=>{
  const{state,read}=fixture();await read(filters);assert.equal(state.calls.length,2);
  await read(filters);assert.equal(state.calls.length,2);
  await read(filters,{force:true});assert.equal(state.calls.length,4);
  await read(filters);assert.equal(state.calls.length,4);
+});
+
+test('TODAS reads totals and class baselines in one bounded query without mixing class rows into totals', async () => {
+ const calls=[];
+ const row=(className,isTotal,sales)=>({className,isTotal,scenario:'2027_E',month:1,executionDate:'2026-11-01',sales,cost:-sales*.6,
+   totalSales:sales,realCost:null,records:1,salesRecords:1,realRecords:0,nullRecords:0,nullCostRecords:0,nullTotalSalesRecords:0});
+ const read=createToolboxSalesReader({async createQueryJob(options){calls.push(options);
+   if(options.dryRun)return[{metadata:{statistics:{totalBytesProcessed:'280000000'}}}];
+   return[{async getQueryResults(){return [[row(null,1,300),row('CALZADO',0,100),row('VESTUARIO',0,200)]];}}];
+ }},'us-east4');
+ const result=await read({...filters,year:2027,className:'__TOTAL_BRAND__'});
+ assert.equal(calls.length,2);assert.equal(calls[1].query,SALES_CLASSES_QUERY);
+ assert.equal(calls[1].maximumBytesBilled,String(MAX_SALES_CLASSES_BYTES));
+ assert.match(SALES_CLASSES_QUERY,/GROUPING\(className\) AS isTotal/);
+ assert.ok(!SALES_CLASSES_QUERY.includes('NEGOCIO_DETALLE'));
+ assert.equal(result.scenarios[0].months[0].sales,300);
+ assert.equal(result.classes.find(group=>group.className==='CALZADO').scenarios[0].months[0].sales,100);
+ assert.equal(result.classes.find(group=>group.className==='VESTUARIO').scenarios[0].months[0].sales,200);
+ assert.equal(result.classes[0].scenarios[0].months[1].sales,null);
+ result.classes[0].scenarios[0].months[0].sales=-1;
+ assert.equal((await read({...filters,year:2027,className:'__TOTAL_BRAND__'})).classes[0].scenarios[0].months[0].sales,100);
+ assert.equal(calls.length,2);
 });

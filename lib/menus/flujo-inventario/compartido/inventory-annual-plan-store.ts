@@ -37,12 +37,41 @@ export function createAnnualPlanStore(client: Pick<BigQuery, 'query'>, location 
       throw error;
     }
     if (!rows.length) return null;
+    return decodePlan(rows, filters);
+  }
+
+  async function readBrand({ brand, years }: { brand: string; years: number[] }): Promise<AnnualInventoryPlan[]> {
+    let rows: Record<string, unknown>[];
+    try {
+      [rows] = await client.query({ ...options, useQueryCache: false,
+        query: `SELECT * FROM ${table} WHERE MARCA = @brand AND ANIO IN UNNEST(@years) ORDER BY ANIO, CLASE, MES`,
+        params: { brand, years }, types: { years: ['INT64'] } }) as unknown as [Record<string, unknown>[]];
+    } catch (error) {
+      if ((error as { code?: number }).code === 404) return [];
+      throw error;
+    }
+    const groups = new Map<string, Record<string, unknown>[]>();
+    for (const row of rows) {
+      const key = JSON.stringify([row.ANIO, row.CLASE]);
+      groups.set(key, [...groups.get(key) ?? [], row]);
+    }
+    return [...groups.values()].map(group => {
+      const year = Number(group[0].ANIO), className = group[0].CLASE;
+      if (!years.includes(year) || typeof className !== 'string' || !className || className.startsWith('__')) {
+        throw new Error('El consolidado contiene un plan incompatible con los filtros.');
+      }
+      return decodePlan(group, { brand, year, className });
+    });
+  }
+
+  function decodePlan(rows: Record<string, unknown>[], filters: AnnualPlanFilters): AnnualInventoryPlan {
     const first = rows[0];
     const timestamp = (value: unknown) => typeof value === 'string' ? value : (value as { value?: string })?.value;
     const updatedAt = timestamp(first.ACTUALIZADO_EN);
     if (!updatedAt || !Number.isFinite(Date.parse(updatedAt)) || typeof first.ID_GUARDADO !== 'string'
       || typeof first.ACTUALIZADO_POR !== 'string' || rows.some(row => row.ID_GUARDADO !== first.ID_GUARDADO
-        || timestamp(row.ACTUALIZADO_EN) !== updatedAt || row.ACTUALIZADO_POR !== first.ACTUALIZADO_POR)) {
+        || timestamp(row.ACTUALIZADO_EN) !== updatedAt || row.ACTUALIZADO_POR !== first.ACTUALIZADO_POR
+        || row.MARCA !== filters.brand || row.CLASE !== filters.className || Number(row.ANIO) !== filters.year)) {
       throw new Error('El plan anual guardado es inconsistente.');
     }
     const months = validateAnnualPlanMonths(rows.map(row => ({
@@ -83,5 +112,5 @@ export function createAnnualPlanStore(client: Pick<BigQuery, 'query'>, location 
     }
     return { ...filters, id, updatedAt, updatedBy, months };
   }
-  return { read, save };
+  return { read, readBrand, save };
 }
