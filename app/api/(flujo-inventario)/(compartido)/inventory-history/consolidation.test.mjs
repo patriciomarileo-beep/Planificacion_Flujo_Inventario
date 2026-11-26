@@ -8,7 +8,7 @@ registerHooks({ resolve(specifier, context, next) {
   }
   return next(specifier, context);
 } });
-const { consolidateHistory } = await import('./consolidation.ts');
+const { consolidateHistory, classHistoryCalendars } = await import('./consolidation.ts');
 
 function row(brand, month, values = {}) {
   return {
@@ -18,6 +18,17 @@ function row(brand, month, values = {}) {
     ...values,
   };
 }
+
+test('class calendars reuse the consolidated query rows with exact monetary amounts and individual month quality',()=>{
+ const source=[row('KEDS',12,{opening:100_000_000,closing:100_000_000,cost:60_000_000,receipts:60_000_000}),
+  row('KEDS',12,{className:'VESTUARIO',opening:300_000_000,closing:300_000_000,cost:120_000_000,receipts:120_000_000})];
+ const before=structuredClone(source),classes=classHistoryCalendars(source,2026);
+ assert.equal(classes.length,2);
+ assert.equal(classes.find(group=>group.className==='CALZADO').rows[0].closing,100);
+ assert.equal(classes.find(group=>group.className==='VESTUARIO').rows[0].cost,120);
+ assert.ok(classes.every(group=>group.rows[0].quality==='observed'));
+ assert.deepEqual(source,before);
+});
 
 test('sums brands within each month without adding stock across months', () => {
   const result = consolidateHistory([

@@ -64,7 +64,7 @@ export function DashboardCollectionPurchases({ year, state }: { year: number; st
           </table>
         </div>
       </>}
-    <details className={styles.dashboardMethodology}><summary>Origen y cálculo de la compra</summary><p id={noteId} className={styles.planFootnote}>Fuente: COMPRA de la tabla de ingresos y compras de BigQuery, filtrada por marca, clase, año calendario y colección real. TTL = Adelanto + suma de los meses visibles. A pedir = TTL − Aprobado. Adelanto y Aprobado se mantienen en 0 según la definición del cuadro.
+    <details className={styles.dashboardMethodology}><summary>Origen y cálculo de la compra</summary><p id={noteId} className={styles.planFootnote}>Los Ingresos de Hoja mensual, automáticos y modificados actuales o guardados, se asignan por clase y mes para todos los años planificados: enero–junio a INVIERNO y julio–diciembre a VERANO del año calendario seleccionado, aunque la colección de origen tenga otro año. Cada ingreso reemplaza la compra del mes, sin duplicarse en otras colecciones. TODAS consolida los mismos calendarios por clase que Hoja mensual, incluyendo sus ingresos y saldos guardados. TTL = Adelanto + suma de los meses visibles. A pedir = TTL − Aprobado. Adelanto y Aprobado se mantienen en 0 según la definición del cuadro.
       {' '}INVIERNO muestra enero–junio y VERANO julio–diciembre; Año completo permite consultar todas las llegadas de esa colección en el año. Una compra nula o no numérica deja pendiente su total.</p></details>
   </section>;
 }

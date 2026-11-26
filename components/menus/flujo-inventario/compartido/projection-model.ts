@@ -31,6 +31,7 @@ export interface ProjectionContext {
 }
 
 export interface SimulationInputs {
+  throughYear?: number;
   growth: number | null;
   margin: number | null;
   manualMargin?: boolean;
@@ -138,7 +139,9 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
   const savedMonths = new Map((inputs.savedMonths ?? []).map(row => [keyOf(row.year, row.month), row]));
   const startIndex = Math.min(originalStart, ...(inputs.savedMonths ?? []).map(row => row.year * 12 + row.month - 1));
 
-  for (let index = startIndex; index < 2030 * 12; index += 1) {
+  const throughYear = Number.isInteger(inputs.throughYear) && inputs.throughYear! >= 2027 && inputs.throughYear! <= 2100
+    ? Math.max(2029, inputs.throughYear!) : 2029;
+  for (let index = startIndex; index < (throughYear + 1) * 12; index += 1) {
     const year = Math.floor(index / 12);
     const month = index % 12 + 1;
     const key = keyOf(year, month);
@@ -168,7 +171,7 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
     const sales = business ? business.sales : monthlySale === undefined ? sourceSales
       : Number.isFinite(monthlySale) && monthlySale >= 0 ? finiteRound(monthlySale) : null;
     const receiptOverride = inputs.receipts[key];
-    const sourcedReceipt = year === 2026 || year === 2027 ? inputs.sourcedReceipts?.[key] : undefined;
+    const sourcedReceipt = year >= 2026 ? inputs.sourcedReceipts?.[key] : undefined;
     const sourcedReceiptValue = sourcedReceipt?.value !== null && sourcedReceipt?.value !== undefined && Number.isFinite(sourcedReceipt.value) ? sourcedReceipt.value : null;
     const candidateReceiptReference = context.receiptReferences[month];
     const receiptReference = candidateReceiptReference?.year <= year ? candidateReceiptReference : undefined;

@@ -1,5 +1,5 @@
 import type { BigQuery } from '@google-cloud/bigquery';
-import type { InventoryReceiptFilters, InventoryReceiptsResponse } from '../../../../../lib/menus/flujo-inventario/compartido/inventory-receipts';
+import type { InventoryReceiptReadFilters, InventoryReceiptsResponse } from '../../../../../lib/menus/flujo-inventario/compartido/inventory-receipts';
 import { RECEIPT_SOURCE_YEARS } from '../../../../../lib/menus/flujo-inventario/compartido/inventory-receipts';
 import { INVENTORY_PURCHASE_TABLE, PURCHASE_AMOUNT_SQL } from '../../../../../lib/menus/flujo-inventario/compartido/inventory-purchase-query';
 
@@ -44,17 +44,21 @@ export class InventoryReceiptReadError extends Error {
 }
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 export function createInventoryReceiptsReader(client: Pick<BigQuery, 'createQueryJob'>, location: string) {
-  return async (filters: InventoryReceiptFilters): Promise<InventoryReceiptsResponse> => {
+  return async (filters: InventoryReceiptReadFilters): Promise<InventoryReceiptsResponse> => {
+    const years = [...new Set(filters.years ?? RECEIPT_SOURCE_YEARS)].sort((a, b) => a - b);
+    if (!years.length || years.length > 10 || years.some(year => !Number.isInteger(year) || year < 2000 || year > 2100)) {
+      throw new InventoryReceiptReadError('Selecciona entre 1 y 10 años válidos para los ingresos.', 400);
+    }
     const options = { query: RECEIPTS_QUERY, location, maximumBytesBilled: String(MAX_RECEIPT_BYTES), useQueryCache: false,
-      params: { ...filters, years: [...RECEIPT_SOURCE_YEARS], totalBrand: '__TOTAL_BRAND__' } };
+      params: { ...filters, years, totalBrand: '__TOTAL_BRAND__' } };
     const [dry] = await client.createQueryJob({ ...options, dryRun: true });
     const bytes = Number(dry.metadata.statistics?.totalBytesProcessed);
     if (!Number.isFinite(bytes) || bytes > MAX_RECEIPT_BYTES) throw new InventoryReceiptReadError('La consulta de ingresos excede el límite de lectura.', 413);
     const [job] = await client.createQueryJob(options);
     const [result] = await job.getQueryResults();
     const rows = result as ReceiptQueryRow[];
-    return { ...filters, source: 'bigquery', months: RECEIPT_SOURCE_YEARS.flatMap(year => Array.from({ length: 12 }, (_, i) => {
-      const month = i + 1, selected = rows.filter(row => Number(row.year) === year && Number(row.month) === month);
+    const calendar = (data: ReceiptQueryRow[]) => years.flatMap(year => Array.from({ length: 12 }, (_, i) => {
+      const month = i + 1, selected = data.filter(row => Number(row.year) === year && Number(row.month) === month);
       const sources = new Set<string>();
       const values = selected.map(row => {
         if (Number(row.receiptEvidence) > 0 && row.receipts !== null && finite(Number(row.receipts))) {
@@ -72,6 +76,10 @@ export function createInventoryReceiptsReader(client: Pick<BigQuery, 'createQuer
         + (sources.size === 0 || sources.has('sin datos') ? 'Sin CTO_ACUM_INGRESO ni COMPRA para parte o todo el alcance: 0 en esos segmentos. ' : '')
         + (total === null ? 'Compra nula o no numérica: ingreso pendiente.' : 'MM CLP; suma de las colecciones del mes, sin redondeo previo.');
       return { year, month, value: finite(total) ? total === 0 ? 0 : total : null, origin };
+    }));
+    const classNames = filters.className === '__TOTAL_BRAND__' ? [...new Set(rows.map(row => row.className))] : [filters.className];
+    return { ...filters, years, source: 'bigquery', months: calendar(rows), classes: classNames.map(className => ({
+      className, months: calendar(rows.filter(row => row.className === className)),
     })) };
   };
 }

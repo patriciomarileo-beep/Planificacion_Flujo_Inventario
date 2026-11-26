@@ -28,7 +28,7 @@ export function scenarioYearMonths(months: ScenarioMonth[], history: InventoryMo
     const sales = sourced ? sourced.value : observed && (observed.salesEvidence ?? 0) > 0 ? finite(observed.sales) : null;
     const sourcedCost = sourcedCosts[`${year}-${month}`];
     const sourcedMargin = sourcedMargins[`${year}-${month}`];
-    const sourcedReceipt = year === 2026 || year === 2027 ? sourcedReceipts[`${year}-${month}`] : undefined;
+    const sourcedReceipt = year >= 2026 ? sourcedReceipts[`${year}-${month}`] : undefined;
     const cost = sourcedCost ? finite(sourcedCost.value ?? undefined) : finite(observed?.cost);
     const observedReceipts = observed && (observed.receiptsEvidence ?? 0) > 0 ? finite(observed.receipts) : null;
     const sourceLabel = observed ? 'Histórico BigQuery · Solo lectura' : 'Sin datos disponibles';

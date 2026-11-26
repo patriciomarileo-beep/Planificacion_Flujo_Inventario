@@ -24,6 +24,7 @@ interface Props {
   className: string;
   loading?: boolean;
   warnings?: string[];
+  unavailableYears?: readonly number[];
   commercialData?: MonthlySheetCommercialData;
   collectionPurchases?: CollectionPurchasesState;
   year: number;
@@ -36,15 +37,17 @@ interface Props {
   budgetSource?: ToolboxSalesResponse | null;
 }
 
-export function DashboardFlujoInventario({ brand, className, loading, warnings, accountingMargin, commercialData, collectionPurchases, year, rows, scenarioMonths, history, sourcedSales, sourcedCosts, sourcedMargins, budgetSource = null }: Props) {
+export function DashboardFlujoInventario({ brand, className, loading, warnings, unavailableYears = [], accountingMargin, commercialData, collectionPurchases, year, rows, scenarioMonths, history, sourcedSales, sourcedCosts, sourcedMargins, budgetSource = null }: Props) {
   const sheet = commercialData ?? monthlySheetCommercialData({ year, rows, scenarioMonths, history, sourcedSales, sourcedCosts, sourcedMargins, budgetSource });
-  const previousCalendar = scenarioYearMonths(scenarioMonths, history, year - 1, sourcedSales, sourcedCosts, sourcedMargins);
-  const olderCalendar = scenarioYearMonths(scenarioMonths, history, year - 2, sourcedSales, sourcedCosts, sourcedMargins);
+  const previousCalendar = unavailableYears.includes(year - 1) ? scenarioYearMonths([], [], year - 1)
+    : scenarioYearMonths(scenarioMonths, history, year - 1, sourcedSales, sourcedCosts, sourcedMargins);
+  const olderCalendar = unavailableYears.includes(year - 2) ? scenarioYearMonths([], [], year - 2)
+    : scenarioYearMonths(scenarioMonths, history, year - 2, sourcedSales, sourcedCosts, sourcedMargins);
   // 2024/2025 are historical references. From 2026, use the full sheet calendar,
   // including sourced costs and the bridge or saved plan after the historical close.
-  const previousFinancialCalendar = year - 1 === 2024 || year - 1 === 2025
+  const previousFinancialCalendar = !unavailableYears.includes(year - 1) && (year - 1 === 2024 || year - 1 === 2025)
     ? planningHistoryCalendar(history, year - 1, sourcedCosts) : previousCalendar;
-  const olderFinancialCalendar = year - 2 === 2024 || year - 2 === 2025
+  const olderFinancialCalendar = !unavailableYears.includes(year - 2) && (year - 2 === 2024 || year - 2 === 2025)
     ? planningHistoryCalendar(history, year - 2, sourcedCosts) : olderCalendar;
 
   return <div className={`${styles.panelStack} ${styles.dashboardPanel}`} data-reporting-dashboard>

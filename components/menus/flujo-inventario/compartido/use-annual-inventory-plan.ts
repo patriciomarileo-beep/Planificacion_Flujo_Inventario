@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AnnualInventoryPlan, AnnualPlanMonth } from '@/lib/menus/flujo-inventario/compartido/inventory-annual-plan';
+import { confirmedAnnualPlan } from '../../../../lib/menus/flujo-inventario/compartido/annual-plan-confirmation';
 import { planningDataCache } from './planning-data-cache';
 
 interface Entry { plan: AnnualInventoryPlan | null; signature: string }
@@ -12,6 +13,8 @@ export function useAnnualInventoryPlan(active: boolean, brand: string, className
   const [readError, setReadError] = useState<{ year: number; message: string } | null>(null);
   const [saveError, setSaveError] = useState<{ year: number; message: string } | null>(null);
   const [savingYear, setSavingYear] = useState<number | null>(null);
+  const [confirmation, setConfirmation] = useState<AnnualInventoryPlan | null>(null);
+  const pendingSave = useRef(false);
   const [readState, setReadState] = useState<{ key: string; loading: boolean } | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const signatureRef = useRef(signature);
@@ -82,24 +85,30 @@ export function useAnnualInventoryPlan(active: boolean, brand: string, className
   }, [active, brand, className, comparisonKey, retryCount]);
 
   async function save(months: AnnualPlanMonth[]) {
-    if (!entries[year] || savingYear !== null) return;
+    if (!entries[year] || pendingSave.current) return;
+    pendingSave.current = true;
     const submittedSignature = signature;
     setSavingYear(year);
     setSaveError(null);
+    setConfirmation(null);
     try {
       const response = await fetch('/api/inventory-annual-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ year, brand, className, months, expectedId: entries[year].plan?.id ?? null }) });
       const body = await response.json();
       if (response.status === 401 || response.status === 403) planningDataCache.denyAccess();
-      if (!response.ok) throw new Error(body.error || 'No se pudo guardar la hoja mensual.');
+      if (!response.ok) throw new Error(typeof body?.error === 'string' ? body.error : 'No se pudo guardar la hoja mensual.');
+      if (body?.source !== 'bigquery') throw new Error('No se pudo confirmar el guardado en BigQuery. Se conservan tus cambios.');
+      const saved = confirmedAnnualPlan(body.plan, { brand, className, year });
       if (mounted.current) {
         writeRevision.current[year] = (writeRevision.current[year] ?? 0) + 1;
-        setEntries(current => ({ ...current, [year]: { plan: body.plan, signature: submittedSignature } }));
+        setEntries(current => ({ ...current, [year]: { plan: saved, signature: submittedSignature } }));
+        setConfirmation(saved);
       }
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(ANNUAL_PLAN_SAVED_EVENT, { detail: { brand, year } }));
     } catch (error) {
-      if (mounted.current) setSaveError({ year, message: error instanceof Error ? error.message : 'No se pudo guardar el plan anual.' });
-    } finally { if (mounted.current) setSavingYear(null); }
+      if (mounted.current) setSaveError({ year, message: error instanceof Error && !(error instanceof TypeError) && !(error instanceof SyntaxError)
+        ? error.message : 'No se pudo confirmar el guardado. Revisa la conexión y vuelve a consultar el plan; tus cambios siguen en la hoja.' });
+    } finally { pendingSave.current = false; if (mounted.current) setSavingYear(null); }
   }
 
   const entry = entries[year];
@@ -112,8 +121,10 @@ export function useAnnualInventoryPlan(active: boolean, brand: string, className
     hasLoaded: Boolean(entry),
     loading: active && !entry && Boolean(brand && className) && (readState?.key !== selectionKey || readState.loading) && !error,
     readError: error, saveError: saveError?.year === year ? saveError.message : null,
+    confirmation: confirmation?.year === year && confirmation.brand === brand && confirmation.className === className
+      && confirmation.id === entry?.plan?.id ? confirmation : null,
     saving: savingYear !== null, pristine: Boolean(entry?.plan && entry.signature === signature),
-    dirty: Boolean(entry?.plan && entry.signature !== signature), save,
-    retry: () => setRetryCount(value => value + 1),
+    dirty: Boolean(entry && entry.signature !== signature), save,
+    retry: () => { setSaveError(null); setConfirmation(null); setRetryCount(value => value + 1); },
   };
 }

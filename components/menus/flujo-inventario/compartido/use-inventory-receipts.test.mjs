@@ -23,7 +23,7 @@ const{useInventoryReceipts}=await import('./use-inventory-receipts.ts');
 const{useCollectionPurchases}=await import('./use-collection-purchases.ts');
 const settle=()=>new Promise(r=>setImmediate(r));
 const body=(brand,className,value)=>({source:'bigquery',brand,className,months:[{year:2026,month:10,value,origin:'COMPRA'}]});
-function harness(t,kind='receipts'){const h={slots:[],effects:[],requests:[],revision:'0|0|0',index:0,brand:'ROCKFORD',className:'ACCESORIOS',year:2026,active:true};h.render=(props={})=>{Object.assign(h,props);current=h;h.index=0;h.value=kind==='collections'?useCollectionPurchases(h.active,h.brand,h.className,h.year):useInventoryReceipts(h.active,h.brand,h.className);h.effects.splice(0).forEach(e=>e());return h.value;};t.after(()=>h.slots.forEach(s=>s?.cleanup?.()));return h;}
+function harness(t,kind='receipts'){const h={slots:[],effects:[],requests:[],revision:'0|0|0',index:0,brand:'ROCKFORD',className:'ACCESORIOS',year:2026,active:true};h.render=(props={})=>{Object.assign(h,props);current=h;h.index=0;h.value=kind==='collections'?useCollectionPurchases(h.active,h.brand,h.className,h.year):useInventoryReceipts(h.active,h.brand,h.className,h.years);h.effects.splice(0).forEach(e=>e());return h.value;};t.after(()=>h.slots.forEach(s=>s?.cleanup?.()));return h;}
 test('late receipts from another class never enter the selected filter and reselecting a filter reuses its response',async t=>{
  const h=harness(t);assert.equal(h.render().values['2026-10'].value,null);h.render({className:'CALZADO'});
  h.requests[1].finish(body('ROCKFORD','CALZADO',200));await settle();assert.equal(h.render().values['2026-10'].value,200);
@@ -51,4 +51,23 @@ test('receipts retain the last successful values during failed background refres
  h.value.retry();h.render();assert.equal(h.value.values['2026-10'].value,123.456);assert.equal(h.value.loading,false);assert.equal(h.requests.at(-1).force,true);
  h.requests.at(-1).finish(body('ROCKFORD','ACCESORIOS',234.567));await settle();assert.equal(h.render().values['2026-10'].value,234.567);
  assert.equal(h.render({brand:'CATERPILLAR'}).values['2026-10'].value,null);
+});
+
+test('the receipt hook exposes the selected class breakdown without making a second request',async t=>{
+ const h=harness(t);h.render({brand:'CATERPILLAR',className:'__TOTAL_BRAND__'});
+ const received={source:'bigquery',brand:'CATERPILLAR',className:'__TOTAL_BRAND__',months:[{year:2026,month:12,value:802.38313,origin:'COMPRA'}],
+  classes:[{className:'CALZADO',months:[{year:2026,month:12,value:792.913776,origin:'COMPRA'}]},{className:'ACCESORIOS',months:[{year:2026,month:12,value:9.469354,origin:'COMPRA'}]}]};
+ h.requests[0].finish(received);await settle();
+ assert.deepEqual(h.render().response,received);assert.equal(h.requests.length,1);
+ assert.equal(h.render({brand:'OTRA'}).response,null);
+});
+
+test('switching future year ranges ignores late receipts, reuses matching reads and never shows another year',async t=>{
+ const h=harness(t);h.render({years:[2027,2028]});h.render({years:[2029,2030]});
+ assert.equal(new URL(h.requests[1].url,'http://local').searchParams.get('anios'),'2029,2030');
+ const response=(years,value)=>({source:'bigquery',brand:h.brand,className:h.className,years,months:[{year:years[1],month:12,value,origin:'COMPRA'}]});
+ h.requests[1].finish(response([2029,2030],2030.123));await settle();assert.equal(h.render().values['2030-12'].value,2030.123);
+ h.requests[0].finish(response([2027,2028],999));await settle();assert.equal(h.render().values['2028-12'],undefined);
+ h.render({years:[2027,2028]});h.requests.at(-1).finish(response([2027,2028],2028.123));await settle();h.render();
+ const count=h.requests.length;assert.equal(h.render({years:[2030,2029]}).values['2030-12'].value,2030.123);assert.equal(h.requests.length,count);
 });

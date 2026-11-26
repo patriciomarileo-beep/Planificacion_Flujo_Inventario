@@ -9,7 +9,7 @@ import { createInventoryDiskStore } from '@/lib/menus/flujo-inventario/compartid
 import { SESSION_COOKIE_NAME } from '@/lib/compartido/auth';
 import { getSessionAccess } from '@/lib/compartido/auth-service';
 import { ALL_BRANDS_VALUE, ALL_CLASSES_VALUE } from '@/lib/menus/flujo-inventario/compartido/inventory-history-filter';
-import { consolidateHistory } from './consolidation';
+import { consolidateHistory, classHistoryCalendars } from './consolidation';
 import { historyDaysEvidence, readHistoryVersion, stableHistorySource } from '@/lib/menus/flujo-inventario/compartido/inventory-history-evidence';
 import type { HistoryDaysQueryEvidence } from '@/lib/menus/flujo-inventario/compartido/inventory-history-evidence';
 
@@ -17,7 +17,7 @@ export const runtime = 'nodejs';
 
 const TABLE = 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO';
 const MAX_BYTES = 100_000_000;
-const cached = createInventoryResponseCache(readInventoryVersions, ['history'], 150, createInventoryDiskStore('history-v1'));
+const cached = createInventoryResponseCache(readInventoryVersions, ['history'], 150, createInventoryDiskStore('history-class-calendars-v2'));
 
 interface QueryRow extends HistoryDaysQueryEvidence {
   month: number;
@@ -134,7 +134,9 @@ export async function GET(request: NextRequest) {
       const sourceVersion = stableHistorySource(TABLE, before, await readHistoryVersion(bigquery, TABLE));
       const consolidated = consolidateHistory(result, year, { allBrands, allClasses }, sourceVersion);
       if (year >= new Date().getUTCFullYear()) consolidated.warnings.push('El ano seleccionado puede estar incompleto.');
-      return NextResponse.json({ source: 'bigquery', ...consolidated, complete: false, estimatedBytes: bytes });
+      return NextResponse.json({ source: 'bigquery', ...consolidated,
+        ...(!allBrands && allClasses ? { classes: classHistoryCalendars(result, year, sourceVersion) } : {}),
+        complete: false, estimatedBytes: bytes });
     }
 
     const [result] = await bigquery.query(options) as [QueryRow[], unknown];
