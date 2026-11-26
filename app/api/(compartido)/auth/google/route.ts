@@ -13,11 +13,9 @@ export async function GET(request: NextRequest) {
   };
   try {
     const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-    if (token) {
-      const access = await getSessionAccess(token);
-      if (access.user) return localRedirect('/');
-      if (access.status !== 401) return localRedirect('/login?error=' + (access.status === 403 ? 'access_denied' : 'verification_unavailable'));
-    }
+    const access = await getSessionAccess(token);
+    if (access.user) return localRedirect('/');
+    if (access.status !== 401) return localRedirect('/login?error=' + (access.status === 403 ? 'access_denied' : 'verification_unavailable'));
     const mode = request.nextUrl.searchParams.get('mode') === 'silent' ? 'silent' : 'interactive';
     const { flow, cookie } = createGoogleFlow(undefined, mode);
     const response = NextResponse.redirect(googleAuthorizationUrl(flow), 303);

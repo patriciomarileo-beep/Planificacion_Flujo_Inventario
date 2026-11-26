@@ -126,6 +126,8 @@ La cache en memoria y `.cache/inventory-data-v1/` pertenecen a cada instancia. E
 
 El ingreso desde otro portal con Google corporativo intenta SSO automaticamente usando `prompt=none`. Se conserva el mismo cliente OAuth y retorno autorizado; no se comparten cookies ni secretos de sesion entre portales. Google debe tener una sesion vigente y el consentimiento de esta aplicacion; si necesita interaccion, se muestra el acceso corporativo sin repetir el intento automaticamente. Tras verificar la identidad se consulta el usuario activo, rol y marcas en BigQuery antes de crear la sesion local. Para comprobarlo entre portales, utiliza el mismo navegador y cuenta corporativa, con el retorno OAuth de este servicio correctamente registrado.
 
+Si Cloud Run esta protegido por IAP, el sistema valida el JWT firmado `x-goog-iap-jwt-assertion` y consulta directamente el acceso corporativo, sin iniciar un segundo OAuth dentro de la aplicacion. La audiencia se deriva de `APP_URL` y `K_SERVICE` cuando el origen tiene el formato `https://SERVICIO-NUMERO_PROYECTO.REGION.run.app`. Para un dominio propio, URL antigua o balanceador, configura `IAP_EXPECTED_AUDIENCE` con la audiencia JWT del recurso protegido; no uses el identificador OAuth de IAP como audiencia. Para el servicio nativo `plan-flujo-financiero` del proyecto numero `276495805166` en `us-east4`, corresponde `/projects/276495805166/locations/us-east4/services/plan-flujo-financiero`. Una audiencia explicita hace obligatorio el JWT en paginas y API. Mantener IAP habilitado y verificar la firma son requisitos; no basta con aceptar un encabezado de correo. Esta correccion necesita desplegar una nueva revision para surtir efecto en Cloud.
+
 ```powershell
 npm.cmd run build
 npm.cmd run lint

@@ -18,7 +18,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (token && (await getSessionAccess(token)).user) redirect('/');
+  if (params.signed_out !== '1' && (await getSessionAccess(token)).user) redirect('/');
   const error = typeof params.error === 'string' ? messages[params.error] : undefined;
   return (
     <main className="login-page">
