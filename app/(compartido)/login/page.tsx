@@ -1,4 +1,8 @@
 import { ArrowRight, LogIn } from 'lucide-react';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { SESSION_COOKIE_NAME } from '@/lib/compartido/auth';
+import { getSessionAccess } from '@/lib/compartido/auth-service';
 
 const messages: Record<string, string> = {
   configuration: 'No se pudo iniciar el acceso corporativo. Contacta al administrador.',
@@ -8,9 +12,13 @@ const messages: Record<string, string> = {
   google_failed: 'Google no pudo validar la sesión. Intenta nuevamente.',
   access_denied: 'Tu usuario debe estar activo y tener un rol autorizado para acceder. Contacta al administrador.',
   verification_unavailable: 'No se pudo comprobar tu autorización corporativa. Intenta nuevamente.',
+  sso_required: 'No se pudo reutilizar automáticamente tu sesión corporativa. Continúa con Google para seleccionar tu cuenta o autorizar el primer acceso.',
 };
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  if (token && (await getSessionAccess(token)).user) redirect('/');
   const error = typeof params.error === 'string' ? messages[params.error] : undefined;
   return (
     <main className="login-page">

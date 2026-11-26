@@ -22,7 +22,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const access = await getSessionAccess(cookieStore.get(SESSION_COOKIE_NAME)?.value);
 
   if (!access.user) {
-    redirect(access.status === 401 ? '/login' : '/login?error=' + (access.status === 403 ? 'access_denied' : 'verification_unavailable'));
+    redirect(access.status === 401 ? '/api/auth/google?mode=silent' : '/login?error=' + (access.status === 403 ? 'access_denied' : 'verification_unavailable'));
   }
 
   return <DashboardShell email={access.user.email} role={access.user.role} permissionScope={accessScope(access.user)} />;

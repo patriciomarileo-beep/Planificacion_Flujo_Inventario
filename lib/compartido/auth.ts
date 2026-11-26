@@ -10,7 +10,7 @@ export const GOOGLE_FLOW_SECONDS = 10 * 60;
 export interface GoogleSession {
   v: 2; provider: 'google'; sub: string; email: string; role: CompanyRole; iat: number; exp: number;
 }
-export interface GoogleFlow { state: string; nonce: string; verifier: string; iat: number; exp: number }
+export interface GoogleFlow { state: string; nonce: string; verifier: string; iat: number; exp: number; mode?: 'interactive' | 'silent' }
 function sessionSecret() {
   const secret = process.env.FORUS_SESSION_SECRET || process.env.AUTH_SECRET || '';
   if (secret.length < 32 || /change-me|dev-plan-flujo-financiero-secret/i.test(secret)) throw new Error('Configura FORUS_SESSION_SECRET con al menos 32 caracteres aleatorios.');
@@ -52,14 +52,15 @@ export function readSession(token: string | undefined, now = Math.floor(Date.now
   return value as unknown as GoogleSession;
 }
 export const readSessionEmail = (token: string | undefined) => readSession(token)?.email ?? null;
-export function createGoogleFlow(now = Math.floor(Date.now() / 1000)) {
+export function createGoogleFlow(now = Math.floor(Date.now() / 1000), mode: 'interactive' | 'silent' = 'interactive') {
   const flow: GoogleFlow = { state: randomBytes(32).toString('base64url'), nonce: randomBytes(32).toString('base64url'),
-    verifier: randomBytes(32).toString('base64url'), iat: now, exp: now + GOOGLE_FLOW_SECONDS };
+    verifier: randomBytes(32).toString('base64url'), iat: now, exp: now + GOOGLE_FLOW_SECONDS, mode };
   return { flow, cookie: encode('google-login-flow', flow) };
 }
 export function readGoogleFlow(token: string | undefined, state: string | null, now = Math.floor(Date.now() / 1000)): GoogleFlow | null {
   const value = decode('google-login-flow', token);
   if (!value || !state || typeof value.state !== 'string' || !secureEqual(value.state, state) || !validPeriod(value, GOOGLE_FLOW_SECONDS, now)
+    || (value.mode !== undefined && value.mode !== 'interactive' && value.mode !== 'silent')
     || ![value.state, value.nonce, value.verifier].every(item => typeof item === 'string' && /^[A-Za-z0-9_-]{43}$/.test(item))) return null;
   return value as unknown as GoogleFlow;
 }
