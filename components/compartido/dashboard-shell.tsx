@@ -28,7 +28,7 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
-    window.location.assign('/login');
+    window.location.assign('/login?signed_out=1');
   }
 
   useEffect(() => {
