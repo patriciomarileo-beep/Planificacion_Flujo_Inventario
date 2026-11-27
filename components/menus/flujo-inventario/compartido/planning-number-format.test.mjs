@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatPlanningMargin, formatPlanningMoney, formatPlanningPercent, formatPlanningRatio, planningEditValue } from './planning-number-format.ts';
+import { formatPlanningDays, formatPlanningMargin, formatPlanningMoney, formatPlanningPercent, formatPlanningRatio, planningEditValue } from './planning-number-format.ts';
 
 test('money presentation rounds in Chilean format with exactly zero or two decimals', () => {
   assert.equal(formatPlanningMoney(2389.46, 0), '2.389');
@@ -63,4 +63,18 @@ test('ratio display uses one decimal independently of monetary precision', () =>
   assert.equal(formatPlanningRatio(1), '1,0');
   assert.equal(formatPlanningRatio(-0), '0,0');
   assert.equal(formatPlanningPercent(1.25), '1,3');
+});
+
+test('all day counts use the same Chilean numeric format without abbreviations or changes to their numeric value', () => {
+  const original = 1.09 / (0.000001 / 360);
+  assert.equal(formatPlanningDays(original, 0), '392.400.000');
+  assert.equal(formatPlanningDays(-original, 0), '-392.400.000');
+  assert.equal(formatPlanningDays(1_000_000, 0), '1.000.000');
+  assert.equal(formatPlanningDays(999_999, 0), '999.999');
+  assert.equal(formatPlanningDays(-33765.660377, 0), '-33.766');
+  assert.equal(formatPlanningDays(393.123), '393,12');
+  assert.equal(formatPlanningDays(393.123, 0), '393');
+  assert.equal(formatPlanningDays(393.123, 2), '393,12');
+  assert.equal(formatPlanningDays(0, 0), '0');
+  assert.equal(original, 1.09 / (0.000001 / 360));
 });

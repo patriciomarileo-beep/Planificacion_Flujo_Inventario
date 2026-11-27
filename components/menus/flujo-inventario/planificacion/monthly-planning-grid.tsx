@@ -7,8 +7,9 @@ import { MONTHS } from '../compartido/demo-data';
 import { calculateAnnual, calculateSemester, planningColumns } from '../compartido/semester-totals';
 import type { PlanningPeriod, SemesterRule } from '../compartido/semester-totals';
 import { PlanningCell } from './planning-cell';
+import { PlanningFitNumber } from './planning-fit-number';
 import { PlanningDecimalsControl, usePlanningDisplay } from '../compartido/planning-display';
-import { formatPlanningMargin, formatPlanningMoney, formatPlanningPercent, formatPlanningRatio } from '../compartido/planning-number-format';
+import { formatPlanningDays, formatPlanningMargin, formatPlanningMoney, formatPlanningPercent, formatPlanningRatio } from '../compartido/planning-number-format';
 import type { PlanningCellProps } from './planning-cell';
 import { PLANNING_BUDGET_DESCRIPTION, PLANNING_BUDGET_LABEL, PLANNING_MARGIN_REFERENCE_LABEL } from '../compartido/planning-reference-labels';
 import { focusPlanningGrid, navigatePlanningGrid } from './planning-grid-navigation';
@@ -95,13 +96,13 @@ type Props = BaseProps & (
 export function MonthlyReadonlyCell({ cell, reference = false, period, month }: { cell: MonthlyValueCell; reference?: boolean; period?: PlanningPeriod; month?: number }) {
   const { moneyDecimals } = usePlanningDisplay();
   const valid = cell.value !== null && cell.value !== undefined && Number.isFinite(cell.value);
-  const text = valid ? (cell.unit === 'margin' ? formatPlanningMargin(cell.value!) : cell.unit === 'percent' ? formatPlanningPercent(cell.value!) : cell.unit === 'ratio' ? formatPlanningRatio(cell.value!) : cell.unit === 'days' ? new Intl.NumberFormat('es-CL', { minimumFractionDigits: cell.dayDecimals ?? 0, maximumFractionDigits: cell.dayDecimals ?? 2 }).format(cell.value!) : formatPlanningMoney(cell.value!, moneyDecimals)) : cell.emptyLabel ?? 'Pendiente';
+  const text = valid ? (cell.unit === 'margin' ? formatPlanningMargin(cell.value!) : cell.unit === 'percent' ? formatPlanningPercent(cell.value!) : cell.unit === 'ratio' ? formatPlanningRatio(cell.value!) : cell.unit === 'days' ? formatPlanningDays(cell.value!, cell.dayDecimals) : formatPlanningMoney(cell.value!, moneyDecimals)) : cell.emptyLabel ?? 'Pendiente';
   const unit = cell.unit === 'percent' || cell.unit === 'margin' ? '%' : cell.unit === 'days' ? 'días' : cell.unit === 'ratio' ? 'veces' : 'MM CLP';
   const display = text + (valid && cell.unit === 'percent' ? '%' : '');
   const actual = valid && !period && cell.originData === 'REAL';
   const help = (actual ? 'Dato real · ORIGEN_DATO = REAL. ' : '') + (period === 'year' ? 'TOTAL ANUAL. ' : period ? 'TOTAL H' + period + '. ' : month ? MONTHS[month - 1] + '. ' : '') + display + (valid && (unit !== '%' || cell.unit === 'margin') ? ' ' + unit : '') + '. ' + cell.provenance;
   const valueClass = !valid ? styles.planHistoryUnavailable : reference ? styles.planHistoryValue : styles.planCalculatedValue;
-  const number = <span className={valueClass}>{display}</span>;
+  const number = valid && cell.unit === 'days' ? <PlanningFitNumber text={display} className={valueClass} /> : <span className={valueClass}>{display}</span>;
   return <td data-planning-cell data-period-label={period === 'year' ? 'Total anual' : period ? 'Total H' + period : month ? MONTHS[month - 1] : undefined} tabIndex={-1} data-origin-data={actual ? 'REAL' : undefined} title={help} aria-label={help} className={[actual ? styles.planActualCell : '', cell.negative ? styles.planNegative : '', period === 'year' ? styles.planAnnualCell : period ? styles.planSemesterCell : ''].filter(Boolean).join(' ')} data-semester={period && period !== 'year' ? 'H' + period : undefined} data-annual={period === 'year' ? true : undefined}>
     {cell.unit === 'days' ? <span className={styles.planDaysValue} tabIndex={cell.focusable ? 0 : undefined}
       title={help} aria-label={help} data-testid={cell.testId}>
@@ -114,7 +115,7 @@ export function periodValueCell(spec: SemesterRule | undefined, period: Planning
   const result = period === 'year' ? calculateAnnual(spec) : calculateSemester(spec, period);
   return { kind: 'value', value: result.value, provenance: result.description,
     unit: spec?.rule === 'margin' ? 'margin' : spec?.rule === 'variation' ? 'percent' : spec?.rule === 'days' ? 'days' : 'money',
-    emptyLabel: result.status === 'not-calculable' ? 'No calculable' : result.status === 'partial' ? 'Parcial' : 'Sin dato',
+    emptyLabel: result.status === 'not-calculable' ? '—' : result.status === 'partial' ? 'Parcial' : 'Sin dato',
     negative: spec?.rule === 'closing' && result.value !== null && result.value < 0 };
 }
 export function MonthlyPlanningReferenceRow({ row }: { row: MonthlyReferenceRow }) {

@@ -9,7 +9,8 @@ export class PlanningRequestError extends Error {
 }
 
 export function planningSources(url: string): Source[] {
-  return url.startsWith('/api/inventory-collection-purchases') ? ['purchases']
+  return url.startsWith('/api/inventory-history/options') ? ['history', 'toolbox']
+    : url.startsWith('/api/inventory-collection-purchases') ? ['purchases']
     : url.startsWith('/api/inventory-receipts') ? ['history', 'purchases']
     : url.startsWith('/api/inventory-brand-plan') ? ['history', 'toolbox']
     : url.startsWith('/api/inventory-history') ? ['history'] : ['toolbox'];

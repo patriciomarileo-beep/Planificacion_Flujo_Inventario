@@ -162,8 +162,18 @@ test('the actual PPTX contains every reporting section, two editable charts and 
   assert.equal(Object.keys(zip.files).filter(name => name.endsWith('.xlsx')).length, 2);
   assert.ok(model.fileName.endsWith('.pptx'));
   const closing = xml.at(-1);
-  for (const label of ['Visión consolidada del negocio', 'Visión anual', 'Plan de compras', 'Días financieros y rotación', 'Stock final proyectado', 'Días financieros', 'VERANO2026', 'Margen contable del año: 40,0%']) assert.ok(closing.includes(label), label);
+  for (const label of ['Visión consolidada del negocio', 'Visión anual', 'Acumulado y saldo del año', 'Venta por temporada', 'YTD', 'YTG', 'Inv.', 'Ver.', 'Plan de compras', 'Días financieros y rotación', 'Stock final proyectado', 'Días financieros', 'VERANO2026', 'Margen contable del año: 40,0%']) assert.ok(closing.includes(label), label);
   assert.equal((closing.match(/<a:tbl>/g) ?? []).length, 3, 'The closing dashboard contains all three editable tables');
+  const overviewTables = closing.match(/<a:tbl>[\s\S]*?<\/a:tbl>/g);
+  assert.equal((overviewTables[0].match(/<a:tr /g) ?? []).length, 7, 'One header and all six commercial rows share the closing table');
+  for (const [tableIndex, tableXml] of overviewTables.entries()) {
+    const dataRows = [...tableXml.matchAll(/<a:tr[^>]*>([\s\S]*?)<\/a:tr>/g)].slice(tableIndex === 1 ? 2 : 1);
+    for (const row of dataRows) for (const run of row[1].matchAll(/<a:r>([\s\S]*?)<\/a:r>/g)) {
+      const value = run[1].match(/<a:t>([^<]*)<\/a:t>/)?.[1];
+      if (value && /^[+−\-]?\d/.test(value)) assert.ok(Number(run[1].match(/\bsz="(\d+)"/)?.[1]) >= 1000, `Larger numeric text: ${value}`);
+    }
+    for (const inset of tableXml.matchAll(/\bmar[LRBT]="(\d+)"/g)) assert.ok(Number(inset[1]) <= 38100, 'Table margins remain in points and cannot expand the slide');
+  }
   assert.ok(!closing.includes('<c:chart'), 'The closing charts use labeled overlapping shapes rather than a default chart style');
   assert.ok(closing.includes('val="526584"')); assert.ok(closing.includes('val="8F929C"'));
 });
@@ -193,7 +203,10 @@ test('full-year collections and long class lists are paged without dropping mont
   assert.equal(purchasePages.length, 4);
   assert.ok(purchasePages.some(page => page.includes('Ene–Jun')));
   assert.ok(purchasePages.some(page => page.includes('Jul–Dic')));
-  assert.ok(pages.at(-1).includes('Consolidado de 11 clases'));
+  const closingPurchases = pages.at(-1).match(/<a:tbl>[\s\S]*?<\/a:tbl>/g).at(-1);
+  assert.equal((closingPurchases.match(/<a:tr /g) ?? []).length, 13);
+  for (let index = 0; index < 11; index++) assert.ok(closingPurchases.includes(`Clase ${index}</a:t>`));
+  for (const month of ['Ene-26', 'Jun-26', 'Jul-26', 'Dic-26']) assert.ok(closingPurchases.includes(month));
 });
 
 test('closing dashboard keeps signed, zero and missing chart values and both years visible', async () => {
@@ -209,14 +222,36 @@ test('closing dashboard keeps signed, zero and missing chart values and both yea
   assert.ok(!/NaN|Infinity/.test(page));
 });
 
-test('long purchase class labels are consolidated on the closing slide while their full detail remains available', async () => {
+test('long purchase class labels remain in the closing monthly table without consolidating away their values', async () => {
   const input = presentationFixture(), base = input.purchases.collections[1].classes[0];
   const labels = Array.from({ length: 6 }, (_, index) => `CLASE ${index} CON UNA DESCRIPCIÓN COMERCIAL EXTENSA Y DETALLE ADICIONAL`);
   input.purchases.collections[1].classes = labels.map(className => ({ ...base, className }));
   const { zip } = await archive(input);
   const pages = await Promise.all(slides(zip).map(path => zip.file(path).async('string')));
-  assert.ok(pages.at(-1).includes('Consolidado de 6 clases'));
+  const closingPurchases = pages.at(-1).match(/<a:tbl>[\s\S]*?<\/a:tbl>/g).at(-1);
+  assert.equal((closingPurchases.match(/<a:tr /g) ?? []).length, 8);
+  for (const label of labels) assert.ok(closingPurchases.includes(label.charAt(0) + label.slice(1).toLocaleLowerCase('es')), label);
   for (const label of labels) assert.ok(pages.slice(0, -1).some(page => page.includes(label)), label);
+});
+
+test('closing purchases mirror the web columns, class values, indicators and total for the selected season or whole year', async () => {
+  for (const fullYear of [false, true]) {
+    const input = presentationFixture(); input.fullYear = fullYear; input.moneyDecimals = 2;
+    const data = input.purchases.collections.find(row => row.collection === input.collection);
+    data.classes.push({ className: 'VESTUARIO', months: data.classes[0].months.map(point => ({ ...point, value: point.month === 8 ? null : point.value + 20.345 })) });
+    const { zip } = await archive(input), months = collectionPurchaseMonths(input.collection, fullYear);
+    const expected = buildCollectionPurchaseSummary(data, months);
+    const closing = await zip.file(slides(zip).at(-1)).async('string');
+    for (const label of ['Compras por colección', 'Compra total del período', 'Aprobado', 'A pedir']) assert.ok(closing.includes(label), label);
+    const table = closing.match(/<a:tbl>[\s\S]*?<\/a:tbl>/g).at(-1);
+    const rows = [...table.matchAll(/<a:tr[^>]*>([\s\S]*?)<\/a:tr>/g)].map(row => [...row[1].matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(cell => cell[1]));
+    assert.deepEqual(rows[0], ['Clase', 'Adelanto', ...months.map(month => `${['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][month - 1]}-26`), 'TTL', 'Aprobado', 'A pedir']);
+    assert.deepEqual(rows.slice(1), [...expected.rows, expected.total].map(row => [
+      row === expected.total ? row.label : row.label.charAt(0) + row.label.slice(1).toLocaleLowerCase('es'),
+      ...[row.advance, ...row.values, row.total, row.approved, row.toOrder].map(value => value === null ? '—' : new Intl.NumberFormat('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)),
+    ]));
+    assert.ok(table.includes('003B71')); assert.ok(table.includes('E5F0FC'));
+  }
 });
 
 test('unavailable data still produces a valid deck and filenames cannot escape the download location', async () => {

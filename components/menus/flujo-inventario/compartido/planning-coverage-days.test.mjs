@@ -58,6 +58,10 @@ test('zero or missing stock, zero denominators, negative stock and original prec
   }
   assert.equal(calculatePlanningCoverageDays(rows.map(row => ({ ...row, closing: 0 })), 2027, 1).value, 0);
   assert.equal(calculatePlanningCoverageDays(rows.map(row => ({ ...row, cost: 0 })), 2027, 1).status, 'not-calculable');
+  const noConsumption = calculatePlanningCoverageDays(rows.map(row => ({ ...row, cost: 0 })), 2027, 1);
+  assert.equal(planningCoverageDaysCell(noConsumption).emptyLabel, '—');
+  assert.equal(planningCoverageDaysCell(noConsumption).value, null);
+  assert.match(planningCoverageDaysCell(noConsumption).provenance, /denominador cero/);
   assert.equal(calculatePlanningCoverageDays(rows.map(row => ({ ...row, cost: row.month === 2 ? 0 : 100 })), 2027, 1).status, 'available');
   const precise = calculatePlanningCoverageDays(rows.map(row => ({ ...row, cost: 731.123456789, closing: -2389.461234567 })), 2027, 1);
   near(precise.value, -2389.461234567 / (12 * 731.123456789 / 360));

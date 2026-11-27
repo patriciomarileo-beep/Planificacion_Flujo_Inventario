@@ -34,7 +34,7 @@ export function calculatePlanningCoverageDays(rows: readonly CoverageMonth[], ye
 
 export function planningCoverageDaysCell(indicator: ReturnType<typeof calculatePlanningCoverageDays>, testId?: string) {
   return { kind: 'value' as const, value: indicator.value, unit: 'days' as const, dayDecimals: 0 as const,
-    emptyLabel: indicator.status === 'not-calculable' ? 'No calculable' : '0',
+    emptyLabel: indicator.status === 'not-calculable' ? '—' : '0',
     provenance: indicator.description + (indicator.status === 'pending' ? ' Se muestra 0 solo para visualización; el cálculo permanece pendiente.' : ''),
     negative: indicator.value !== null && indicator.value < 0, focusable: true, testId };
 }

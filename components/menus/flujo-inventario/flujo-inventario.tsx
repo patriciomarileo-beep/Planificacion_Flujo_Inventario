@@ -34,15 +34,16 @@ export function FlujoInventario() {
   const isPlanningView = tab === 'planning' || tab === 'dashboard';
   const requiresPlanningBrand = isPlanningView && !hasSelectedPlanningBrand;
   const historyRevision = usePlanningRevision('history');
+  const toolboxRevision = usePlanningRevision('toolbox');
   const [planningAllClasses, setPlanningAllClasses] = useState(false);
   const [individualHasEdits, setIndividualHasEdits] = useState(false);
   const isPlanningAllClasses = isPlanningView && planningAllClasses;
   const [brand, setBrand] = useState('KEDS');
   const [className, setClassName] = useState('CALZADO');
   const [projectionYear, setProjectionYear] = useState(currentYear);
-  const { catalog, loading: catalogLoading, error: catalogError, refreshError: catalogRefreshError, retry: retryCatalog } = useInventoryCatalog(historyRevision);
+  const { catalog, brands: catalogBrands, loading: catalogLoading, error: catalogError, refreshError: catalogRefreshError, retry: retryCatalog } = useInventoryCatalog(`${historyRevision}|${toolboxRevision}`);
 
-  const brands = useMemo(() => [...new Set(catalog?.map((item) => item.brand) ?? [])].sort(collator.compare), [catalog]);
+  const brands = useMemo(() => [...new Set(catalogBrands ?? [])].sort(collator.compare), [catalogBrands]);
   const selectedIndividualBrand = brands.includes(brand) ? brand : brands[0] ?? '';
   const classes = useMemo(() => [...new Set(catalog?.filter((item) => item.brand === selectedIndividualBrand).map((item) => item.className) ?? [])].sort(collator.compare), [catalog, selectedIndividualBrand]);
   const selectedClass = classes.includes(className) ? className : classes[0] ?? '';
@@ -51,7 +52,8 @@ export function FlujoInventario() {
   const allClassesHistoricalYears = useMemo(() => [...new Set(catalog?.filter((item) => item.brand === selectedIndividualBrand && item.year >= 2024 && item.year <= 2026).map((item) => item.year) ?? [])].sort((a, b) => a - b), [catalog, selectedIndividualBrand]);
   const filtersReady = usePlanningFiltersReady(isPlanningView && hasSelectedPlanningBrand && !catalogLoading && !catalogError,
     selectedIndividualBrand, isPlanningAllClasses ? TOTAL_BRAND_VALUE : projectionClass, projectionYear);
-  const waitingForFilters = isPlanningView && hasSelectedPlanningBrand && !catalogLoading && !catalogError && !filtersReady;
+  const missingHistoricalClasses = isPlanningView && hasSelectedPlanningBrand && !catalogLoading && !catalogError && Boolean(selectedIndividualBrand) && classes.length === 0;
+  const waitingForFilters = isPlanningView && hasSelectedPlanningBrand && !catalogLoading && !catalogError && !missingHistoricalClasses && !filtersReady;
   const versionError = usePlanningCacheUpdates(filtersReady);
 
   useEffect(() => {
@@ -125,12 +127,13 @@ export function FlujoInventario() {
     <div id={`inventory-panel-${isPlanningView ? tab : 'planning'}`} role="tabpanel" aria-labelledby={`inventory-tab-${isPlanningView ? tab : 'planning'}`} hidden={!isPlanningView}>
       {requiresPlanningBrand && !catalogLoading && !catalogError && brands.length > 0 && <div className={styles.emptyState} role="status">Selecciona una marca para mostrar {tab === 'dashboard' ? 'la Reportería' : 'los datos de planificación'}.</div>}
       {waitingForFilters && <div className={styles.emptyState} role="status">Aplicando filtros...</div>}
-      <div hidden={isPlanningAllClasses || requiresPlanningBrand || waitingForFilters}>
+      {missingHistoricalClasses && <div className={styles.emptyState} role="status">No hay clases históricas disponibles para {selectedIndividualBrand}.</div>}
+      <div hidden={isPlanningAllClasses || requiresPlanningBrand || waitingForFilters || missingHistoricalClasses}>
       <ProyeccionesFlujoInventario key={`${selectedIndividualBrand}|${projectionClass}`} active={filtersReady && !isPlanningAllClasses} onEditsChange={setIndividualHasEdits} view={tab === 'dashboard' ? 'dashboard' : 'planning'} brand={selectedIndividualBrand} className={projectionClass}
         historicalYears={projectionHistoricalYears} selectedYear={projectionYear}
         catalogLoading={catalogLoading} catalogError={catalogError} />
       </div>
-      {planningAllClasses && <div hidden={!isPlanningAllClasses || requiresPlanningBrand || waitingForFilters}>
+      {planningAllClasses && <div hidden={!isPlanningAllClasses || requiresPlanningBrand || waitingForFilters || missingHistoricalClasses}>
         <ProyeccionesFlujoInventario key={`${selectedIndividualBrand}|${TOTAL_BRAND_VALUE}`} active={filtersReady && isPlanningAllClasses}
           view={tab === 'dashboard' ? 'dashboard' : 'planning'} brand={selectedIndividualBrand} className={TOTAL_BRAND_VALUE}
           historicalYears={allClassesHistoricalYears} selectedYear={projectionYear}

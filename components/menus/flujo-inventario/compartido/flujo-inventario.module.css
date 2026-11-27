@@ -834,10 +834,13 @@
 .planTable .planHistoryRow td.planBreakdownNote { text-align: left; white-space: normal; }
 .planTable .planClosing th, .planTable .planClosing td { border-top: 1px solid #b5cce3; border-bottom: 1px solid #b5cce3; background: #eaf2fc; color: #164a7b; font-weight: 700; }
 .planTable .planDays th, .planTable .planDays td { background: #f8fafc; }
-.planDaysValue { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 1px 2px; cursor: help; }
+.planDaysValue { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; min-width: 0; max-width: 100%; gap: 1px 2px; cursor: help; }
 .planDaysValue:hover, .planDaysValue:focus-visible { text-decoration: underline dotted; text-underline-offset: 3px; }
 .planDaysUnit { color: var(--muted); font-size: 9px; }
 .planCellNumber, .planCalculatedValue, .planHistoryValue { display: block; min-width: 0; max-width: 100%; white-space: nowrap; }
+.planDaysValue > span { white-space: normal; overflow-wrap: anywhere; }
+.planDaysValue > .planFittedNumber { display: block; width: 100%; min-width: 0; white-space: nowrap; overflow-wrap: normal; }
+.planFittedNumber > span { max-width: none; white-space: nowrap; overflow-wrap: normal; }
 .planHistoryUnavailable { display: block; overflow-wrap: anywhere; white-space: normal; }
 .planDaysValue:focus-visible { outline: 2px solid var(--info); outline-offset: 3px; }
 .planTable .planNegative { color: var(--danger); background: var(--danger-soft) !important; }

@@ -94,6 +94,61 @@ test('historical April without receipts shows zero and retains other recorded re
   }
 });
 
+test('Element historical margins retain losses from available sales and costs without filling absent movements', () => {
+  const history = [observed(2026, 1, { sales: 0.089296, cost: 0.254976 }), observed(2026, 2), observed(2026, 3), observed(2026, 4)];
+  const sales = { '2026-2': { value: 100, origin: 'Toolbox REAL' }, '2026-3': { value: 0, origin: 'Toolbox REAL cero' },
+    '2026-4': { value: null, origin: 'Toolbox sin registros REAL' } };
+  const costs = { '2026-2': { value: 130, origin: 'Toolbox REAL' }, '2026-3': { value: 0, origin: 'Toolbox REAL cero' },
+    '2026-4': { value: null, origin: 'Toolbox sin registros REAL' } };
+  const before = structuredClone(history);
+  const rows = scenarioYearMonths([], history, 2026, sales, costs);
+  assert.equal(rows[0].margin, (1 - 0.254976 / 0.089296) * 100);
+  assert.ok(rows[0].margin < 0);
+  assert.equal(rows[1].margin, (1 - 130 / 100) * 100);
+  assert.equal(rows[2].sales, 0); assert.equal(rows[2].cost, 0); assert.equal(rows[2].margin, null);
+  assert.equal(rows[3].sales, null); assert.equal(rows[3].cost, null); assert.equal(rows[3].margin, null);
+  assert.equal(rows[0].closing, 100); assert.equal(rows[1].readOnly, true);
+  assert.deepEqual(history, before);
+});
+
+test('Element Calzado 2026 carries stock through confirmed empty months and restores financial days and comparable variations', async () => {
+  const { toolboxScenarioCosts } = await import('../../../../lib/menus/flujo-inventario/compartido/flujo-inventario-sales.ts');
+  const { calculatePlanningFinancialDays } = await import('./planning-financial-days.ts');
+  const { calculatePlanningGmroi } = await import('./planning-gmroi.ts');
+  const { variationFromSales } = await import('./planning-model.ts');
+  const sales = [0.089296, 0.044197, 0.061134, 0.0245, null, 0, null, null, null, null, null, null];
+  const costs = [-0.254976, -0.071301, -0.154169, -0.104023, null, -0.011449, null, null, null, null, null, null];
+  const empty = { sales: null, totalSales: null, cost: null, realCost: null, records: 0, salesRecords: 0, realRecords: 0, nullRecords: 0, nullCostRecords: 0 };
+  const response = { source: 'bigquery', brand: 'ELEMENT', className: 'CALZADO', year: 2026, table: 'Toolbox', scenarios: [
+    { scenario: '2026E', months: calendar.map((month, i) => ({ ...empty, month, records: 198 + (sales[i] !== null ? 1 : 0),
+      sales: sales[i], realCost: costs[i], cost: costs[i], realRecords: sales[i] !== null ? 1 : 0, salesRecords: sales[i] !== null ? 1 : 0 })) },
+    { scenario: '2026FR', months: calendar.map(month => ({ ...empty, month, ...(month >= 11 ? { sales: 0, cost: 0, records: 49, salesRecords: 49 } : {}) })) },
+  ] };
+  const openings = [0.719984, 0.465098, 0.39101, 0.236902, 0.132957], closings = [0.465098, 0.39101, 0.236902, 0.132957, 0.107544];
+  const history = [...calendar.map(month => observed(2025, month)), ...calendar.slice(0, 5).map((month, i) => observed(2026, month,
+    { opening: openings[i], closing: closings[i], sales: sales[i] ?? 0, cost: costs[i] === null ? 0 : -costs[i], salesEvidence: i < 4 ? 1 : 0 }))];
+  const boundary = { year: 2026, month: 10 }, sourcedSales = toolboxScenarioSales(response, '2026_E', 2026, boundary),
+    sourcedCosts = toolboxScenarioCosts(response, '2026_E', 2026, boundary), sourcedMargins = toolboxScenarioMargins(response, '2026_E', 2026, boundary);
+  const sourcedReceipts = Object.fromEntries(calendar.map(month => [`2026-${month}`, { value: 0, origin: 'Ingresos consultados sin movimientos' }]));
+  const simulation = simulateInventory(buildProjectionContext(history), { ...inputs, sourcedSales, sourcedCosts, sourcedMargins, sourcedReceipts });
+  const rows = scenarioYearMonths(simulation.months, history, 2026, sourcedSales, sourcedCosts, sourcedMargins, sourcedReceipts);
+  for (const row of rows) for (const field of ['sales', 'cost', 'opening', 'closing', 'adjustments']) assert.ok(Number.isFinite(row[field]), `${row.month}: ${field}`);
+  for (const month of [5, 7, 8, 9, 10, 11, 12]) {
+    assert.equal(rows[month - 1].sales, 0); assert.equal(rows[month - 1].cost, 0);
+    assert.equal(variationFromSales(100, rows[month - 1].sales), -100);
+    assert.equal(calculatePlanningFinancialDays(rows, 2026, month).status, 'available');
+  }
+  assert.equal(rows[11].closing, 0.1); assert.ok(rows[0].margin < 0);
+  const accounting = { year: 2026, scenario: '2026E', months: calendar.map((month, i) => ({ month, value: i < 4 ? -0.02 : i === 5 ? -0.011449 : 0 })) };
+  assert.equal(calculatePlanningGmroi(rows, accounting, 2026, 5).status, 'available');
+  for (const month of calendar) assert.equal(calculatePlanningGmroi(rows, accounting, 2026, month).status, 'available');
+  const juneGmroi = calculatePlanningGmroi(rows, accounting, 2026, 6);
+  assert.equal(juneGmroi.cumulativeMargin, -0.091449, 'A real accounting loss with zero sales remains in the accumulated margin');
+  assert.ok(juneGmroi.value < 0);
+  const receipt = simulateInventory(buildProjectionContext(history), { ...inputs, sourcedSales, sourcedCosts, sourcedMargins, sourcedReceipts, receipts: { '2026-7': 25 } });
+  assert.equal(receipt.months.find(row => row.year === 2026 && row.month === 12).closing, 25.1);
+});
+
 test('future years retain every simulated month and manual adjustment', () => {
   const simulation = simulateInventory(buildProjectionContext(history), { ...inputs, receipts: { '2027-1': 80 } });
   for (const year of [2027, 2028, 2029]) {
