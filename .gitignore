@@ -4,9 +4,23 @@
 node_modules
 .env*
 !.env.example
+.env.local
 *.log
 next-env.d.ts
+.cache/
+.tmp/
+coverage/
+playwright-report/
+test-results/
 
 *.tsbuildinfo
 
 deploy/cloud-run.env.json
+
+# Credenciales y claves privadas
+*credentials*.json
+*service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
