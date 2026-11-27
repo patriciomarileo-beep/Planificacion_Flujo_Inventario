@@ -123,7 +123,7 @@ const groups: Array<{ id: string; title: string; description: string; concepts: 
         interpretation: 'Aporta una lectura hacia adelante del abastecimiento. La ventana excluye el mes analizado y puede cruzar al año siguiente; por eso puede quedar pendiente aunque el año seleccionado tenga sus doce meses completos.',
         example: 'Al cierre de junio: stock 600 MM CLP y costo de julio a junio siguiente de 3.600 MM CLP. Costo diario = 3.600 / 360 = 10; cobertura = 60 días.',
         totals: 'H1 toma la cobertura calculada al cierre de junio; H2 y año, la de diciembre, cada una con sus propios doce meses futuros.',
-        source: 'Stock final y costos futuros de Hoja Mensual. Si faltan costos futuros se muestra 0 solo como presentación: el indicador sigue pendiente. Una base de consumo cero se informa como No calculable.',
+        source: 'Stock final y costos futuros de Hoja Mensual. Si faltan costos futuros se muestra 0 solo como presentación: el indicador sigue pendiente. Una base de consumo cero se presenta como —, con la causa en el detalle de la celda.',
       },
       {
         id: 'gmroi', name: 'GMROI', unit: 'Veces',
@@ -132,7 +132,7 @@ const groups: Array<{ id: string; title: string; description: string; concepts: 
         interpretation: 'Un GMROI de 1,2 indica 1,2 pesos de margen contable anualizado por cada peso de stock promedio, según esta metodología. Debe leerse junto con el margen y el nivel de inventario; el indicador no incorpora por sí mismo la caja ni la rentabilidad neta del negocio.',
         example: 'En febrero: enero vende 100 al 20% y cierra en 500; febrero vende 200 al 30% y cierra en 700. Margen acumulado = 80; anualizado = (80 / 2) × 12 = 480; stock promedio = 600. GMROI = 0,8 veces.',
         totals: 'H1 muestra el GMROI acumulado a junio; H2 y año, el acumulado a diciembre. H2 mantiene la acumulación desde enero. Los ratios mensuales no se suman ni se promedian.',
-        source: 'Venta neta proyectada, Margen Contable % y stock final de cada mes del año seleccionado. Se requiere la secuencia completa enero–mes y un stock promedio distinto de cero. Se muestra con un decimal.',
+        source: 'Importe de margen contable y stock final de cada mes del año seleccionado. Se acumula el importe contable directamente, conservando los ajustes de meses con venta cero. Se requiere la secuencia completa enero–mes, ventas conocidas y un stock promedio distinto de cero. Se muestra con un decimal.',
       },
     ],
   },
@@ -143,7 +143,7 @@ const readingRules = [
   ['Semestres y año', 'H1 corresponde a enero–junio y H2 a julio–diciembre. Los movimientos se suman; las aperturas y cierres toman el saldo del extremo del período; los porcentajes se recalculan con sus importes y los indicadores de días y GMROI toman el cierre de junio o diciembre.'],
   ['REAL, FR y PPTO', 'REAL identifica registros de origen real. FR es el escenario de forecast, por ejemplo 2027FR. El escenario año_E, por ejemplo 2027_E, es la referencia estimada utilizada para PPTO. La existencia de un valor de respaldo debe revisarse junto con su procedencia; un cero válido conserva su valor.'],
   ['Marca, clase y TODAS', 'Los conceptos aplican al alcance seleccionado. TODAS consolida las clases de la marca; los importes se agregan y los ratios se calculan con los importes consolidados. Cada usuario consulta las marcas que tiene autorizadas.'],
-  ['Pendiente, cero y No calculable', 'Pendiente o Sin dato señala un insumo ausente. No calculable identifica una razón que no puede obtenerse, por ejemplo por denominador cero. Días Cobertura puede mostrar 0 cuando está pendiente; revisa el detalle de la celda antes de interpretar ese cero como cobertura efectiva.'],
+  ['Pendiente, cero y —', 'Pendiente o Sin dato señala un insumo ausente. En los porcentajes de la hoja, Días Cobertura y GMROI, — identifica un ratio que no puede obtenerse, por ejemplo por denominador cero; su detalle explica la causa y su valor numérico permanece nulo. Días Cobertura puede mostrar 0 cuando está pendiente; revisa el detalle de la celda antes de interpretar ese cero como cobertura efectiva.'],
   ['Ediciones y procedencia', 'Los meses históricos de solo lectura conservan sus saldos. En meses editables, cambiar venta, margen, costo o ingresos puede afectar los cierres siguientes. Al pasar el cursor o consultar el detalle de una celda se puede revisar su fórmula y origen; Guardar plan anual persiste los cambios.'],
 ] as const;
 

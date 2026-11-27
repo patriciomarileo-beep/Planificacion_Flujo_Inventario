@@ -10,12 +10,12 @@ interface HistoryOption {
   rowCount: number;
   monthsWithMovements: number;
 }
-interface CatalogState { catalog: HistoryOption[] | null; loading: boolean; error: string | null }
+interface CatalogState { catalog: HistoryOption[] | null; brands: string[] | null; loading: boolean; error: string | null }
 const retryable = (cause: unknown) => cause instanceof TypeError
   || (cause instanceof PlanningRequestError && [408, 429, 502, 503, 504].includes(cause.status));
 
 export function useInventoryCatalog(revision: string, read = planningFetch) {
-  const [state, setState] = useState<CatalogState>({ catalog: null, loading: true, error: null });
+  const [state, setState] = useState<CatalogState>({ catalog: null, brands: null, loading: true, error: null });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -27,8 +27,9 @@ export function useInventoryCatalog(revision: string, read = planningFetch) {
           const response = await read('/api/inventory-history/options', attempt > 0 || retry > 0);
           const body = await response.json();
           if (!response.ok) throw new PlanningRequestError(body.error || 'No se pudieron cargar las marcas.', (response as Response).status);
-          if (body.source !== 'bigquery' || !Array.isArray(body.combinations)) throw new Error('No se pudo validar el catálogo de marcas.');
-          if (!controller.signal.aborted) setState({ catalog: body.combinations, loading: false, error: null });
+          if (body.source !== 'bigquery' || !Array.isArray(body.combinations)
+            || !Array.isArray(body.brands) || !body.brands.every((brand: unknown) => typeof brand === 'string')) throw new Error('No se pudo validar el catálogo de marcas.');
+          if (!controller.signal.aborted) setState({ catalog: body.combinations, brands: body.brands, loading: false, error: null });
           return;
         } catch (cause) {
           if (controller.signal.aborted) return;

@@ -43,7 +43,7 @@ const { monthlySheetCommercialData } = await import('../compartido/monthly-sheet
 const { MonthlySheetBudgetRow } = await import('./monthly-sheet-budget-row.tsx');
 const { buildDashboardCommercialSummary } = await import('../reporteria/dashboard-commercial-summary-model.ts');
 const { PlanningDisplayProvider } = await import('../compartido/planning-display.tsx');
-const { MonthlyPlanningGrid } = await import('./monthly-planning-grid.tsx');
+const { MonthlyPlanningGrid, MonthlyReadonlyCell } = await import('./monthly-planning-grid.tsx');
 const { PlanningCharts } = await import('../compartido/planning-charts.tsx');
 const { calculateAnnual } = await import('../compartido/semester-totals.ts');
 const { calculateSemester } = await import('../compartido/semester-totals.ts');
@@ -273,7 +273,7 @@ test('MARGEN CONTABLE handles zero projected sales, missing amounts and true zer
   value.accountingMargin.months[3].value = 0;
   const row = gridFor(value).props.rows.find(row => row.id === 'accounting-margin');
   assert.equal(row.cells[0].value, null);
-  assert.equal(row.cells[0].emptyLabel, 'No calculable');
+  assert.equal(row.cells[0].emptyLabel, '—');
   assert.equal(row.cells[1].value, null);
   assert.equal(row.cells[2].value, null);
   assert.equal(row.cells[3].value, 0);
@@ -282,6 +282,45 @@ test('MARGEN CONTABLE handles zero projected sales, missing amounts and true zer
   assert.ok(Math.abs(row.periodCells.year.value - 900 / 3600 * 100) < 1e-9);
   value.rows.forEach(point => { point.sales = 0; });
   assert.equal(gridFor(value).props.rows.find(row => row.id === 'accounting-margin'), undefined);
+});
+
+test('zero-sale ratios render a dash in historical and editable months while GMROI retains accounting adjustments', () => {
+  const value = props(), saves = [];
+  value.variationReferences = Object.fromEntries(value.rows.map(row => [`2027-${row.month}`, { value: row.month <= 2 ? 0 : 100, origin: 'Toolbox año anterior' }]));
+  value.accountingMargin = { source: 'bigquery', table: 'Toolbox', brand: 'ELEMENT', className: 'CALZADO', year: 2027,
+    scenario: '2027E', months: value.rows.map(row => ({ month: row.month, value: row.month === 1 ? -10 : 100, records: 1 })) };
+  for (const row of value.rows.slice(0, 2)) Object.assign(row, { sales: 0, cost: 0, margin: null });
+  value.rows[2].margin = null; value.rows[2].cost = null;
+  const initial = gridFor(value).props.rows;
+  const margin = initial.find(row => row.id === 'margin'), variation = initial.find(row => row.id === 'variation');
+  assert.equal(margin.cells[0].emptyLabel, '—');
+  assert.match(margin.cells[0].provenance, /venta mensual es cero/);
+  assert.equal(margin.cells[1].props.placeholder, '—');
+  assert.equal(margin.cells[2].props.placeholder, 'Pendiente');
+  assert.equal(variation.cells[0].emptyLabel, '—');
+  assert.match(variation.cells[0].provenance, /año anterior es cero/);
+  assert.equal(variation.cells[1].props.placeholder, '—');
+  assert.equal(variation.cells[1].props.disabled, true);
+  const accounting = initial.find(row => row.id === 'accounting-margin');
+  assert.equal(accounting.cells[0].value, null); assert.equal(accounting.cells[0].emptyLabel, '—');
+  assert.equal(accounting.cells[1].value, null); assert.equal(accounting.cells[1].emptyLabel, '—');
+  const gmroi = initial.find(row => row.id === 'gmroi');
+  assert.equal(gmroi.cells[0].value, -0.12); assert.equal(gmroi.cells[1].value, 0.54);
+  value.persistence = { plan: null, pristine: false, dirty: true, saving: false, error: null, onSave: months => saves.push(months) };
+  gridFor(value).props.actions.props.onClick();
+  assert.equal(saves[0][0].gmroi, -0.12); assert.equal(saves[0][1].gmroi, 0.54);
+  assert.equal(saves[0][0].variation, null);
+  // A legitimate negative sale is displayed, while manually entered sales retain their limits.
+  Object.assign(value.rows[1], { sales: -0.011342, cost: 0.036295 });
+  value.variationReferences['2027-2'].value = 39.781706;
+  const signed = gridFor(value).props.rows;
+  assert.equal(signed.find(row => row.id === 'variation').cells[1].props.value, -100.03);
+  assert.equal(signed.find(row => row.id === 'variation').cells[1].props.min, undefined);
+  assert.equal(signed.find(row => row.id === 'sales').cells[1].props.min, undefined);
+  value.monthlySales['2027-2'] = '0';
+  const manual = gridFor(value).props.rows;
+  assert.equal(manual.find(row => row.id === 'sales').cells[1].props.min, 0);
+  assert.equal(manual.find(row => row.id === 'variation').cells[1].props.min, -100);
 });
 
 test('annual KPI cards in planning and reporting use the accounting total, including edits, partial months, zero and losses', () => {
@@ -638,6 +677,29 @@ test('monthly sheet recalculates and saves coverage using displayed costs and th
   assert.equal(incomplete.props.rows.find(row => row.id === 'coverage-days').cells[11].value, null);
   incomplete.props.actions.props.onClick();
   assert.equal(saves[1][11].coverageDays, null);
+});
+
+test('Element June coverage uses the same whole-day format as other brands in months and totals and saves the original ratio', () => {
+  const value = props(), saves = [];
+  value.year = 2026;
+  value.rows = value.rows.map(row => ({ ...row, year: 2026, sales: 0, closing: 1.09, cost: row.month === 8 ? 0.000001 : 0 }));
+  value.scenarioMonths = value.rows.map(row => ({ ...row, year: 2027, cost: 0 }));
+  value.persistence = { plan: null, pristine: false, dirty: true, saving: false, error: null, onSave: months => saves.push(months) };
+  const grid = gridFor(value), coverage = grid.props.rows.find(row => row.id === 'coverage-days');
+  const june = coverage.cells[5], original = 1.09 / (0.000001 / 360);
+  assert.equal(june.value, original);
+  assert.equal(coverage.periodCells[1].value, original);
+  const render = (cell, extra = {}) => renderToStaticMarkup(createElement(PlanningDisplayProvider, null,
+    createElement(MonthlyReadonlyCell, { cell, ...extra })));
+  for (const html of [render(june, { month: 6 }), render(coverage.periodCells[1], { period: 1 })]) {
+    assert.match(html, />392\.400\.000<\/span>/);
+    assert.match(html, /392\.400\.000 días/);
+    assert.doesNotMatch(html, /M = millones|Presentación abreviada/);
+  }
+  assert.equal(coverage.cells[7].value, null);
+  assert.match(render(coverage.cells[7]), />—<\/span>/);
+  grid.props.actions.props.onClick();
+  assert.equal(saves[0][5].coverageDays, original);
 });
 
 test('GMROI recalculates from visible sales, full accounting percentages and YTD closing stocks and saves the calculated ratio', () => {

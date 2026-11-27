@@ -13,9 +13,10 @@ export function salesFromVariation(reference: number | undefined, variation: num
 }
 
 export function variationFromSales(reference: number | undefined, sales: number | null): number | null {
-  if (reference === undefined || !Number.isFinite(reference) || reference <= 0
-    || sales === null || !Number.isFinite(sales) || sales < 0) return null;
-  return round((sales / reference - 1) * 100);
+  if (reference === undefined || !Number.isFinite(reference) || reference === 0
+    || sales === null || !Number.isFinite(sales)) return null;
+  const result = round((sales / reference - 1) * 100);
+  return Number.isFinite(result) ? result : null;
 }
 
 export function historicalMargin(sales: number | undefined, cost: number | undefined): number | null {

@@ -69,6 +69,17 @@ test('year-over-year variation guards missing and zero prior sales and permits a
   assert.equal(variationFromSales(100, 0), -100);
 });
 
+test('calculated variation preserves signed accounting sales without relaxing manual sales validation', () => {
+  assert.equal(variationFromSales(39.781706, -0.011342), -100.03);
+  assert.equal(variationFromSales(-100, -50), -50);
+  assert.equal(variationFromSales(-100, 50), -150);
+  assert.equal(variationFromSales(0, 0), null);
+  assert.equal(variationFromSales(100, null), null);
+  assert.equal(variationFromSales(Number.MIN_VALUE, Number.MAX_VALUE), null);
+  assert.equal(salesFromVariation(100, -100.03), null);
+  assert.equal(salesFromVariation(-100, -50), null);
+});
+
 test('monthly sale, margin and arrivals recalculate all subsequent balances through 2029', () => {
   const before = simulateInventory(context, inputs);
   const after = simulateInventory(context, { ...inputs,

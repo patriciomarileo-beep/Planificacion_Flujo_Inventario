@@ -3,8 +3,8 @@ import { COMPANY_USERS_TABLE } from '../../compartido/company-access';
 import { PROJECT_ACCESS_TABLE } from './project-access-table';
 import { companyDomains, isAllowedCompanyEmail, isCompanyRole, normalizeBrands, normalizeEmail } from '../../compartido/company-policy';
 import type { CompanyRole } from '../../compartido/company-policy';
+import { INVENTORY_BRAND_TABLE } from '../flujo-inventario/compartido/inventory-brand-catalog';
 
-const BRAND_TABLE = 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO';
 export class ProjectAccessValidationError extends Error {}
 export interface ManagedUser {
   personId: string; email: string; name: string; corporateRole: string;
@@ -28,7 +28,7 @@ export function createProjectAccessStore(client: Pick<BigQuery, 'query'>) {
     return rows as Array<Record<string, unknown>>;
   };
   async function brands(): Promise<string[]> {
-    return (await query(`SELECT DISTINCT UPPER(TRIM(MARCA)) AS brand FROM \`${BRAND_TABLE}\`
+    return (await query(`SELECT DISTINCT UPPER(TRIM(MARCA)) AS brand FROM \`${INVENTORY_BRAND_TABLE}\`
       WHERE MARCA IS NOT NULL AND TRIM(MARCA) != '' ORDER BY brand`)).map(row => String(row.brand));
   }
   async function read(email: string): Promise<ManagedUser> {

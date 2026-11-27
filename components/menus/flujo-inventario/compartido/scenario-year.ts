@@ -39,7 +39,7 @@ export function scenarioYearMonths(months: ScenarioMonth[], history: InventoryMo
       year, month, phase: 'bridge', readOnly: true, sourceLabel,
       opening, closing, sales, cost, costOrigin: sourcedCost?.origin ?? sourceLabel,
       adjustments: calculateInventoryAdjustment(closing, opening, receipts, cost), receipts,
-      margin: sourcedMargin ? finite(sourcedMargin.value ?? undefined) : sales !== null && sales > 0 && cost !== null && cost >= 0 && cost <= sales ? (1 - cost / sales) * 100 : null,
+      margin: sourcedMargin ? finite(sourcedMargin.value ?? undefined) : sales !== null && sales !== 0 && cost !== null ? finite((1 - cost / sales) * 100) : null,
       marginOrigin: sourcedMargin?.origin ?? sourceLabel, salesOrigin: sourced?.origin ?? sourceLabel,
       receiptsOrigin: sourcedReceipt ? sourcedReceipt.origin : observedReceipts === null ? 'Sin datos de ingresos: 0' : sourceLabel,
       missing: observed ? [] : ['sin registro histórico utilizable'],
