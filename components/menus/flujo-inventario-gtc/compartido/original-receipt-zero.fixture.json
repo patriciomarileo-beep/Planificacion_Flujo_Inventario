@@ -1,0 +1,283 @@
+{
+  "brand": "CATERPILLAR",
+  "className": "CALZADO",
+  "year": 2026,
+  "month": 4,
+  "unit": "MMCLP",
+  "fetchedAt": "2026-11-24T12:39:06.932Z",
+  "source": {
+    "table": "forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO",
+    "version": "2026-11-20T12:17:25.686Z",
+    "jobId": "7dad3d2a-61bd-4a6a-915b-3cdcaac58eda",
+    "estimatedBytes": 2782728,
+    "processedBytes": 0,
+    "billedBytes": 0
+  },
+  "captureDescription": "Original per-Collection SELECT: CTO_ACUM_INGRESO / 1000000 as receipts, without SUM or COALESCE; source capture reused, no query in F.2.1.",
+  "rows": [
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "COLEGIO2006",
+      "opening": 0.195276,
+      "closing": 0,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": -0.195276
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "COLEGIO2019",
+      "opening": 0,
+      "closing": 0.011206,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": 0.011206
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "COLEGIO2022",
+      "opening": 0,
+      "closing": 0.18407,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": 0.18407
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2016",
+      "opening": 0,
+      "closing": -0.021023,
+      "receipts": 0,
+      "cost": 0.021023,
+      "sales": 0.054613,
+      "adjustments": 0
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2017",
+      "opening": 0.01717,
+      "closing": 0.01717,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": 0
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2018",
+      "opening": 0.097698,
+      "closing": 0.122664,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": 0.024966
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2019",
+      "opening": 0.063432,
+      "closing": 0.063432,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": 0
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2020",
+      "opening": 0.08736,
+      "closing": 0.08736,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": 0
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2021",
+      "opening": 0.01891,
+      "closing": 0.01891,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": 0
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2022",
+      "opening": 0.318715,
+      "closing": 0.295219,
+      "receipts": 0,
+      "cost": 0.023496,
+      "sales": 0.084025,
+      "adjustments": 0
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2023",
+      "opening": 1.362397,
+      "closing": 1.312399,
+      "receipts": 0,
+      "cost": 0.023372,
+      "sales": 0.016331,
+      "adjustments": -0.026626
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2024",
+      "opening": 20.796254,
+      "closing": 17.079013,
+      "receipts": 0,
+      "cost": 3.2563520567374,
+      "sales": 4.091953,
+      "adjustments": -0.4608889432626003
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2025",
+      "opening": 172.795696,
+      "closing": 129.154844,
+      "receipts": 0,
+      "cost": 41.355152806884426,
+      "sales": 60.146986,
+      "adjustments": -2.285699193115577
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2026",
+      "opening": 7041.032407,
+      "closing": 6214.531827,
+      "receipts": 0,
+      "cost": 819.7204311852989,
+      "sales": 2116.181681,
+      "adjustments": -6.78014881470108
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "INVIERNO2027",
+      "opening": 0,
+      "closing": 0,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": 0
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "VERANO2018",
+      "opening": 0.052762,
+      "closing": 0.052762,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": 0
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "VERANO2019",
+      "opening": 0.038621,
+      "closing": 0.025209,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": -0.013412
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "VERANO2020",
+      "opening": 0.035718,
+      "closing": 0.035718,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": 0
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "VERANO2021",
+      "opening": 0.12681,
+      "closing": 0.151246,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 0,
+      "adjustments": 0.024436
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "VERANO2022",
+      "opening": 1.451862,
+      "closing": 1.328791,
+      "receipts": 0,
+      "cost": 0.038416,
+      "sales": 0.050353,
+      "adjustments": -0.084655
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "VERANO2023",
+      "opening": 7.979731,
+      "closing": 7.641922,
+      "receipts": 0,
+      "cost": 0.22556873430472343,
+      "sales": 0.241608,
+      "adjustments": -0.11224026569527655
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "VERANO2024",
+      "opening": 17.234958,
+      "closing": 13.812,
+      "receipts": 0,
+      "cost": 3.057166388551773,
+      "sales": 4.235241,
+      "adjustments": -0.36579161144822697
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "VERANO2025",
+      "opening": 368.663672,
+      "closing": 317.825971,
+      "receipts": 0,
+      "cost": 48.8894064931162,
+      "sales": 84.38879,
+      "adjustments": -1.9482945068838
+    },
+    {
+      "year": 2026,
+      "month": 4,
+      "collection": "VERANO2026",
+      "opening": 0,
+      "closing": 0,
+      "receipts": 0,
+      "cost": 0,
+      "sales": 374.3409176,
+      "adjustments": 0
+    }
+  ]
+}

@@ -10,7 +10,10 @@ import { FlujoInventario } from '@/components/menus/flujo-inventario/flujo-inven
 import { preloadInventoryEntry } from '@/components/menus/flujo-inventario/compartido/planning-preload';
 import { ResumenEjecutivo } from '@/components/menus/resumen-ejecutivo/resumen-ejecutivo';
 
-type ActiveMenu = 'resumen' | 'flujo-inventario' | 'administracion';
+import { FlujoInventarioGtc } from '@/components/menus/flujo-inventario-gtc/flujo-inventario-gtc';
+import { InventoryModuleViews } from '@/components/menus/flujo-inventario-gtc/compartido/inventory-module-views';
+
+type ActiveMenu = 'resumen' | 'flujo-inventario' | 'flujo-inventario-gtc' | 'administracion';
 
 interface DashboardShellProps {
   role: CompanyRole;
@@ -22,6 +25,7 @@ const MENU_ITEMS: Array<{ id: ActiveMenu; label: string; icon: LucideIcon }> = [
   { id: 'administracion', label: 'Usuarios y permisos', icon: ShieldCheck },
   //{ id: 'resumen', label: 'Resumen ejecutivo', icon: LayoutDashboard },
   { id: 'flujo-inventario', label: 'Flujo Inventario', icon: Warehouse },
+  { id: 'flujo-inventario-gtc', label: 'Flujo Inventario (Género, Tipo, Colección)', icon: Warehouse },
 ];
 export function DashboardShell({ email, role, permissionScope }: DashboardShellProps) {
   const [activeMenu, setActiveMenu] = useState<ActiveMenu>('flujo-inventario');
@@ -53,7 +57,7 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
 
   useEffect(() => {
     const requestedModule = new URLSearchParams(window.location.search).get('modulo');
-    if (requestedModule === 'flujo-inventario' || (requestedModule === 'administracion' && role === 'ADMINISTRADOR')) {
+    if (requestedModule === 'flujo-inventario' || requestedModule === 'flujo-inventario-gtc' || (requestedModule === 'administracion' && role === 'ADMINISTRADOR')) {
       setActiveMenu(requestedModule);
       return;
     }
@@ -115,7 +119,9 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
         {activeMenu !== 'resumen' && <div className="content">
           {activeMenu === 'administracion' && role === 'ADMINISTRADOR'
             ? <UserAdministration currentEmail={email} />
-            : <FlujoInventario />}
+            : null}
+          <InventoryModuleViews key={permissionScope} active={activeMenu === 'flujo-inventario' ? 'v1' : activeMenu === 'flujo-inventario-gtc' ? 'gtc' : null}
+            original={<FlujoInventario />} second={<FlujoInventarioGtc allowAllBrands={role !== 'ANALISTA COMERCIAL'} />} />
         </div>}
       </main>
     </div>

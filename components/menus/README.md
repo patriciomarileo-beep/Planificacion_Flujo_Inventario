@@ -1,5 +1,13 @@
 # Código por menú
 
+El menú independiente `flujo-inventario-gtc/` contiene Flujo Inventario V2
+(Género, Tipo, Colección), con subcarpetas de Histórico, Planificación,
+Proyecciones, Diccionario y Compartido. Su documentación y límites de lectura
+están en [flujo-inventario-gtc/README.md](flujo-inventario-gtc/README.md).
+Sus APIs usan el prefijo público `/api/flujo-inventario-gtc/` y sus contratos
+propios viven en `lib/menus/flujo-inventario-gtc/`. Reutiliza la sesión,
+conexión y permisos corporativos compartidos del proyecto.
+
 Cada menú tiene su propia carpeta. Los nombres usan minúsculas y guiones, sin espacios ni tildes, para mantener rutas fáciles de importar.
 
 ```text
