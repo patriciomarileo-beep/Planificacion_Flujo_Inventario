@@ -26,6 +26,8 @@ import { planningBusinessBreakdown, historicalToolboxSales, historicalToolboxCos
 import { previousYearSalesReference } from '../compartido/scenario-year';
 import { INVENTORY_ADJUSTMENT_FORMULA } from '../compartido/projection-model';
 import { HISTORICAL_MEAN_RECEIPT_METHOD } from '../compartido/general-receipt-forecast';
+import { generalProjectedGmroi } from '../compartido/general-projected-gmroi';
+import { generalCoverageDays } from '../compartido/planning-coverage-adapter';
 import { generalHistoricalRatios, PLANNING_COVERAGE_DAYS_FORMULA, PLANNING_GMROI_FORMULA } from '../compartido/general-historical-ratios';
 import type { HistoricalRatioScope } from '../compartido/general-historical-ratios';
 import type { AccountingMarginResponse } from '@/lib/menus/flujo-inventario/planificacion/inventory-accounting-margin';
@@ -350,11 +352,14 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     cells: rows.map(row => planningFinancialDaysCell(financialDays(row.month), `financial-days-${year}-${row.month}`)),
     periodCells: planningFinancialPeriodCells(financialDays),
   };
-  const historicalRatios = !reconstruction && !local && !prepared ? generalHistoricalRatios({ scope: props.historicalRatioScope,
-    rows, history, commercial: props.salesSourceResponse, budget, accounting: props.historicalAccountingMargin, accountingError: props.historicalAccountingError }) : null;
+  const ratioInputs = { scope: props.historicalRatioScope, rows, history, commercial: props.salesSourceResponse, budget,
+    accounting: props.historicalAccountingMargin, accountingError: props.historicalAccountingError };
+  const historicalRatios = !reconstruction && !local && !prepared ? generalHistoricalRatios(ratioInputs) : null;
+  const coverage = historicalRatios ? generalCoverageDays(ratioInputs,historicalRatios) : null;
+  const gmroi = historicalRatios ? generalProjectedGmroi(ratioInputs, historicalRatios, coverage) : null;
   const ratioCell = (id: string, month: number): MonthlyValueCell | null => {
-    const entry = historicalRatios?.find(r => r.month === month); if (!entry) return null;
-    const indicator = id === 'coverage-days' ? entry.coverage : entry.gmroi;
+    const indicator = id === 'coverage-days' ? coverage?.find(r=>r.month===month)?.indicator : gmroi?.find(r => r.month === month)?.indicator;
+    if (!indicator) return null;
     return { kind: 'value', context: 'segment', value: indicator.value, unit: id === 'coverage-days' ? 'days' : 'ratio',
       ...(id === 'coverage-days' ? { dayDecimals: 0 as const } : {}),
       emptyLabel: indicator.status === 'not-calculable' ? 'No calculable' : 'Pendiente', provenance: indicator.description,
@@ -368,10 +373,11 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     const pending = value(null, `${indicator.label}: fórmula pendiente de definición.`, {
       ...(indicator.days ? { unit: 'days' as const } : {}), emptyLabel: 'Pendiente',
     });
-    return { id: indicator.id, label: indicator.label, unit: historicalRatios ? indicator.days ? 'Días · 12 meses siguientes' : 'Veces · Anualizado enero–mes' : indicator.days ? 'Días' : 'Indicador', kind: 'calculated',
+    return { id: indicator.id, label: indicator.label, unit: historicalRatios ? indicator.days ? 'Días · 12 meses siguientes · Provisional' : 'Veces · Anualizado enero–mes' : indicator.days ? 'Días' : 'Indicador', kind: 'calculated',
       description: historicalRatios ? indicator.days ? PLANNING_COVERAGE_DAYS_FORMULA : PLANNING_GMROI_FORMULA : 'Fórmula pendiente de definición.',
       cells: rows.map(row => ratioCell(indicator.id, row.month) ?? pending),
-      periodCells: { 1: ratioCell(indicator.id, 6) ?? pending, 2: pending, year: pending } };
+      periodCells: indicator.days || gmroi ? { 1: ratioCell(indicator.id,6) ?? pending, 2: ratioCell(indicator.id,12) ?? pending, year: ratioCell(indicator.id,12) ?? pending }
+        : { 1: ratioCell(indicator.id, 6) ?? pending, 2: pending, year: pending } };
   });
 
   const standardRows = [...semesterRows, financialDaysRow, ...additionalIndicators];

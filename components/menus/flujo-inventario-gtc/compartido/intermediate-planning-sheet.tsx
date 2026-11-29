@@ -17,6 +17,11 @@ import { baseReceiptAnchor, BASE_PLANNING_NOTICE } from './intermediate-base-pla
 import { connectReplenishmentRows, selectedReplenishment } from './intermediate-replenishment-presentation';
 import { MonthlyPlanningGrid } from './monthly-planning-grid';
 import { intermediatePlanningRows } from './intermediate-planning-rows';
+import { connectIntermediateVariationRows } from './intermediate-sales-variation';
+import { connectIntermediateCommercialGmroi } from './intermediate-commercial-gmroi';
+import { useInventoryBudget } from './use-inventory-budget';
+import { auxiliaryCoverageCosts } from './coverage-cost-horizon';
+import { connectIntermediateCoverageRows } from './planning-coverage-adapter';
 import { observedPlanningHistory } from './observed-inventory-planning';
 import { createObservedPlanningCache } from './observed-inventory-client';
 import { OBSERVED_INVENTORY_NOTICE, observedBusinessRows } from './observed-inventory-presentation';
@@ -51,6 +56,11 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
   const replenishment=useMemo(()=>finance.snapshot&&commercial.distribution&&!finance.loading&&!finance.error&&!commercial.loading&&!commercial.error
     ?jointReplenishment.read(finance.snapshot,commercial.distribution,baseAnchor,{scenario:'base-september',allocationPolicy:'future-coverage'}):null,
     [finance.snapshot,finance.loading,finance.error,commercial.distribution,commercial.loading,commercial.error,baseAnchor]);
+  const coverageBudget=useInventoryBudget(finance.active,scope.brand,scope.className);
+  const coverageHorizon=useMemo(()=>{
+    if(!finance.snapshot||!commercial.distribution||!coverageBudget.budget||coverageBudget.error)return null;
+    try{return auxiliaryCoverageCosts(finance.snapshot,commercial.distribution,coverageBudget.budget);}catch{return null;}
+  },[finance.snapshot,commercial.distribution,coverageBudget.budget,coverageBudget.loading,coverageBudget.error]);
   const inventoryTargets=useMemo(()=>intermediateInventoryTargets(finance.snapshot,commercial.distribution,replenishment,scope),
     [finance.snapshot,commercial.distribution,replenishment,scope]);
   const simulated=!!replenishment?.months.length;
@@ -63,7 +73,10 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
   // Future actual business transactions remain outside the prospective base disclosure.
   const businessSnapshot=useMemo(()=>finance.snapshot?{...finance.snapshot,
     commercialBusinesses:finance.snapshot.commercialBusinesses.filter(r=>r.month<=9)}:null,[finance.snapshot]);
-  const rows=observedBusinessRows(base,scope,businessSnapshot,{...disclosures,toggle:id=>setDisclosures(s=>({...s,[id]:!s[id]}))});
+  const variationRows=connectIntermediateVariationRows(base,scope,finance.snapshot,commercial.distribution);
+  const gmroiRows=connectIntermediateCommercialGmroi(variationRows,finance.snapshot,commercial.distribution,replenishment,scope);
+  const coverageRows=connectIntermediateCoverageRows(gmroiRows,finance.snapshot,commercial.distribution,replenishment,scope,coverageHorizon);
+  const rows=observedBusinessRows(coverageRows,scope,businessSnapshot,{...disclosures,toggle:id=>setDisclosures(s=>({...s,[id]:!s[id]}))});
   const connected=!!finance.snapshot&&['feasible','unreconciled'].includes(finance.snapshot.study.reconstruction.status);
   const label=[scope.gender,scope.type,scope.collection].filter(v=>v!==GTC_ALL).map(gtcLabel).join(' / ');
   const level=scope.type===GTC_ALL&&scope.collection===GTC_ALL?'Género':scope.collection===GTC_ALL?'Género / Tipo':'selección detallada';
