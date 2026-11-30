@@ -60,12 +60,12 @@ test('later planned years compare against prior-year simulated sales, including 
   assert.equal(variationFromSales(toolboxYear.value, get(result, 2027, 1).sales), 100);
 });
 
-test('year-over-year variation guards missing and zero prior sales and permits a current-year zero', () => {
+test('year-over-year variation defaults missing and zero prior sales to zero and permits a current-year zero', () => {
   const prior = [{ ...history[0], year: 2025, sales: 0 }];
   const reference = previousYearSalesReference([], prior, 2026, 1);
   assert.equal(reference.value, 0);
-  assert.equal(variationFromSales(reference.value, 100), null);
-  assert.equal(variationFromSales(undefined, 100), null);
+  assert.equal(variationFromSales(reference.value, 100), 0);
+  assert.equal(variationFromSales(undefined, 100), 0);
   assert.equal(variationFromSales(100, 0), -100);
 });
 
@@ -73,8 +73,8 @@ test('calculated variation preserves signed accounting sales without relaxing ma
   assert.equal(variationFromSales(39.781706, -0.011342), -100.03);
   assert.equal(variationFromSales(-100, -50), -50);
   assert.equal(variationFromSales(-100, 50), -150);
-  assert.equal(variationFromSales(0, 0), null);
-  assert.equal(variationFromSales(100, null), null);
+  assert.equal(variationFromSales(0, 0), 0);
+  assert.equal(variationFromSales(100, null), 0);
   assert.equal(variationFromSales(Number.MIN_VALUE, Number.MAX_VALUE), null);
   assert.equal(salesFromVariation(100, -100.03), null);
   assert.equal(salesFromVariation(-100, -50), null);
@@ -102,7 +102,7 @@ test('monthly sale, margin and arrivals recalculate all subsequent balances thro
 test('missing references and invalid assumptions stay pending, while negative stock remains visible', () => {
   assert.equal(salesFromVariation(undefined, 5), null);
   assert.equal(salesFromVariation(100, -101), null);
-  assert.equal(variationFromSales(0, 100), null);
+  assert.equal(variationFromSales(0, 100), 0);
   assert.equal(historicalMargin(100, 60), 40);
   assert.equal(historicalMargin(100, 110), null);
   const invalid = simulateInventory(context, { ...inputs, monthlyMargins: { '2027-3': Number.NaN } });
@@ -154,15 +154,30 @@ test('missing rows, skeletons, duplicate monthly rows and unproven zeros stay mi
   const row = history[0];
   assert.equal(historicalComparison([], 2026, 1, 'sales').value, null);
   assert.equal(historicalComparison([row, row], 2026, 1, 'sales').value, null);
-  for (const field of ['sales', 'margin', 'receipts', 'cost', 'closing']) {
+  for (const field of ['sales', 'margin', 'cost', 'closing']) {
     assert.equal(historicalComparison([{ ...row, quality: 'unverified' }], 2026, 1, field).value, null);
   }
-  assert.equal(historicalComparison([{ ...row, receipts: 0, receiptsEvidence: 0 }], 2026, 1, 'receipts').value, null);
   assert.equal(historicalComparison([{ ...row, sales: 0, salesEvidence: 0 }], 2026, 1, 'sales').value, null);
   assert.equal(historicalComparison([{ ...row, cost: 0 }], 2026, 1, 'cost').value, null);
   assert.equal(historicalComparison([{ ...row, closing: 0 }], 2026, 1, 'closing').value, null);
   assert.equal(historicalComparison([{ ...row, cost: 110 }], 2026, 1, 'margin').comparable, false);
   assert.equal(historicalComparison([{ ...row, source: 'demo-history' }], 2026, 1, 'sales').value, null);
+});
+
+test('historical receipts use zero for absent amounts and keep existing amounts without requiring nonzero evidence', () => {
+  const row = { ...history[0], year: 2025, month: 10, receiptsEvidence: 0 };
+  assert.equal(historicalComparison([], 2025, 10, 'receipts').value, 0);
+  for (const quality of ['observed', 'unverified']) {
+    for (const receipts of [0, null, undefined, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const result = historicalComparison([{ ...row, quality, receipts }], 2025, 10, 'receipts');
+      assert.equal(result.value, 0);
+      assert.equal(result.comparable, true);
+    }
+    for (const receipts of [10.95542625, -1.23456789]) {
+      assert.equal(historicalComparison([{ ...row, quality, receipts }], 2025, 10, 'receipts').value, receipts);
+    }
+  }
+  assert.equal(historicalComparison([row, row], 2025, 10, 'receipts').value, null, 'Duplicate aggregates still require review');
 });
 
 test('Toolbox feeds 2027 once, preserves precision and manual priority without changing 2028-2029 sales rules', () => {
@@ -190,7 +205,7 @@ test('Toolbox missing months never fall back to history and source zeros stay ma
   assert.equal(get(zeros, 2027, 1).sales, 0);
   assert.equal(get(zeros, 2027, 1).cost, 0);
   assert.equal(get(zeros, 2027, 1).closing, get(zeros, 2027, 1).opening + 60);
-  assert.equal(variationFromSales(0, 100), null);
+  assert.equal(variationFromSales(0, 100), 0);
   assert.equal(salesFromVariation(0, 10), null);
 });
 

@@ -15,7 +15,8 @@ export function inventoryCatalogQuery(scope: string[] | null) {
     query: `WITH brands AS (
       SELECT DISTINCT UPPER(TRIM(MARCA)) AS brand
       FROM \`${INVENTORY_BRAND_TABLE}\`
-      WHERE MARCA IS NOT NULL AND TRIM(MARCA) != @blank ${restriction}
+      WHERE MARCA IS NOT NULL AND TRIM(MARCA) != @blank
+        AND SAFE_CAST(ANO AS INT64) >= @minBrandYear ${restriction}
     ), history AS (
       SELECT UPPER(TRIM(MARCA)) AS brand, UPPER(TRIM(CLASE)) AS className, ANIO AS year,
         COUNT(*) AS rowCount,
@@ -29,19 +30,20 @@ export function inventoryCatalogQuery(scope: string[] | null) {
     SELECT brands.brand, history.className, history.year,
       COALESCE(history.rowCount, 0) AS rowCount,
       COALESCE(history.monthsWithMovements, 0) AS monthsWithMovements
-    FROM brands LEFT JOIN history ON history.brand = brands.brand
+    FROM brands INNER JOIN history ON history.brand = brands.brand
     ORDER BY brand, className, year`,
-    params: { blank: '', ...(scope?.length ? { allowedBrands: scope } : {}) },
+    params: { blank: '', minBrandYear: 2024, ...(scope?.length ? { allowedBrands: scope } : {}) },
   };
 }
 
 export function inventoryCatalogResponse(rows: CatalogRow[]) {
+  const combinations = rows.filter(row => row.className !== null && row.className.trim() !== '' && row.year !== null).map(row => ({
+    brand: row.brand, className: row.className!, year: Number(row.year),
+    rowCount: Number(row.rowCount), monthsWithMovements: Number(row.monthsWithMovements),
+  }));
   return {
     source: 'bigquery',
-    brands: [...new Set(rows.map(row => row.brand))],
-    combinations: rows.filter(row => row.className !== null && row.year !== null).map(row => ({
-      brand: row.brand, className: row.className!, year: Number(row.year),
-      rowCount: Number(row.rowCount), monthsWithMovements: Number(row.monthsWithMovements),
-    })),
+    brands: [...new Set(combinations.map(row => row.brand))],
+    combinations,
   };
 }

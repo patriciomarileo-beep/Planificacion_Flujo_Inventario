@@ -44,6 +44,7 @@ const { MonthlySheetBudgetRow } = await import('./monthly-sheet-budget-row.tsx')
 const { buildDashboardCommercialSummary } = await import('../reporteria/dashboard-commercial-summary-model.ts');
 const { PlanningDisplayProvider } = await import('../compartido/planning-display.tsx');
 const { MonthlyPlanningGrid, MonthlyReadonlyCell } = await import('./monthly-planning-grid.tsx');
+const { PlanningCell } = await import('./planning-cell.tsx');
 const { PlanningCharts } = await import('../compartido/planning-charts.tsx');
 const { calculateAnnual } = await import('../compartido/semester-totals.ts');
 const { calculateSemester } = await import('../compartido/semester-totals.ts');
@@ -63,6 +64,107 @@ function props() {
     onSalesChange: noop, onMarginChange: noop, onCostChange: noop, onResetCost: noop, onResetMargin: noop, onReceiptChange: noop, onResetMonth: noop };
 }
 const gridFor = value => PlanificacionFlujoInventario(value).props.children.find(child => child?.type === MonthlyPlanningGrid);
+
+test('all monthly sheet rows, history, PPTO and totals display absent values as zero across brands, classes and years', () => {
+  for (const brand of ['7VEINTE', 'CATERPILLAR', 'KEDS']) for (const className of ['ACCESORIOS', 'CALZADO', 'VESTUARIO']) {
+    for (const year of [2025, 2026, 2027, 2030]) {
+      const value = props();
+      value.year = year;
+      value.rows = value.rows.map(row => ({ ...row, year, readOnly: row.month <= 6,
+        opening: null, receipts: null, adjustments: null, sales: null, cost: null, margin: null, closing: null,
+        salesOrigin: `${brand}/${className}`, missing: ['datos de origen'] }));
+      value.history = [{ ...value.rows[0], year: year - 1, source: 'bigquery', quality: 'unverified' }];
+      value.comparisonYears = [year - 1];
+      value.showToolboxReference = true;
+      value.showToolboxMarginReference = true;
+      value.commercialData = { year, current: [], previous: [], older: [], budget: [], budgetExecutionDate: null };
+      const before = structuredClone(value.rows);
+      const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, createElement(PlanificacionFlujoInventario, value)));
+      assert.doesNotMatch(html, />(?:Pendiente|Parcial|Sin dato|Sin datos|No calculable|No comparable|—)</);
+      assert.match(html, /data-defaulted-zero="true"/);
+      assert.match(html, /data-history-year=/);
+      assert.match(html, new RegExp(`data-toolbox-reference="${year}_E"`));
+      assert.match(html, /data-semester="H1"/);
+      assert.match(html, /data-annual="true"/);
+      assert.doesNotMatch(html, /data-origin-data="REAL"/);
+      assert.deepEqual(value.rows, before);
+    }
+  }
+});
+
+test('zero defaults use each unit format and keep manual draft validation and source provenance', () => {
+  const render = element => renderToStaticMarkup(createElement(PlanningDisplayProvider, null, element));
+  for (const [unit, expected] of [['money', '0'], ['days', '0'], ['percent', '0,0%'], ['margin', '0,0'], ['ratio', '0,0']]) {
+    const html = render(createElement(MonthlyReadonlyCell, { cell: {
+      kind: 'value', value: null, unit, emptyLabel: 'Sin dato', provenance: 'Origen pendiente', originData: 'REAL',
+    } }));
+    assert.ok(html.includes(`>${expected}<`));
+    assert.match(html, /se muestra 0 por criterio de Hoja mensual/);
+    assert.doesNotMatch(html, /data-origin-data="REAL"/);
+  }
+  const automatic = render(createElement(PlanningCell, { label: 'Venta sin datos', value: '', origin: 'Toolbox', originData: 'REAL', onChange: noop }));
+  assert.match(automatic, /value="0"/);
+  assert.doesNotMatch(automatic, /aria-invalid="true"|data-origin-data="REAL"/);
+  const draft = render(createElement(PlanningCell, { label: 'Venta manual', value: '', origin: 'Manual', manual: true, onChange: noop }));
+  assert.match(draft, /aria-invalid="true"/);
+  assert.match(draft, /value=""/);
+  assert.doesNotMatch(draft, /data-defaulted-zero/);
+});
+
+test('monthly sheet renders historical zero and absent receipts as zero and includes them in period totals', () => {
+  const value = props();
+  value.year = 2026;
+  value.rows = value.rows.map(row => ({ ...row, year: 2026 }));
+  value.comparisonYears = [2025];
+  value.history = [
+    { year: 2025, month: 9, receipts: 10.95542625, receiptsEvidence: 1, quality: 'observed', source: 'bigquery' },
+    { year: 2025, month: 10, receipts: 0, receiptsEvidence: 0, quality: 'observed', source: 'bigquery' },
+    { year: 2025, month: 11, receipts: null, receiptsEvidence: 0, quality: 'unverified', source: 'bigquery' },
+  ];
+  const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, gridFor(value)));
+  const row = html.match(/<tr[^>]*data-history-indicator="receipts"[^>]*data-history-year="2025"[\s\S]*?<\/tr>/)?.[0];
+  assert.ok(row);
+  const cells = [...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map(match => match[1].replace(/<[^>]*>/g, ''));
+  // H1 follows June; H2 and the annual total follow December.
+  assert.equal(cells[6], '0');
+  assert.equal(cells[9], '11');
+  assert.equal(cells[10], '0');
+  assert.equal(cells[11], '0');
+  assert.equal(cells[12], '0');
+  assert.equal(cells[13], '11');
+  assert.equal(cells[14], '11');
+  assert.ok(!cells.includes('Sin dato'));
+});
+
+test('7VEINTE-style missing references and zero or missing costs render and save zero indicators in every period', () => {
+  for (const absentAmounts of [false, true]) {
+    const value = props(), saves = [];
+    value.year = 2026;
+    value.rows = value.rows.map(row => ({ ...row, year: 2026, readOnly: row.month <= 10,
+      sales: absentAmounts ? null : 0, cost: absentAmounts ? null : 0, closing: absentAmounts ? null : 12.507866 }));
+    value.persistence = { plan: null, pristine: false, dirty: true, saving: false, error: null, onSave: months => saves.push(months) };
+    const before = structuredClone(value.rows), grid = gridFor(value);
+    const variation = grid.props.rows.find(row => row.id === 'variation');
+    const financial = grid.props.rows.find(row => row.id === 'financial-days');
+    for (const row of [variation, financial]) {
+      assert.ok(row.cells.every(cell => (cell.kind === 'editable' ? cell.props.value : cell.value) === 0));
+    }
+    assert.equal(calculateSemester(variation.semester, 1).value, 0);
+    assert.equal(calculateSemester(variation.semester, 2).value, 0);
+    assert.equal(calculateAnnual(variation.semester).value, 0);
+    for (const period of [1, 2, 'year']) assert.equal(financial.periodCells[period].value, 0);
+    const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, grid));
+    for (const label of [variation.label, financial.label]) {
+      const rendered = html.match(/<tr\b[\s\S]*?<\/tr>/g)?.find(row => row.includes(label));
+      assert.ok(rendered);
+      assert.doesNotMatch(rendered, />(?:Pendiente|Parcial|No calculable|Sin referencia)</);
+    }
+    grid.props.actions.props.onClick();
+    assert.equal(saves[0].length, 12);
+    assert.ok(saves[0].every(month => month.variation === 0 && month.inventoryDays === 0 && month.previousYearSales === null));
+    assert.deepEqual(value.rows, before);
+  }
+});
 
 test('editing enabled financial days updates receipts, following balances, charts, period totals and saved values', t => {
   const value = props(), original = structuredClone(value.rows), saves = [];
@@ -284,7 +386,7 @@ test('MARGEN CONTABLE handles zero projected sales, missing amounts and true zer
   assert.equal(gridFor(value).props.rows.find(row => row.id === 'accounting-margin'), undefined);
 });
 
-test('zero-sale ratios render a dash in historical and editable months while GMROI retains accounting adjustments', () => {
+test('zero-sale margins retain a dash, variations use zero and GMROI retains accounting adjustments', () => {
   const value = props(), saves = [];
   value.variationReferences = Object.fromEntries(value.rows.map(row => [`2027-${row.month}`, { value: row.month <= 2 ? 0 : 100, origin: 'Toolbox año anterior' }]));
   value.accountingMargin = { source: 'bigquery', table: 'Toolbox', brand: 'ELEMENT', className: 'CALZADO', year: 2027,
@@ -297,9 +399,9 @@ test('zero-sale ratios render a dash in historical and editable months while GMR
   assert.match(margin.cells[0].provenance, /venta mensual es cero/);
   assert.equal(margin.cells[1].props.placeholder, '—');
   assert.equal(margin.cells[2].props.placeholder, 'Pendiente');
-  assert.equal(variation.cells[0].emptyLabel, '—');
-  assert.match(variation.cells[0].provenance, /año anterior es cero/);
-  assert.equal(variation.cells[1].props.placeholder, '—');
+  assert.equal(variation.cells[0].value, 0);
+  assert.match(variation.cells[0].provenance, /variación 0/);
+  assert.equal(variation.cells[1].props.value, 0);
   assert.equal(variation.cells[1].props.disabled, true);
   const accounting = initial.find(row => row.id === 'accounting-margin');
   assert.equal(accounting.cells[0].value, null); assert.equal(accounting.cells[0].emptyLabel, '—');
@@ -309,7 +411,7 @@ test('zero-sale ratios render a dash in historical and editable months while GMR
   value.persistence = { plan: null, pristine: false, dirty: true, saving: false, error: null, onSave: months => saves.push(months) };
   gridFor(value).props.actions.props.onClick();
   assert.equal(saves[0][0].gmroi, -0.12); assert.equal(saves[0][1].gmroi, 0.54);
-  assert.equal(saves[0][0].variation, null);
+  assert.equal(saves[0][0].variation, 0);
   // A legitimate negative sale is displayed, while manually entered sales retain their limits.
   Object.assign(value.rows[1], { sales: -0.011342, cost: 0.036295 });
   value.variationReferences['2027-2'].value = 39.781706;
@@ -377,13 +479,14 @@ test('Margen Contable H2 and annual totals use only months with both amounts, wi
   assert.match(row.periodCells.year.provenance, /10 de 12 meses/);
   const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, createElement(PlanificacionFlujoInventario, value)));
   const accounting = html.match(/<th[^>]*>Margen Contable \(%\)[\s\S]*?<\/tr>/)[0];
-  assert.equal((accounting.match(/>Sin dato<\/span>/g) ?? []).length, 2);
+  assert.equal((accounting.match(/data-defaulted-zero="true"/g) ?? []).length, 2);
+  assert.equal((accounting.match(/>0,0<\/span>/g) ?? []).length, 2);
   assert.ok(!accounting.includes('>Parcial<'));
   assert.match(accounting, /data-semester="H2"[\s\S]*?>20,0<\/span>/);
   // Missing REAL must stay missing even if the displayed projected sale is zero.
   value.rows[10].sales = 0;
   assert.equal(gridFor(value).props.rows.find(row => row.id === 'accounting-margin').cells[10].emptyLabel, 'Sin dato');
-  // An entire semester without comparable REAL data must not display a fictitious zero total.
+  // Missing source values remain distinguishable in the model and provenance.
   value.accountingMargin.months.slice(6).forEach(point => { point.value = null; point.records = 0; });
   const missingSemester = gridFor(value).props.rows.find(row => row.id === 'accounting-margin');
   assert.equal(missingSemester.periodCells[2].value, null);
@@ -496,7 +599,7 @@ test('Dashboard completes September–December financial days from the prior mon
   assert.notEqual(edited.days[9].value, result.days[9].value);
   assert.notEqual(edited.days[11].value, result.days[11].value);
   value.sourcedCosts['2026-9'].value = null;
-  assert.ok(read().days.slice(8).every(row => row.value === null));
+  assert.ok(read().days.slice(8).every(row => row.value === 0));
 });
 
 test('Dashboard commercial summaries receive the visible monthly margins and the sourced margins of comparison years', () => {
@@ -648,7 +751,7 @@ test('historical days keep missing Toolbox amounts and next-year gaps pending wi
     const element = grid.props.rows.find(row => row.id === id).references;
     return element.type(element.props).find(row => row.props.row.label === String(year)).props.row;
   };
-  assert.equal(reference('financial-days', 2024).cells[1].value, null);
+  assert.equal(reference('financial-days', 2024).cells[1].value, 0);
   assert.equal(reference('financial-days', 2024).cells[1].emptyLabel, 'Pendiente');
   assert.equal(reference('financial-days', 2025).cells[0].value, 100);
   assert.equal(reference('coverage-days', 2025).cells[0].value, null);
@@ -697,7 +800,7 @@ test('Element June coverage uses the same whole-day format as other brands in mo
     assert.doesNotMatch(html, /M = millones|Presentación abreviada/);
   }
   assert.equal(coverage.cells[7].value, null);
-  assert.match(render(coverage.cells[7]), />—<\/span>/);
+  assert.match(render(coverage.cells[7]), />0<\/span>/);
   grid.props.actions.props.onClick();
   assert.equal(saves[0][5].coverageDays, original);
 });

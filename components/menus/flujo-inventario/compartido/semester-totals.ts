@@ -5,7 +5,7 @@ export type SemesterRule =
   | { rule: 'variation'; sales: SemesterSeries; reference: SemesterSeries };
 export interface SemesterResult {
   value: number | null;
-  status: 'available' | 'partial' | 'missing' | 'not-calculable';
+  status: 'available' | 'defaulted' | 'partial' | 'missing' | 'not-calculable';
   description: string;
 }
 export type PlanningPeriod = 1 | 2 | 'year';
@@ -40,7 +40,8 @@ function calculatePeriod(spec: SemesterRule | undefined, selection: PlanningPeri
     const values = months.map((month) => point(series, month));
     const count = values.filter(finite).length;
     return { value: count === months.length ? values.reduce<number>((sum, value) => sum + value!, 0) : null,
-      count, missing: months.filter((_, index) => values[index] === null) };
+      count, missing: months.filter((_, index) => values[index] === null),
+      duplicated: months.some(month => series.filter(row => row.month === month).length > 1) };
   };
   if (spec.rule === 'opening' || spec.rule === 'closing' || spec.rule === 'days') {
     const month = spec.rule === 'opening' ? months[0] : months[months.length - 1];
@@ -60,6 +61,10 @@ function calculatePeriod(spec: SemesterRule | undefined, selection: PlanningPeri
   const sales = aggregate(spec.sales);
   const denominator = aggregate(spec.rule === 'margin' ? spec.cost : spec.reference);
   const base = spec.rule === 'margin' ? sales.value : denominator.value;
+  if (spec.rule === 'variation' && !sales.duplicated && !denominator.duplicated
+    && (base === 0 || sales.value === null || denominator.value === null)) {
+    return result(0, 'defaulted', 'Sin datos completos de venta o referencia, o referencia cero: variación 0 por criterio de Hoja mensual.');
+  }
   if (base !== null && finite(base) && base <= 0) return result(null, 'not-calculable', spec.rule === 'margin'
     ? (annual ? 'Venta anual' : 'Venta semestral') + ' cero o no positiva: margen no calculable.' : (annual ? 'Referencia anual' : 'Referencia semestral') + ' cero o no positiva: variacion no calculable.');
   if (sales.value === null || denominator.value === null || !finite(sales.value) || !finite(denominator.value)) {

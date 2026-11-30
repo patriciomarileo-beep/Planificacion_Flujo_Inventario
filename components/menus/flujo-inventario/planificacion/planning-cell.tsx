@@ -30,17 +30,19 @@ export function PlanningCell({ label, monthLabel, unit = 'money', value, origin,
   disabled = false, placeholder = 'Pendiente', error, onChange, onBlur, onRestore, restoreLabel }: PlanningCellProps) {
   const [focused, setFocused] = useState(false);
   const { moneyDecimals } = usePlanningDisplay();
-  const editValue = planningEditValue(value, exactValue, manual);
+  const sourceValue = planningEditValue(value, exactValue, manual);
+  const defaultedZero = !manual && !error && (String(sourceValue).trim() === '' || !Number.isFinite(Number(sourceValue)));
+  const editValue = defaultedZero ? 0 : sourceValue;
   const helpId = useId();
   const number = String(editValue).trim() === '' ? Number.NaN : Number(editValue);
   const invalid = Boolean(error) || !Number.isFinite(number) || (min !== undefined && number < min) || (max !== undefined && number > max);
   const precision = exactValue === null || exactValue === undefined ? ''
     : unit === 'days' ? ` Valor sin redondear: ${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 6 }).format(exactValue)} días.`
     : ` Importe sin redondear: ${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 6 }).format(exactValue)} MM CLP.`;
-  const actual = originData === 'REAL' && !manual && !invalid;
-  const explanation = `${actual ? 'Dato real · ORIGEN_DATO = REAL. ' : ''}${origin}.${precision}${manual ? ' Modificado en este escenario.' : ''}${error ? ' ' + error : invalid && !disabled ? ' Pendiente: ingresa un valor válido.' : ''}`;
+  const actual = originData === 'REAL' && !manual && !invalid && !defaultedZero;
+  const explanation = `${actual ? 'Dato real · ORIGEN_DATO = REAL. ' : ''}${origin}.${precision}${defaultedZero ? ' Sin datos suficientes: se muestra 0 por criterio de Hoja mensual.' : ''}${manual ? ' Modificado en este escenario.' : ''}${error ? ' ' + error : invalid && !disabled ? ' Pendiente: ingresa un valor válido.' : ''}`;
 
-  return <td data-planning-cell data-period-label={monthLabel} tabIndex={-1} data-origin-data={actual ? 'REAL' : undefined} className={[styles.planEditable, actual ? styles.planActualCell : ''].filter(Boolean).join(' ')}>
+  return <td data-planning-cell data-defaulted-zero={defaultedZero || undefined} data-period-label={monthLabel} tabIndex={-1} data-origin-data={actual ? 'REAL' : undefined} className={[styles.planEditable, actual ? styles.planActualCell : ''].filter(Boolean).join(' ')}>
     <div className={`${styles.planCell} ${focused ? styles.planCellActive : ''} ${onRestore ? styles.planCellWithRestore : ''} ${unit === 'percent' ? styles.planCellPercent : ''}`} title={explanation}>
       <input type="number" step="any" inputMode="decimal" lang="es-CL" aria-label={label}
         aria-describedby={helpId} aria-invalid={!disabled && invalid} min={min} max={max} disabled={disabled}

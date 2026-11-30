@@ -93,25 +93,30 @@ test('historical and projected sheet months are combined and unrelated missing f
   assert.equal(result.periodDays, 300);
 });
 
-test('missing, duplicated or nonfinite accumulated costs stay pending and never fall back to zero', () => {
+test('missing accumulated costs default days to zero, while duplicate months still require review', () => {
   const complete = yearRows(2026);
   for (const rows of [complete.filter(point => point.month !== 2), [...complete, complete[1]],
     ...[null, undefined, NaN, Infinity].map(cost => complete.map(point => point.month === 2 ? { ...point, cost } : point))]) {
     const result = calculatePlanningFinancialDays(rows, 2026, 3);
-    assert.equal(result.status, 'pending');
-    assert.equal(result.value, null);
+    const duplicated = rows.length > complete.length;
+    assert.equal(result.status, duplicated ? 'pending' : 'defaulted');
+    assert.equal(result.value, duplicated ? null : 0);
     assert.equal(result.cumulativeCost, null);
   }
-  assert.equal(calculatePlanningFinancialDays([], 2026, 1).status, 'pending');
+  const absent = calculatePlanningFinancialDays([], 2026, 1);
+  assert.equal(absent.status, 'defaulted');
+  assert.equal(absent.value, 0);
+  assert.match(absent.description, /se considera 0/);
+  assert.equal(calculatePlanningFinancialDays(yearRows(2026, 100, null), 2026, 1).value, 0);
 });
 
-test('zero costs and zero stock are legitimate values, while a zero accumulated denominator is not calculable', () => {
+test('zero costs and zero stock yield zero days, including a zero accumulated denominator', () => {
   const rows = [row(2026, 1, 0), row(2026, 2, 200, 0)];
   assert.equal(calculatePlanningFinancialDays(rows, 2026, 2).value, 0);
   const zero = calculatePlanningFinancialDays(yearRows(2026, 0), 2026, 6);
-  assert.equal(zero.status, 'not-calculable');
-  assert.equal(zero.value, null);
-  assert.equal(planningFinancialDaysCell(zero).emptyLabel, 'No calculable');
+  assert.equal(zero.status, 'defaulted');
+  assert.equal(zero.value, 0);
+  assert.equal(planningFinancialDaysCell(zero).value, 0);
   for (const month of [0, 13, 1.5]) assert.equal(calculatePlanningFinancialDays(rows, 2026, month).status, 'not-calculable');
 });
 
@@ -127,7 +132,7 @@ test('original precision and signed stock or cost adjustments are retained indep
   assert.equal(negative.value, -300);
   assert.equal(planningFinancialDaysCell(negative).negative, true);
   assert.equal(calculatePlanningFinancialDays([row(2026, 1, 100), row(2026, 2, -50)], 2026, 2).value, 1200);
-  assert.equal(calculatePlanningFinancialDays([row(2026, 1, 100), row(2026, 2, -100)], 2026, 2).status, 'not-calculable');
+  assert.equal(calculatePlanningFinancialDays([row(2026, 1, 100), row(2026, 2, -100)], 2026, 2).value, 0);
 });
 
 test('semesters use June and December closing values, and annual days reuse December instead of summing monthly days', () => {

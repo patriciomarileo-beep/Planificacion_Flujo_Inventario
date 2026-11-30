@@ -239,10 +239,10 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
         return { kind: 'editable', props: { unit: 'percent', label: label('Variacion de venta', row) + ' en porcentaje', min: automaticNegative ? undefined : -100,
           disabled: !reference || reference.value <= 0, manual: monthlySales[key] !== undefined,
           value: variationDrafts[key] ?? variation ?? '', placeholder: zeroBase ? '—' : reference ? 'Pendiente' : 'Sin referencia',
-          origin: zeroBase ? 'No calculable: la venta neta del año anterior es cero. Ingrese la venta por monto.' : reference
-            ? '((Venta neta ' + row.year + ' / venta neta ' + reference.year + ') - 1) × 100. Base ' + MONTHS[row.month - 1] + ' ' + reference.year + ': ' + format(reference.value)
-              + ' MM CLP. Origen: ' + reference.origin
-            : 'Sin venta neta del mismo mes del año anterior; ingresar la venta por monto',
+          origin: zeroBase ? 'La venta neta del año anterior es cero: variación 0 por criterio de Hoja mensual. Ingrese la venta por monto.' : !reference || row.sales === null
+            ? 'Sin datos suficientes de venta o referencia: variación 0 por criterio de Hoja mensual. Ingrese la venta por monto.'
+            : '((Venta neta ' + row.year + ' / venta neta ' + reference.year + ') - 1) × 100. Base ' + MONTHS[row.month - 1] + ' ' + reference.year + ': ' + format(reference.value)
+              + ' MM CLP. Origen: ' + reference.origin,
           onBlur: () => forgetDraft(key), onChange: (raw) => {
             setVariationDrafts((current) => ({ ...current, [key]: raw }));
             const sales = salesFromVariation(reference?.value, raw.trim() === '' ? null : Number(raw));
@@ -299,9 +299,9 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
           restoreLabel: label('Restaurar salidas a costo sugeridas', row) } };
       }), references: historicalRows('cost', 'Salidas a costo') },
     { id: 'closing', label: 'Stock final proyectado', unit: 'MM CLP · Cierre', kind: 'calculated', emphasis: 'closing',
-      cells: rows.map((row) => value(row.closing, 'Saldo mensual.', {
+      cells: rows.map((row) => value(row.closing, 'Saldo mensual.' + (row.missing.length ? ' Datos de origen ausentes: ' + row.missing.join(', ') + '.' : ''), {
         negative: row.closing !== null && row.closing < 0,
-        warning: [row.closing !== null && row.closing < 0 ? 'Stock negativo' : '', row.missing.length > 0 ? 'Pendiente: ' + row.missing.join(', ') : ''].filter(Boolean).join(' · '),
+        warning: row.closing !== null && row.closing < 0 ? 'Stock negativo' : undefined,
       })), references: historicalRows('closing', 'Stock final') },
   ];
 
@@ -320,7 +320,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       if (gridRow.id === 'variation') {
         const reference = variationReferenceFor(row.month);
         return value(variationFromSales(reference?.value, row.sales), `((Venta neta ${year} / venta neta ${year - 1}) - 1) × 100. ${reference?.origin ?? 'Sin referencia disponible'}. ${provenance}`
-          + (reference?.value === 0 ? ' No calculable: la venta neta del año anterior es cero.' : ''), {
+          + (!reference || reference.value === 0 || row.sales === null ? ' Sin datos suficientes o referencia cero: variación 0 por criterio de Hoja mensual.' : ''), {
           unit: 'percent', emptyLabel: reference?.value === 0 ? '—' : 'Pendiente',
         });
       }
@@ -426,10 +426,10 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
         data-accounting-margin-value={kpi.unit === '%' ? kpi.value ?? undefined : undefined}>
         <span className={styles.kpiLabel}>{kpi.label}</span>
         <strong className={styles.planningKpiValue}>
-          <span>{kpi.value === null || !Number.isFinite(kpi.value) ? 'Pendiente' : kpi.unit === '%' ? formatPlanningMargin(kpi.value) : formatPlanningMoney(kpi.value, 0)}</span>
+          <span>{kpi.unit === '%' ? formatPlanningMargin(kpi.value !== null && Number.isFinite(kpi.value) ? kpi.value : 0) : formatPlanningMoney(kpi.value !== null && Number.isFinite(kpi.value) ? kpi.value : 0, 0)}</span>
           {kpi.value !== null && <small>{kpi.unit}</small>}
         </strong>
-        <span className={styles.kpiDetail}>{kpi.value === null ? 'Información insuficiente' : kpi.detail ?? `Simulación ${year}`}</span>
+        <span className={styles.kpiDetail}>{kpi.value === null ? 'Sin datos suficientes: se muestra 0' : kpi.detail ?? `Simulación ${year}`}</span>
       </div>)}
     </section>
 
