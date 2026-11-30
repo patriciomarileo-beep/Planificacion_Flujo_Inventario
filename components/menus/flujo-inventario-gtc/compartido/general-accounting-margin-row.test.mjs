@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+registerHooks({resolve(s,c,next){try{return next(s,c);}catch(error){if(s.startsWith('.')&&c.parentURL){const u=new URL(s+'.ts',c.parentURL);if(existsSync(u))return{url:u.href,shortCircuit:true};}throw error;}}});
+const {generalAccountingMarginRow:calculate}=await import('./general-accounting-margin-row.ts');
+const {historicalMeanReceiptProjection}=await import('./general-receipt-forecast.ts');
+const {automaticFinancialContext}=await import('./automatic-financial-context.ts');
+const {simulateInventory}=await import('./projection-model.ts');
+const {scenarioYearMonths}=await import('./scenario-year.ts');
+const {v2CommercialValues}=await import('../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2.ts');
+const {generalProjectedGmroi}=await import('./general-projected-gmroi.ts');
+const {generalCoverageDays}=await import('./planning-coverage-adapter.ts');
+const {readAccountingMargin}=await import('../../../../app/api/(flujo-inventario)/(planificacion)/inventory-accounting-margin/reader.ts');
+function fixture(brand='CATERPILLAR'){
+ const f=JSON.parse(readFileSync(new URL(brand==='KEDS'?'./general-accounting-margin-keds.fixture.json':'./general-receipt-forecast.fixture.json',import.meta.url),'utf8'));
+ const scope={brand:f.accounting.brand,className:f.accounting.className,year:2026};
+ const history=Object.values(f.histories).flatMap(h=>h.rows.map(r=>({...r,source:h.source,margin:0})));
+ const sourced=v2CommercialValues(f.commercial['2026'],scope);
+ const forecast=historicalMeanReceiptProjection(scope,history,{ready:true,historyVersion:JSON.parse(f.histories['2026'].cacheVersion).history,sourceModifiedAt:new Date(Number(history[0].daysEvidence.version)).toISOString()});
+ const sim=simulateInventory(automaticFinancialContext(history,2026),{originalSourcesOnly:true,startAfter:{year:2026,month:9},period:{startYear:2026,endYear:2026},growth:0,margin:null,manualOpening:null,salesBases:{},receipts:{},adjustments:{},sourcedSales:sourced.sales,sourcedCosts:sourced.costs,sourcedMargins:sourced.margins,generalReceiptForecast:forecast});
+ return{scope,history,accounting:f.accounting,commercial:f.commercial['2026'],budget:f.budget,sources:f.sources,rows:scenarioYearMonths(sim.months,history,2026,sourced.sales,sourced.costs,sourced.margins,true)};
+}
+const point=(f,m=10)=>f.accounting.months.find(p=>p.month===m);
+const near=(a,b)=>assert.ok(typeof a==='number'&&Math.abs(a-b)<1e-10,a+' != '+b);
+const pct=n=>Number(n.toFixed(1));
+for(const brand of ['CATERPILLAR','KEDS'])test('original '+brand+' reader responses produce twelve percentages and weighted totals without modifying input',()=>{
+ const f=fixture(brand),before=JSON.stringify(f),r=calculate(f);assert.equal(r.id,'accounting-margin');assert.equal(r.hideUnit,true);assert.equal(r.cells.length,12);
+ for(let i=0;i<12;i++){const p=point(f,i+1),c=r.cells[i];assert.ok(p.records>0);near(c.value,p.value/f.rows[i].sales*100);assert.equal(c.unit,'margin');assert.equal(c.availability,i<10?'observed':'provisional');assert.ok(c.provenance.includes(p.scenario));assert.ok(c.provenance.includes(p.executionDate));}
+ for(const period of [1,2,'year']){const included=f.rows.filter(r=>period==='year'||(period===1?r.month<=6:r.month>6));near(r.periodCells[period].value,included.reduce((n,r)=>n+point(f,r.month).value,0)/included.reduce((n,r)=>n+r.sales,0)*100);}
+ assert.equal(JSON.stringify(f),before);assert.ok(f.sources.every(s=>s.sha256.length===64));
+});
+test('CATERPILLAR displayed references agree with the original source values for all months and totals',()=>{const r=calculate(fixture());assert.deepEqual(r.cells.map(c=>pct(c.value)),[50.8,50.1,51.2,52.4,52.7,41,50.2,50.4,52.9,47.3,49.9,49.4]);assert.deepEqual([1,2,'year'].map(p=>pct(r.periodCells[p].value)),[48.8,49.8,49.2]);});
+for(const[name,change]of[
+ ['missing month',f=>{f.accounting.months=f.accounting.months.filter(p=>p.month!==10);}],['null margin',f=>{point(f).value=null;}],['nonfinite margin',f=>{point(f).value=Infinity;}],['duplicate month',f=>f.accounting.months.push({...point(f)})],['zero records',f=>{point(f).records=0;}],['fractional records',f=>{point(f).records=.5;}],['incompatible records',f=>{point(f).records++;}],['unknown scenario',f=>{point(f).scenario=null;}],['wrong monthly scenario',f=>{point(f).scenario='2026FR';}],['budget fallback',f=>{point(f).scenario='2026_E';}],['wrong execution',f=>{point(f).executionDate='2026-01-01';}],['missing execution',f=>{point(f).executionDate=null;}],['missing sale',f=>{f.rows[9].sales=null;}],['changed visible sale',f=>{f.rows[9].sales++;}],['duplicate displayed month',f=>f.rows.push({...f.rows[9]})],['null original sales',f=>{f.commercial.scenarios.find(s=>s.scenario==='2026E').months[9].sales=null;}],['wrong context',f=>{f.accounting.brand='OTHER';}],['wrong year',f=>{f.accounting.year=2025;}],['wrong table',f=>{f.accounting.table='unapproved';}],['unobserved response',f=>{f.accounting.source='simulation';}],['wrong container scenario',f=>{f.accounting.scenario='2026_E';}],['wrong revision',f=>{f.accounting.cacheVersion='{"toolbox":"other"}';}],['missing revision',f=>{f.accounting.cacheVersion=null;}],['commercial revision missing',f=>{f.commercial.cacheVersion=null;}],['source error',f=>{f.accountingError='lectura fallida';}],
+])test('rejects '+name+' without filling unknown values with zero',()=>{const f=fixture();change(f);const before=JSON.stringify(f),r=calculate(f);assert.equal(r.cells[9].value,null);assert.equal(r.periodCells[2].value,null);assert.equal(r.periodCells.year.value,null);assert.equal(JSON.stringify(f),before);});
+test('a missing June invalidates H1 and annual but preserves complete H2 and all unaffected monthly values',()=>{const f=fixture(),before=calculate(f);point(f,6).value=null;const r=calculate(f);assert.equal(r.periodCells[1].value,null);assert.equal(r.periodCells.year.value,null);assert.equal(r.periodCells[2].value,before.periodCells[2].value);assert.equal(r.cells[5].value,null);assert.equal(r.cells[4].value,before.cells[4].value);assert.match(r.periodCells[1].provenance,/5\/6/);});
+test('zero monetary margin is valid and negative margins retain their sign',()=>{const f=fixture();point(f).value=0;assert.equal(calculate(f).cells[9].value,0);point(f).value=-10;assert.ok(calculate(f).cells[9].value<0);});
+test('a source-backed zero sale is not a missing sale; its monthly denominator is not calculable',()=>{const f=fixture();f.rows[9].sales=0;const p=f.commercial.scenarios.find(s=>s.scenario==='2026E').months[9];p.sales=0;const r=calculate(f);assert.equal(r.cells[9].value,null);assert.equal(r.cells[9].emptyLabel,'No calculable');assert.notEqual(r.periodCells[2].value,null);});
+test('a fully supported zero aggregate denominator remains not calculable',()=>{const f=fixture();for(let i=0;i<12;i++){f.rows[i].sales=0;for(const s of f.commercial.scenarios)for(const p of s.months.filter(p=>p.month===i+1))p.sales=0;}const r=calculate(f);assert.ok(r.cells.every(c=>c.value===null&&c.emptyLabel==='No calculable'));assert.equal(r.periodCells.year.value,null);assert.equal(r.periodCells.year.emptyLabel,'No calculable');});
+test('totals are weighted by summed sales, never averages of monthly percentages',()=>{const f=fixture(),r=calculate(f);assert.ok(Math.abs(r.periodCells[1].value-r.cells.slice(0,6).reduce((n,c)=>n+c.value,0)/6)>.01);});
+test('the indicator is independent of inventory and never changes GMROI, coverage or financial data',()=>{const f=fixture(),before=JSON.stringify(f),gmroi=generalProjectedGmroi(f),coverage=generalCoverageDays(f);calculate(f);assert.deepEqual(generalProjectedGmroi(f),gmroi);assert.deepEqual(generalCoverageDays(f),coverage);assert.equal(JSON.stringify(f),before);const r=calculate(f);f.rows.forEach(r=>{r.closing=null;r.receipts=null;r.adjustments=null;r.opening=null;});assert.deepEqual(calculate(f),r);});
+test('replays the original reader mapping with captured rows and a fake client, without BigQuery queries',async()=>{const f=fixture(),raw=f.accounting.months.map(p=>({...p,executionDate:{value:p.executionDate}}));const client={async createQueryJob(options){return options.dryRun?[{metadata:{statistics:{totalBytesProcessed:'0'}}}]:[{async getQueryResults(){return[raw];}}];}};const parsed=await readAccountingMargin(client,'us-east4',f.scope);assert.deepEqual(parsed,Object.fromEntries(Object.entries(f.accounting).filter(([k])=>k!=='cacheVersion')));assert.deepEqual(calculate({...f,accounting:{...parsed,cacheVersion:f.accounting.cacheVersion}}),calculate(f));});
+test('unavailable sources leave a visible pending row instead of suppressing it or inventing zero',()=>{const f=fixture();f.accounting=null;assert.ok(calculate(f).cells.every(c=>c.value===null));});
+test('unsupported contexts stay outside the adapter',()=>{const f=fixture();for(const scope of [undefined,{...f.scope,year:2027},{...f.scope,className:'__TOTAL_BRAND__'}])assert.equal(calculate({...f,scope}),null);});

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { GTC_ALL, gtcLabel } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import { TOTAL_BRAND_VALUE } from '../../../../lib/menus/flujo-inventario/compartido/inventory-brand-plan';
 import { planningDataCache } from './planning-data-cache';
-import { jointProjectedReceipts, connectIntermediateReceiptRows } from './intermediate-receipt-presentation';
+import { jointProjectedReceipts } from './intermediate-receipt-presentation';
 import type { ReceiptScenarioAnchor } from './intermediate-receipt-anchor';
 import { selectedCommercialCoverage } from './intermediate-commercial-distribution';
 import { useIntermediateCommercial } from './use-intermediate-commercial';
@@ -14,17 +14,21 @@ import { InventoryTargetSummary } from './inventory-target-summary';
 import { intermediateInventoryTargets } from './intermediate-inventory-target';
 import { createReplenishmentCache } from './intermediate-replenishment';
 import { baseReceiptAnchor, BASE_PLANNING_NOTICE } from './intermediate-base-planning';
-import { connectReplenishmentRows, selectedReplenishment } from './intermediate-replenishment-presentation';
+import { selectedReplenishment } from './intermediate-replenishment-presentation';
+import { intermediateMonthProvenance } from './planning-month-provenance';
 import { MonthlyPlanningGrid } from './monthly-planning-grid';
-import { intermediatePlanningRows } from './intermediate-planning-rows';
-import { connectIntermediateVariationRows } from './intermediate-sales-variation';
-import { connectIntermediateCommercialGmroi } from './intermediate-commercial-gmroi';
+import { assembleIntermediatePlanningRows, createIntermediatePlanningAdapter } from './intermediate-planning-adapter';
+import { IntermediateTypeAnalysis } from './intermediate-type-analysis';
+import type { IntermediateTypeAnalysisProps } from './intermediate-type-analysis';
+
+
+
 import { useInventoryBudget } from './use-inventory-budget';
 import { auxiliaryCoverageCosts } from './coverage-cost-horizon';
-import { connectIntermediateCoverageRows } from './planning-coverage-adapter';
+
 import { observedPlanningHistory } from './observed-inventory-planning';
 import { createObservedPlanningCache } from './observed-inventory-client';
-import { OBSERVED_INVENTORY_NOTICE, observedBusinessRows } from './observed-inventory-presentation';
+import { OBSERVED_INVENTORY_NOTICE } from './observed-inventory-presentation';
 import { useObservedInventoryPlanning } from './use-observed-inventory-planning';
 import { useGtcHistory } from './use-gtc-history';
 import type { ObservedPlanningCache } from './observed-inventory-client';
@@ -35,10 +39,11 @@ import styles from './flujo-inventario-gtc.module.css';
 interface Props {
   scope:GtcHistoryFilters;navigation:ReactNode;navigationAdvanced:ReactNode;cache:GtcHistoryCache;
   receiptScenario?:ReceiptScenarioAnchor|null;observedCache?:ObservedPlanningCache;sourceRevision?:string|number;
+  typeAnalysis?: Omit<IntermediateTypeAnalysisProps, 'scope' | 'navigation' | 'adapter'> & { visible: boolean };
 }
 const jointReplenishment = createReplenishmentCache();
 const comparisons={availableYears:[],selectedYears:[],onYearsChange:()=>{},toolbox:{enabled:false,visible:false,onChange:()=>{}},toolboxMargin:{enabled:false,visible:false,onChange:()=>{}}};
-export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,cache,observedCache,receiptScenario,sourceRevision=0}:Props) {
+export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,cache,observedCache,receiptScenario,sourceRevision=0,typeAnalysis}:Props) {
   const ownCache=useMemo(()=>createObservedPlanningCache(),[]);
   const [disclosures,setDisclosures]=useState({sales:false,margin:false,cost:false});
   const finance=useObservedInventoryPlanning(scope,observedCache??ownCache,sourceRevision);
@@ -61,22 +66,27 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
     if(!finance.snapshot||!commercial.distribution||!coverageBudget.budget||coverageBudget.error)return null;
     try{return auxiliaryCoverageCosts(finance.snapshot,commercial.distribution,coverageBudget.budget);}catch{return null;}
   },[finance.snapshot,commercial.distribution,coverageBudget.budget,coverageBudget.loading,coverageBudget.error]);
+  const analysisCatalog = typeAnalysis?.catalog;
+  const analysisAdapter = useMemo(() => {
+    if (!analysisCatalog || scope.year !== 2026 || !finance.snapshot || finance.loading || finance.error
+      || commercial.loading || commercial.error) return null;
+    return createIntermediatePlanningAdapter({
+      context: {brand:scope.brand,className:scope.className,year:scope.year},
+      catalog: analysisCatalog, finance, commercial, state: 'ready', projectedReceipts, replenishment, coverageHorizon,
+    });
+  }, [analysisCatalog,scope.brand,scope.className,scope.year,finance.snapshot,finance.loading,finance.error,
+    commercial.distribution,commercial.loading,commercial.error,projectedReceipts,replenishment,coverageHorizon]);
   const inventoryTargets=useMemo(()=>intermediateInventoryTargets(finance.snapshot,commercial.distribution,replenishment,scope),
     [finance.snapshot,commercial.distribution,replenishment,scope]);
   const simulated=!!replenishment?.months.length;
   const commercialCoverage=selectedCommercialCoverage(commercial.distribution,scope);
   const financialComplete=commercialCoverage?.groups.filter(g=>g.state==='complete'&&replenishment?.months.length===3
     &&replenishment.months.every(m=>m.rows.some(r=>r.id===g.id&&r.state==='provisional'))).length??0;
-  const receiptBase=connectIntermediateReceiptRows(intermediatePlanningRows(scope,data,state,commercialError,finance,commercial),scope,projectedReceipts);
-  const base=connectReplenishmentRows(receiptBase,scope,replenishment,{snapshot:finance.snapshot,commercial:commercial.distribution});
   const hasProjected=!!commercial.distribution?.months.some(m=>m.mode==='estimated');
-  // Future actual business transactions remain outside the prospective base disclosure.
-  const businessSnapshot=useMemo(()=>finance.snapshot?{...finance.snapshot,
-    commercialBusinesses:finance.snapshot.commercialBusinesses.filter(r=>r.month<=9)}:null,[finance.snapshot]);
-  const variationRows=connectIntermediateVariationRows(base,scope,finance.snapshot,commercial.distribution);
-  const gmroiRows=connectIntermediateCommercialGmroi(variationRows,finance.snapshot,commercial.distribution,replenishment,scope);
-  const coverageRows=connectIntermediateCoverageRows(gmroiRows,finance.snapshot,commercial.distribution,replenishment,scope,coverageHorizon);
-  const rows=observedBusinessRows(coverageRows,scope,businessSnapshot,{...disclosures,toggle:id=>setDisclosures(s=>({...s,[id]:!s[id]}))});
+  const rows=assembleIntermediatePlanningRows({scope,data,state,error:commercialError,finance,commercial,
+    projectedReceipts,replenishment,coverageHorizon,
+    disclosures:{...disclosures,toggle:id=>setDisclosures(s=>({...s,[id]:!s[id]}))}});
+  const monthProvenance=intermediateMonthProvenance(scope,finance.snapshot,commercial.distribution,rows);
   const connected=!!finance.snapshot&&['feasible','unreconciled'].includes(finance.snapshot.study.reconstruction.status);
   const label=[scope.gender,scope.type,scope.collection].filter(v=>v!==GTC_ALL).map(gtcLabel).join(' / ');
   const level=scope.type===GTC_ALL&&scope.collection===GTC_ALL?'Género':scope.collection===GTC_ALL?'Género / Tipo':'selección detallada';
@@ -84,7 +94,15 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
   const retry=()=>{if(finance.active)finance.retry();else read.retry();};
   return <div className={styles.panelStack} data-planning-intermediate data-planning-unconnected={!connected||undefined}
     data-inventory-provisional={connected||undefined} data-inventory-revision={finance.snapshot?.revision} data-commercial-scope={JSON.stringify(scope)} data-replenishment-scenario={simulated?replenishment.scenario:undefined}>
+    {typeAnalysis?.visible && <IntermediateTypeAnalysis scope={scope} catalog={typeAnalysis.catalog}
+      adapter={analysisAdapter} navigation={navigation} state={typeAnalysis.state}
+      sourceState={{loading:finance.loading||commercial.loading||(!finance.snapshot&&!finance.error)||(!commercial.distribution&&!commercial.error),
+        error:finance.error||commercial.error}}
+      onChooseType={typeAnalysis.onChooseType} onReturnToGender={typeAnalysis.onReturnToGender} />}
+    <div className={styles.panelStack} hidden={typeAnalysis?.visible || undefined}
+      style={typeAnalysis?.visible ? {display:'none'} : undefined}>
     <MonthlyPlanningGrid mode="class" compact readOnlyScenario
+      appearance={scope.year === 2026 && scope.collection === GTC_ALL && scope.gender !== GTC_ALL ? 'patricio-2026' : undefined}
       cellTooltipContext={scope.year===2026?[scope.brand,scope.className,label].join(' / '):undefined}
       cellTooltipTotalTypes={scope.type===GTC_ALL?commercialCoverage?.total:undefined}
       readOnlyLabel={connected?'Simulación provisional · Solo lectura':'Histórico comercial · Solo lectura'}
@@ -111,7 +129,7 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
         {(finance.error||commercialError)&&<p role="status">{finance.error??commercialError}{' '}<button type="button" className={styles.targetButton} onClick={retry}>Reintentar datos</button></p>}
         {finance.snapshot&&!connected&&<p role="status">La distribución conjunta está incompleta o es inviable para este corte. Los movimientos comerciales disponibles se conservan; consulta la procedencia.</p>}
       </div>}
-      months={Array.from({length:12},(_,i)=>({month:i+1}))} comparisons={comparisons} onRestoreMonth={()=>{}} regionLabel={'Hoja mensual de '+label+' '+scope.year}
+      months={Array.from({length:12},(_,i)=>({month:i+1,provenance:monthProvenance.get(i+1)}))} comparisons={comparisons} onRestoreMonth={()=>{}} regionLabel={'Hoja mensual de '+label+' '+scope.year}
       footnote={"Solo lectura. Ventas y costos registrados conservados; source-zero-provisional no equivale a cero operacional certificado. Los saldos estimados no son inventario físico observado. H1, H2 y anual respetan la cobertura disponible; "+(hasProjected?"el inventario futuro y sus DF son simulaciones provisionales solo donde existe continuidad compatible; los grupos incompletos y el residual permanecen explícitos.":"no se genera forecast para meses sin integrar.")}
     />
     {scope.year===2026&&<details className={styles.projectionReferences} data-planning-details>
@@ -134,5 +152,6 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
       {warningCount>0&&<ul>{[...(data?.warnings??[]),...(data?.rows.flatMap(r=>r.warnings.map(w=>r.month+'/'+scope.year+': '+w))??[])].map((w,i)=><li key={i}>{w}</li>)}</ul>}
     </details>}
     <details className={styles.advancedConfig}><summary>Opciones avanzadas de planificación</summary>{navigationAdvanced}</details>
+    </div>
   </div>;
 }

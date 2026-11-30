@@ -7,6 +7,8 @@ import { formatPlanningMargin, formatPlanningMoney, formatPlanningPercent, plann
 import styles from './flujo-inventario-gtc.module.css';
 
 export interface PlanningCellProps {
+  financialAppearance?: boolean;
+  historicalAppearance?: boolean;
   label: string;
   unit?: 'money' | 'percent' | 'margin';
   value: string | number;
@@ -24,7 +26,7 @@ export interface PlanningCellProps {
   restoreLabel?: string;
 }
 
-export function PlanningCell({ status, label, unit = 'money', value, origin, min, max, exactValue, manual = false,
+export function PlanningCell({ historicalAppearance = false, financialAppearance = false, status, label, unit = 'money', value, origin, min, max, exactValue, manual = false,
   disabled = false, placeholder = 'Pendiente', onChange, onBlur, onRestore, restoreLabel }: PlanningCellProps) {
   const [focused, setFocused] = useState(false);
   const { moneyDecimals } = usePlanningDisplay();
@@ -36,14 +38,14 @@ export function PlanningCell({ status, label, unit = 'money', value, origin, min
     : ` Importe sin redondear: ${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 6 }).format(exactValue)} MM CLP.`;
   const explanation = `${origin}.${precision}${manual ? ' Modificado en este escenario.' : ''}${invalid && !disabled ? ' Pendiente: ingresa un valor válido.' : ''}`;
 
-  return <td className={styles.planEditable}>
+  return <td data-financial-historical={financialAppearance && historicalAppearance && !invalid || undefined} data-financial-empty={financialAppearance && invalid || undefined} data-financial-negative={financialAppearance && unit === 'percent' && !invalid && number < 0 || undefined} className={styles.planEditable}>
     <div className={`${styles.planCell} ${focused ? styles.planCellActive : ''} ${onRestore ? styles.planCellWithRestore : ''}`} title={explanation}>
       <input type="number" step="any" inputMode="decimal" lang="es-CL" aria-label={label}
         aria-describedby={helpId} aria-invalid={!disabled && invalid} min={min} max={max} disabled={disabled}
         value={editValue} placeholder={placeholder} onFocus={() => setFocused(true)}
         onBlur={() => { setFocused(false); onBlur?.(); }} onChange={(event) => onChange(event.target.value)} />
       {!focused && <span className={styles.planCellDisplay} aria-hidden="true">
-        <span className={styles.planCellNumber}>{invalid ? placeholder : unit === 'money' ? formatPlanningMoney(number, moneyDecimals) : unit === 'margin' ? formatPlanningMargin(number) : formatPlanningPercent(number)}</span>
+        <span data-financial-value={financialAppearance || undefined} className={styles.planCellNumber}>{invalid ? placeholder : unit === 'money' ? formatPlanningMoney(number, moneyDecimals) : unit === 'margin' ? formatPlanningMargin(number) : formatPlanningPercent(number)}</span>
       </span>}
       {manual && <span className={styles.planManualMark} aria-label="Modificado manualmente">•</span>}
       {onRestore && <button className={styles.planCellRestore} type="button" aria-label={restoreLabel} title={restoreLabel}

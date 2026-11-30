@@ -1,0 +1,197 @@
+.analysis { --analysis-ink:#23384f; --analysis-blue:#315b84; --analysis-border:#dce5ef; --analysis-soft:#f4f7fb; padding:12px; border:1px solid var(--analysis-border); border-radius:12px; background:#fff; color:var(--analysis-ink); font-family:Arial,sans-serif; }
+.heading, .contextBar, .toolbar, .tableHeading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.heading h3 { display:flex; align-items:center; gap:7px; margin:0; font-size:17px; line-height:1.3; }
+.heading p { margin:3px 0 0; font-size:12px; color:var(--analysis-blue); }
+.heading h3:focus-visible, .analysis button:focus-visible, .analysis select:focus-visible, .analysis summary:focus-visible, .tableScroll:focus-visible { outline:2px solid var(--analysis-blue); outline-offset:2px; }
+.contextBar { margin:5px 0; }
+.contextBar > nav { margin:0; }
+.toolbar { gap:10px; font-size:12px; justify-content:flex-end; }
+.toolbar label { display:flex; align-items:center; gap:5px; }
+.toolbar select { min-height:30px; max-width:170px; padding:3px 5px; border:1px solid var(--analysis-border); border-radius:4px; color:var(--analysis-ink); background:#fff; font:inherit; }
+.summary { display:grid; grid-template-columns:1.2fr 1.2fr 1fr 1fr; gap:8px; margin:6px 0 0; padding:7px 0; border-block:1px solid var(--analysis-border); }
+.summary > div { min-width:0; padding:0 9px; border-left:1px solid var(--analysis-border); }
+.summary > div:first-child { border-left:0; padding-left:0; }
+.summary dt { font-size:12px; line-height:1.3; color:var(--analysis-blue); }
+.summary dd { margin:3px 0 0; font-size:21px; line-height:1.15; font-weight:700; font-variant-numeric:tabular-nums; }
+.method { margin:5px 0; font-size:11px; line-height:1.35; color:#52657a; }
+.charts { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; margin:7px 0; }
+.chart { min-width:0; margin:0; padding:7px 8px 5px; border:1px solid var(--analysis-border); border-radius:6px; }
+.chart figcaption { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px; font-size:13px; font-weight:700; padding-bottom:4px; }
+.chart figcaption small { font-size:11px; font-weight:400; color:#52657a; }
+.chart ul { list-style:none; margin:0; padding:0; }
+.chart li + li { border-top:1px solid var(--analysis-soft); }
+.chart li button { display:grid; grid-template-columns:140px minmax(20px,1fr) 90px; align-items:center; gap:6px; min-height:22px; width:100%; padding:2px 3px; border:0; border-radius:3px; background:transparent; color:var(--analysis-ink); font:12px Arial,sans-serif; cursor:pointer; text-align:left; }
+.chart li button:hover { background:var(--analysis-soft); }
+.chart svg { width:100%; height:16px; overflow:visible; }
+.chartName { min-width:0; overflow-wrap:anywhere; }
+.chartValue { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.bar { fill:var(--analysis-blue); }
+.negativeBar { fill:#a82947; }
+.zeroLine { stroke:#cad5e0; stroke-width:.5; }
+.zeroPoint { fill:var(--analysis-blue); }
+.chartScale { padding-top:3px; font-size:11px; line-height:1.25; text-align:right; color:#52657a; }
+.tableHeading { margin:7px 0 4px; }
+.tableHeading h4 { margin:0; font-size:14px; }
+.tableHeading > span { font-size:11px; color:#52657a; }
+.tableScroll { overflow-x:auto; border:1px solid var(--analysis-border); border-radius:6px; }
+.table { width:100%; min-width:1000px; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+.table caption { padding:4px 7px; font-size:11px; color:#52657a; text-align:left; }
+.table thead { background:var(--analysis-ink); color:#f7f9fc; }
+.table th, .table td { padding:4px 7px; border-bottom:1px solid var(--analysis-border); text-align:right; vertical-align:middle; }
+.table thead th { font-size:11px; font-weight:600; }
+.table thead th:first-child, .table tbody th { text-align:left; }
+.table thead button { display:inline-flex; justify-content:flex-end; align-items:center; gap:3px; padding:0; border:0; background:transparent; color:inherit; cursor:pointer; font:inherit; line-height:1.25; }
+.table thead th:first-child button { justify-content:flex-start; }
+.table tbody tr:nth-of-type(even) { background:var(--analysis-soft); }
+.table tbody tr:hover { background:#edf2f7; }
+.table td:not(.signals):not(.actions) { white-space:nowrap; }
+.table tbody th { width:145px; font-size:12px; font-weight:600; }
+.typeName { padding:0; border:0; background:transparent; color:var(--analysis-blue); cursor:pointer; font:inherit; text-align:left; overflow-wrap:anywhere; }
+.typeName:hover { text-decoration:underline; }
+.negative { color:#a82947; font-weight:600; }
+.pending { color:#65758a; font-weight:400; }
+.quality { display:inline-block; margin-left:4px; padding:1px 3px; border:1px solid var(--analysis-border); border-radius:3px; color:#52657a; font-size:11px; line-height:1.2; font-weight:400; }
+.summary .quality { vertical-align:middle; }
+.signals { width:235px; min-width:185px; text-align:left!important; white-space:normal; font-size:11px; line-height:1.5; }
+.signals > span { display:inline-block; margin:1px 3px 1px 0; padding:0 3px; border:1px solid var(--analysis-border); border-radius:3px; }
+.actions { width:90px; white-space:nowrap; }
+.actions > button { display:inline-flex; align-items:center; justify-content:flex-end; gap:3px; margin-left:0; padding:1px 0; border:0; background:transparent; color:var(--analysis-blue); font:11px Arial,sans-serif; cursor:pointer; }
+.actions > button + button { margin-left:7px; }
+.actions > button:hover { text-decoration:underline; }
+.detailPanel { max-height:300px; overflow:auto; padding:8px; text-align:left; font-size:12px; line-height:1.4; overflow-wrap:anywhere; background:#fff; }
+.detailPanel dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:8px 0; }
+.detailPanel dt { font-size:11px; color:#52657a; }
+.detailPanel dd { margin:3px 0; font-weight:600; }
+.detailPanel p { margin:5px 0; }
+.detailPanel summary { cursor:pointer; padding:3px 0; color:var(--analysis-blue); }
+.notice { margin:5px 0; padding:6px 8px; border:1px solid var(--analysis-border); background:var(--analysis-soft); font-size:12px; line-height:1.4; }
+.empty { margin:8px; font-size:12px; color:#52657a; }
+.controls { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.controls button:hover { border-color:var(--analysis-blue); }
+@media (max-width:1100px) {
+ .contextBar { align-items:flex-start; }
+ .toolbar { justify-content:flex-start; }
+ .chart li button { grid-template-columns:125px minmax(20px,1fr) 85px; }
+}
+@media (max-width:650px) {
+ .analysis { padding:10px; }
+ .heading h3 { font-size:16px; }
+ .heading p { line-height:1.4; }
+ .toolbar { gap:7px; }
+ .toolbar label { flex-wrap:wrap; }
+ .summary { grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:9px; }
+ .summary dd { font-size:19px; }
+ .summary > div:nth-child(3) { padding-left:0; border-left:0; }
+ .charts { grid-template-columns:minmax(0,1fr); }
+ .chart li button { grid-template-columns:125px minmax(20px,1fr) 85px; }
+ .detailPanel dl { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+
+/* Executive hierarchy for Type analysis only. */
+.analysis { --analysis-muted:#607085; --analysis-negative:#9f304b; }
+.heading h3 { font-size:18px; letter-spacing:-.01em; }
+.heading p { color:var(--analysis-muted); }
+.toolbar { padding:3px 0; }
+.summary { grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; padding:0; margin-top:7px; border:0; }
+.summary > div, .summary > div:first-child { padding:9px 12px; border:1px solid var(--analysis-border); border-radius:6px; background:linear-gradient(180deg,#fbfcfe,var(--analysis-soft)); }
+.summary dt { display:flex; align-items:baseline; justify-content:space-between; gap:7px; color:#526176; font-size:12px; font-weight:500; }
+.summary .kpiMeta { color:#6b7889; font-size:11px; font-weight:400; white-space:nowrap; }
+.summary dd { margin-top:5px; font-size:28px; line-height:1.05; letter-spacing:-.025em; color:var(--analysis-ink); }
+.summary dd .quality { letter-spacing:normal; }
+.summary dd .pending { font-size:13px; letter-spacing:normal; }
+.charts { gap:12px; }
+.chart { padding:8px 9px 5px; }
+.chart figcaption { font-size:14px; padding-bottom:5px; }
+.chartTitle { display:inline-flex; align-items:center; gap:6px; }
+.chart figcaption small { color:var(--analysis-muted); }
+.chart li button { grid-template-columns:145px minmax(20px,1fr) 94px; min-height:24px; font-size:13px; padding:2px 3px; }
+.chartName { color:#34465b; font-weight:500; }
+.chartValue { font-size:13px; font-weight:700; color:var(--analysis-ink); }
+.chart svg { height:18px; }
+.barTrack { fill:#edf2f7; }
+.bar { fill:var(--analysis-blue); }
+.chart li:not([data-chart-pending]) + li[data-chart-pending] { border-top:1px dashed #c6d0dc; margin-top:3px; }
+.chart li[data-chart-pending] .chartName { color:#65758a; }
+.chart li[data-chart-pending] button { background:#fafbfd; }
+.chartScale { color:#6b7889; font-size:11px; }
+.tableHeading h4 { font-size:15px; }
+.table { font-size:13px; line-height:1.3; }
+.table th, .table td { padding:5px 8px; }
+.table thead th { padding-block:7px; font-size:12px; font-weight:600; border-bottom:2px solid #315b84; }
+.table tbody th { font-size:13px; font-weight:700; }
+.table tbody tr { transition:background-color .12s ease; }
+.table tbody tr:hover { background:#edf3f9; }
+.table [data-analysis-metric="closing"], .table [data-analysis-metric="coverage-days"], .table [data-analysis-metric="gmroi"] { font-weight:600; color:var(--analysis-ink); }
+.table [data-analysis-metric="closing"] { background:rgba(49,91,132,.035); }
+.typeName { color:#244d75; }
+.negative { color:var(--analysis-negative); }
+.pending { display:inline-block; padding:2px 6px; border:1px dashed #d1d9e2; border-radius:10px; background:#f3f5f7; color:#5b697b; font-size:12px; font-weight:400; line-height:1.15; }
+.chartValue .pending { font-size:11px; padding:2px 5px; }
+.quality { padding:1px 5px; border-radius:9px; line-height:1.15; }
+[data-analysis-quality="provisional"].quality { background:#eef1f8; color:#586782; border-color:#d3dbe8; }
+[data-analysis-quality="partial"].quality { background:#fbf7ee; color:#7b612e; border-color:#e5dac3; }
+.signals { line-height:1.4; }
+.signals > span { margin:1px 3px 1px 0; padding:1px 5px; border-radius:10px; border-color:#d6dfe8; background:#f4f7fb; color:#526176; line-height:1.15; }
+.signals [data-analysis-signal="zero-stock"] { color:#315b84; border-color:#c8d7e7; background:#ecf2f8; }
+.signals [data-analysis-signal="pending-stock"] { color:#5c697a; border-color:#d5dce5; background:#f2f4f7; }
+.signals [data-analysis-signal="sales-decline"], .signals [data-analysis-signal="negative-margin"] { color:#9f304b; border-color:#ebcdd5; background:#fbf1f4; }
+.signals [data-analysis-signal="commercial-incomplete"] { color:#805c24; border-color:#e6d9bf; background:#fbf7ee; }
+.signals [data-analysis-signal="financial-incomplete"] { color:#526780; border-color:#c9d4e0; border-style:dashed; background:#f2f5f8; }
+.actions { width:116px; }
+.actions > button[data-analysis-open] { justify-content:center; gap:4px; min-height:25px; padding:3px 8px; border:1px solid var(--analysis-blue); border-radius:4px; background:var(--analysis-blue); color:#fff; font-size:12px; font-weight:600; text-decoration:none; }
+.actions > button[data-analysis-open]:hover { background:#23384f; border-color:#23384f; text-decoration:none; }
+.actions > button + button { font-size:11px; margin-left:7px; color:#526780; }
+@media (max-width:1100px) {
+ .chart li button { grid-template-columns:135px minmax(20px,1fr) 88px; }
+}
+@media (max-width:650px) {
+ .heading h3 { font-size:17px; }
+ .summary { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+ .summary > div, .summary > div:first-child, .summary > div:nth-child(3) { padding:9px; border:1px solid var(--analysis-border); }
+ .summary dt { align-items:flex-start; font-size:12px; }
+ .summary dd { font-size:24px; line-height:1.15; }
+ .summary .kpiMeta { font-size:10px; }
+ .chart li button { grid-template-columns:128px minmax(20px,1fr) 86px; font-size:12px; min-height:24px; }
+ .chartValue { font-size:12px; }
+ .chart figcaption { font-size:13px; }
+}
+
+.chartTitle { flex-shrink:0; white-space:nowrap; }
+.chartTitle > svg { width:14px; height:14px; flex:0 0 14px; }
+
+/* Inventory positions share the existing compact comparison, without changing the financial sheet. */
+.table { min-width:1120px; }
+.table th, .table td { padding-inline:6px; }
+.table thead small { font-size:10px; font-weight:400; color:#d2dce8; }
+.table tbody th { width:125px; }
+.signals { width:195px; min-width:165px; }
+.signals > span { padding-inline:4px; }
+.table td[data-analysis-metric="stock-target"], .table td[data-analysis-metric="inventory-gap"] { font-weight:600; }
+.gapPositive { color:#9f304b; }
+.gapNegative { color:#315b84; }
+.signals [data-analysis-signal="below-target"], .signals [data-analysis-signal="calculated-shortfall"] { color:#9f304b; border-color:#ebcdd5; background:#fbf1f4; }
+.signals [data-analysis-signal="above-target"] { color:#315b84; border-color:#c8d7e7; background:#ecf2f8; }
+.signals [data-analysis-signal="target-horizon"] { color:#5c697a; border-color:#d5dce5; background:#f2f4f7; }
+.notApplicable { font-size:12px; font-weight:400; color:#65758a; }
+.needsDetail { padding-block:7px; margin-block:6px; border-block:1px solid var(--analysis-border); }
+.needsDetail > strong { color:var(--analysis-blue); }
+
+.analysis { max-width:calc(100vw - 24px); }
+.table { table-layout:fixed; }
+.table thead th:nth-child(1) { width:10.5%; }
+.table thead th:nth-child(2) { width:7.5%; }
+.table thead th:nth-child(3) { width:6.5%; }
+.table thead th:nth-child(4) { width:8%; }
+.table thead th:nth-child(5) { width:7.5%; }
+.table thead th:nth-child(6) { width:8.5%; }
+.table thead th:nth-child(7) { width:7.5%; }
+.table thead th:nth-child(8) { width:8.5%; }
+.table thead th:nth-child(9) { width:25.5%; }
+.table thead th:nth-child(10) { width:10%; }
+.table tbody th, .signals, .actions { width:auto; min-width:0; }
+.table thead button { max-width:100%; }
+
+.table thead th { white-space:normal; }
+.table thead button { display:flex; width:100%; white-space:normal; text-align:right; }
+.table thead th:first-child button { text-align:left; }
+.columnLabel { min-width:0; white-space:normal; overflow-wrap:normal; }

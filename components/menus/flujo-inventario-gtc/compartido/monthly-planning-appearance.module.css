@@ -1,0 +1,171 @@
+/* F.4.2: exact V1 declarations, isolated to the explicitly enabled 2026 sheet.
+ * Source: flujo-inventario/compartido/flujo-inventario.module.css
+ * monthlySheet:852, panel overrides:1225-1229, planScroll:777,
+ * headings:791-800, month heading:845, semester totals:1050-1052, annual:1095-1097.
+ * The original header layer remains isolated; the F.4.3 body layer follows below.
+ */
+.monthlySheet2026.monthlySheet2026 {
+  container: monthly-sheet / inline-size;
+  padding: 14px 10px 10px;
+  border: 1px solid var(--financial-panel-border);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 4px 18px rgb(24 50 79 / 5%);
+}
+.monthlyFrame2026.monthlyFrame2026 {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #dce5ef;
+  border-radius: 8px;
+  /* V2 retains its original overflow and inventory-plan container rules. */
+}
+.monthlyHeaderTable2026.monthlyHeaderTable2026 thead th {
+  padding-block: 9px;
+  background: #f4f7fb;
+  color: #40566e;
+  text-align: left;
+}
+.monthlyHeaderTable2026.monthlyHeaderTable2026 thead .semesterHeading > th {
+  height: 32px;
+  padding-block: 6px;
+  background: #eaf1f9;
+  color: #365572;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  top: 0;
+  z-index: 4;
+}
+.monthlyHeaderTable2026.monthlyHeaderTable2026 thead .monthsHeading > th {
+  top: 32px; /* Same height as V1's semester heading; verified in browser. */
+}
+.monthlyHeaderTable2026.monthlyHeaderTable2026 thead .monthsHeading > th:first-child {
+  left: auto; /* January is no longer the concept column in the second row. */
+  z-index: 3;
+}
+.monthlyHeaderTable2026.monthlyHeaderTable2026 thead th.conceptHeading {
+  background: #f4f7fb;
+  text-align: left;
+  border-top-left-radius: 7px;
+  font-size: 12px;
+  letter-spacing: 0;
+  top: 0;
+  left: 0;
+  z-index: 5;
+}
+.monthlyHeaderTable2026.monthlyHeaderTable2026 thead th.semesterTotal {
+  background: #315b84;
+  color: #fff;
+  font-weight: 600;
+  border-left: 2px solid #ceddec;
+  /* Preserve V1's 11px cap: V2 scrolls rather than turning narrow containers into cards. */
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+.monthlyHeaderTable2026.monthlyHeaderTable2026 thead th.annualHeading {
+  background: #164a7b;
+  color: #fff;
+  font-weight: 700;
+  border-left: 2px solid #9bbbdc;
+  /* Preserve V1's 11px cap: V2 scrolls rather than turning narrow containers into cards. */
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-align: center;
+  border-top-right-radius: 7px;
+}
+.annualHeading span { display: block; font-size: 10px; font-weight: 500; }
+.annualHeading strong { display: block; margin-top: 5px; font-size: 15px; font-weight: 700; }
+.monthHeading.monthHeading {
+  flex-wrap: wrap;
+  gap: min(4px, .3cqi);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+@media (max-width: 680px) {
+  /* V1 monthlySheet:1188; V2 remains a horizontally scrollable table. */
+  .monthlySheet2026.monthlySheet2026 { padding: 12px 8px 8px; }
+}
+
+/* F.4.3: V1 body declarations (779-844, 870, 1050, 1095, 1240-1243).
+ * Keep the V2 table on narrow screens: intrinsic column sizing replaces V1 cards,
+ * so 15px values and complete pending labels remain readable at both precisions.
+ */
+.monthlyFrame2026.monthlyFrame2026 { overflow-x: auto; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 {
+  table-layout: auto;
+  width: 100%;
+  min-width: 1120px;
+  background: var(--paper);
+  color: #243b53;
+  font-family: var(--font-family-ui);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.monthlyHeaderTable2026.monthlyHeaderTable2026 :is(th, td) {
+  padding: 5px min(4px, .3cqi);
+  border-right: 1px solid #edf1f6;
+  border-bottom: 1px solid #e4ebf3;
+  text-align: right;
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.monthlyHeaderTable2026.monthlyHeaderTable2026 tr > :last-child { border-right: 0; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 tbody tr:last-child > * { border-bottom: 0; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 tbody tr:not([data-financial-group]):hover > * { border-bottom-color: #a8c5e3; box-shadow: inset 0 1px 0 #c9daec; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 tbody th { color: #31465c; font-weight: 600; text-align: left; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 tbody td:not([colspan]) {
+  padding-inline: 2px;
+  font-size: var(--financial-value-size);
+  line-height: 1.35;
+  letter-spacing: -.02em;
+}
+.monthlyHeaderTable2026.monthlyHeaderTable2026 small { margin-top: 3px; color: #61758a; font-size: 10px; font-weight: 400; line-height: 1.2; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-value] { display: block; min-width: 0; max-width: 100%; overflow: visible; text-overflow: clip; white-space: nowrap; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-empty] [data-financial-value] { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: anywhere; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 td:has(input[type=number]) { padding: 2px min(1px, .1cqi); }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 input[type=number] { width: 0; min-width: 100%; height: max(30px, 1.4em); padding: 1px 0; border-bottom-style: solid; border-bottom-color: #c9d8e8; border-radius: 4px; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 input[type=number]:hover { border-color: #a7c1dd; background: #f1f6fc; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 input[type=number]:focus { background: var(--paper); color: var(--ink); border: 1px solid var(--info); outline: 2px solid var(--info-soft); outline-offset: 0; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 input[aria-invalid=true] { border-bottom: 1px dashed var(--danger); }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 input ~ span[aria-hidden=true] { padding: 2px 0; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 input[aria-invalid=true] ~ span [data-financial-value],
+.monthlyHeaderTable2026.monthlyHeaderTable2026 input:disabled ~ span [data-financial-value] { white-space: normal; overflow-wrap: anywhere; line-height: 1.1; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-concept=sales] > * { background: #f4f8fd; font-weight: 600; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-concept=closing] > * { border-top: 1px solid #b5cce3; border-bottom: 1px solid #b5cce3; background: #eaf2fc; color: #164a7b; font-weight: 700; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-concept=financial-days] > * { background: #f8fafc; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 tbody td[data-semester] { background: #f0f5fc; font-weight: 600; border-left: 2px solid #ceddec; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 tbody td[data-annual] { background: #e6effa; color: #164a7b; font-weight: 700; border-left: 2px solid #9bbbdc; }
+/* Only explicit observed sales/cost cells, never whole months or reconstructed stocks. */
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-concept=sales] > td[data-availability=observed],
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-concept=cost] > td[data-availability=observed] { background-color: #f0f1f3; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-negative=true] { color: var(--danger); background: var(--danger-soft) !important; }
+.financialGroupBand { --group-accent: #9bb1c9; --group-tint: var(--financial-section-bg); --group-border: #3e536a; --group-icon: #30475f; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 tbody .financialGroupBand > th { padding: 9px 12px; border-block: 1px solid var(--group-border); border-left: 4px solid var(--group-accent); background: var(--group-tint); color: #f7f9fc; text-align: left; position: static; }
+.financialGroupHeading { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 20px; }
+.financialGroupTitle { display: inline-flex; align-items: center; gap: 9px; flex-shrink: 0; font-size: 15px; font-weight: 700; line-height: 1.3; letter-spacing: .01em; }
+.financialGroupIcon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 30px; height: 30px; border: 1px solid #52677e; border-radius: 5px; background: var(--group-icon); color: #dce6f1; }
+.financialGroupDescription { padding-left: 16px; border-left: 1px solid #52677e; color: #d2dce8; font-size: 12px; font-weight: 400; line-height: 1.4; }
+
+.monthlyHeaderTable2026.monthlyHeaderTable2026 col:first-child { width: clamp(144px, 12cqi, 182px); }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-days] { text-decoration: none; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-days]:hover,
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-days]:focus-visible { text-decoration: underline dotted; text-underline-offset: 3px; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-reference] > :is(th, td) { padding: 5px min(4px, .3cqi); background: #fafbfd; color: #526479; font-size: 12px; font-weight: 400; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-reference] > td:not([colspan]) { font-size: var(--financial-value-size); }
+
+/* F.4.4: V1 .planActualMonthLabel and historical header colors (876-877).
+ * The 32px semester row stays unchanged; monthly headers grow intrinsically,
+ * including the rowspan concept/annual headings. Color cells by their own evidence.
+ */
+.monthProvenanceLabel { display: block; width: fit-content; margin: 4px auto 0; padding: 2px min(5px, .3cqi); color: inherit; font-size: 9px; font-weight: 700; letter-spacing: .04em; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 thead th[data-month-provenance=actual],
+.monthlyHeaderTable2026.monthlyHeaderTable2026 thead th[data-month-provenance=historical] { background: #dfe3e8; color: #374151; }
+.monthlyHeaderTable2026.monthlyHeaderTable2026 [data-financial-concept]:not([data-financial-concept=closing]) > td[data-financial-historical=true]:not([data-semester]):not([data-annual]):not([data-financial-empty]):not([data-financial-negative=true]) { background-color: #f0f1f3; }
+.monthProvenanceLegend { padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; background: #f0f1f3; color: #374151; font-weight: 650; }
+/* Reserve V1's original restore-control height also in read-only GT headings. */
+.monthlyHeaderTable2026.monthlyHeaderTable2026 .monthsHeading > th[data-month-provenance] > .monthHeading { min-height: min(20px, 1.6cqi); }

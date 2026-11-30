@@ -9,7 +9,7 @@ import { is2026SegmentReconstruction } from './compartido/segment-reconstruction
 import { SegmentReconstruction2026 } from './compartido/segment-reconstruction-2026-panel';
 import type { SegmentReconstructionCache } from './compartido/use-segment-reconstruction-2026';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, BookOpenText, ChartNoAxesCombined, ClipboardList, DatabaseZap } from 'lucide-react';
+import { Activity, ArrowLeft, BookOpenText, ChartNoAxesCombined, ClipboardList, DatabaseZap, LayoutDashboard } from 'lucide-react';
 import { ALL_BRANDS_VALUE, ALL_CLASSES_LABEL, ALL_CLASSES_VALUE } from '@/lib/menus/flujo-inventario/compartido/inventory-history-filter';
 import type { ConsolidationInfo } from '@/lib/menus/flujo-inventario/compartido/inventory-history-filter';
 import { TOTAL_BRAND_VALUE } from '@/lib/menus/flujo-inventario/compartido/inventory-brand-plan';
@@ -28,6 +28,9 @@ import { GtcCommercialFilters } from './compartido/gtc-commercial-filters';
 import { IntermediatePlanningSheet } from './compartido/intermediate-planning-sheet';
 import type { GtcHistoryCache } from './compartido/use-gtc-history';
 import { PlanningNavigation } from './compartido/planning-navigation';
+import { compatibleTypeAnalysis, openTypeAnalysis, typeAnalysisContextKey } from './compartido/intermediate-type-analysis-navigation';
+import type { TypeAnalysisSession, TypeAnalysisViewState } from './compartido/intermediate-type-analysis-navigation';
+import analysisStyles from './compartido/intermediate-type-analysis.module.css';
 import { emptyNavigationSession, activeNavigationSelection, navigationScopeKey, reconcileNavigation, selectNavigation, visitNavigation, navigationLevel } from '../../../lib/menus/flujo-inventario-gtc/compartido/gtc-navigation';
 import type { GtcNavigationSession } from '../../../lib/menus/flujo-inventario-gtc/compartido/gtc-navigation';
 import { gtcHistoryKey } from './compartido/gtc-history-model';
@@ -76,6 +79,8 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   const projectionYears = Array.from({ length: 4 }, (_, index) => currentYear + index);
   const [tab, setTab] = useState<InventoryTab>('history');
   const [navigationSessions, setNavigationSessions] = useState<Record<string,GtcNavigationSession>>({});
+  const [typeAnalysis, setTypeAnalysis] = useState<TypeAnalysisSession | null>(null);
+  const analyzeTypesButton = useRef<HTMLButtonElement>(null);
   // Commit draft and shared distribution metadata together; all financial transitions remain in the existing reducer.
   const [collectionSession, setCollectionSession] = useState({ drafts: {} as CollectionPlanningDrafts, distributions: {} as StockDistributions });
   const collectionDrafts = collectionSession.drafts, stockDistributions = collectionSession.distributions;
@@ -156,13 +161,43 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
     if (commercial.catalog && storedNavigation && resolvedNavigation !== storedNavigation)
       setNavigationSessions(all=>({...all,[navigationKey]:resolvedNavigation}));
   }, [commercial.catalog, navigationKey, storedNavigation, resolvedNavigation]);
-  const setCommercialSelection = (selection:GtcSelection) => updateNavigation(current=>({...current,
-    selection:reconcileGtcSelection(commercialRows,selection),level:navigationLevel(selection),legacy:true}));
+  const setCommercialSelection = (selection:GtcSelection) => {
+    setTypeAnalysis(null);
+    updateNavigation(current=>({...current,
+      selection:reconcileGtcSelection(commercialRows,selection),level:navigationLevel(selection),legacy:true}));
+  };
   const isCollectionPlanning = tab === 'planning' && !isBrandTotal && resolvedCommercialSelection.collection !== GTC_ALL
     && resolvedCommercialSelection.gender === GTC_ALL && resolvedCommercialSelection.type === GTC_ALL;
   const reconstructionScope = { brand: selectedIndividualBrand, className: projectionClass, year: projectionYear, ...resolvedCommercialSelection };
   const reconstructSegment = tab === 'planning' && !isBrandTotal && is2026SegmentReconstruction(reconstructionScope);
   const isCommercialDetail = tab === 'planning' && isGtcDetailed(resolvedCommercialSelection) && !isCollectionPlanning;
+  const analysisKey = typeAnalysisContextKey(reconstructionScope, tab === 'planning' && !isBrandTotal);
+  const activeAnalysis = compatibleTypeAnalysis(typeAnalysis, analysisKey, resolvedNavigation);
+  const showTypeAnalysis = activeAnalysis?.view === 'analysis';
+  const canAnalyzeTypes = analysisKey !== null && resolvedNavigation.level === 'gender';
+  useEffect(() => {
+    if (typeAnalysis && !activeAnalysis) setTypeAnalysis(null);
+  }, [typeAnalysis, activeAnalysis]);
+  const openAnalysis = () => {
+    if (analysisKey && canAnalyzeTypes) setTypeAnalysis(openTypeAnalysis(analysisKey, activeAnalysis));
+  };
+  const openAnalysisType = (type: string, state: TypeAnalysisViewState) => {
+    if (!analysisKey || !showTypeAnalysis) return;
+    const next = selectNavigation(resolvedNavigation, 'type', type, commercialRows);
+    if (next === resolvedNavigation) return;
+    updateNavigation(() => next);
+    setTypeAnalysis({ contextKey: analysisKey, view: 'type', selectedType: type, state });
+  };
+  const returnToAnalysis = () => {
+    if (!analysisKey || activeAnalysis?.view !== 'type') return;
+    updateNavigation(current => visitNavigation(current, 'gender'));
+    setTypeAnalysis(openTypeAnalysis(analysisKey, activeAnalysis));
+  };
+  const returnToGender = () => {
+    updateNavigation(current => visitNavigation(current, 'gender'));
+    setTypeAnalysis(null);
+    requestAnimationFrame(() => analyzeTypesButton.current?.focus());
+  };
   const selectedYear = years.includes(historyYear) ? historyYear : years[0] ?? 0;
   const selectedOption = isConsolidated ? null : catalog?.find((item) => item.brand === selectedBrand && item.className === selectedClass && item.year === selectedYear);
   const consolidatedOptions = isConsolidated ? catalog?.filter((item) => (isAllBrands || item.brand === selectedBrand) && (isAllClasses || item.className === selectedClass) && item.year === selectedYear) ?? [] : [];
@@ -243,11 +278,21 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
       catalog={commercial.catalog} loading={commercial.loading} error={commercial.error} onRetry={commercial.retry}
       onChange={(field,value)=>setCommercialSelection({...resolvedCommercialSelection,[field]:value})} />
   </fieldset>;
-  const hierarchyBar = tab==='planning' && !isBrandTotal ? <PlanningNavigation
+  const hierarchyBar = tab==='planning' && !isBrandTotal ? <><PlanningNavigation
     key={navigationKey} brand={selectedIndividualBrand} className={projectionClass} year={projectionYear}
     session={resolvedNavigation} rows={commercialRows} loading={commercial.loading} error={commercial.error}
-    onChoose={(field,value)=>updateNavigation(current=>selectNavigation(current,field,value,commercialRows))}
-    onVisit={level=>updateNavigation(current=>visitNavigation(current,level))} /> : undefined;
+    onChoose={(field,value)=>{setTypeAnalysis(null);updateNavigation(current=>selectNavigation(current,field,value,commercialRows));}}
+    onVisit={level=>{setTypeAnalysis(null);updateNavigation(current=>visitNavigation(current,level));}} />
+    {(canAnalyzeTypes && !showTypeAnalysis || activeAnalysis?.view === 'type') && <div className={analysisStyles.controls}>
+      {canAnalyzeTypes && !showTypeAnalysis && <button ref={analyzeTypesButton} type="button" className={styles.targetButton}
+        disabled={commercial.loading || !!commercial.error || !commercial.catalog} onClick={openAnalysis}>
+        <LayoutDashboard size={16} aria-hidden="true" />Analizar tipos
+      </button>}
+      {activeAnalysis?.view === 'type' && <button type="button" className={styles.targetButton} onClick={returnToAnalysis}>
+        <ArrowLeft size={16} aria-hidden="true" />Volver al análisis de tipos
+      </button>}
+    </div>}
+  </> : undefined;
   const unconnected = isCommercialDetail && !reconstructSegment;
 
   return <PlanningDisplayProvider><div className={styles.module} data-inventory-version="gtc">
@@ -324,7 +369,9 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
     <div id={`gtc-inventory-panel-${tab === 'planning' ? 'planning' : 'projection'}`} role="tabpanel" aria-labelledby={`gtc-inventory-tab-${tab === 'planning' ? 'planning' : 'projection'}`} hidden={tab !== 'projection' && tab !== 'planning'}>
       {unconnected && <IntermediatePlanningSheet
         scope={{...reconstructionScope,className:isBrandTotal?TOTAL_BRAND_VALUE:projectionClass}}
-        navigation={hierarchyBar} navigationAdvanced={compatibilityControls} cache={intermediateHistoryCache} receiptScenario={receiptScenario} observedCache={observedInventoryCache} sourceRevision={historyRevision} />}
+        navigation={hierarchyBar} navigationAdvanced={compatibilityControls} cache={intermediateHistoryCache} receiptScenario={receiptScenario} observedCache={observedInventoryCache} sourceRevision={historyRevision}
+        typeAnalysis={analysisKey ? { visible: !!showTypeAnalysis, catalog: commercial.catalog,
+          state: activeAnalysis?.state ?? {scrollTop:0}, onChooseType: openAnalysisType, onReturnToGender: returnToGender } : undefined} />}
       <SegmentReconstruction2026 active={reconstructSegment} scope={reconstructionScope} cache={segmentReconstructionCache.current} navigationAdvanced={compatibilityControls}>
       <div data-gtc-aggregate hidden={isCommercialDetail && !reconstructSegment}>
       <div hidden={isBrandTotal}>

@@ -26,12 +26,14 @@ import { planningBusinessBreakdown, historicalToolboxSales, historicalToolboxCos
 import { previousYearSalesReference } from '../compartido/scenario-year';
 import { INVENTORY_ADJUSTMENT_FORMULA } from '../compartido/projection-model';
 import { HISTORICAL_MEAN_RECEIPT_METHOD } from '../compartido/general-receipt-forecast';
+import { generalAccountingMarginRow } from '../compartido/general-accounting-margin-row';
 import { generalProjectedGmroi } from '../compartido/general-projected-gmroi';
 import { generalCoverageDays } from '../compartido/planning-coverage-adapter';
 import { generalHistoricalRatios, PLANNING_COVERAGE_DAYS_FORMULA, PLANNING_GMROI_FORMULA } from '../compartido/general-historical-ratios';
 import type { HistoricalRatioScope } from '../compartido/general-historical-ratios';
 import type { AccountingMarginResponse } from '@/lib/menus/flujo-inventario/planificacion/inventory-accounting-margin';
 import { useSalesBusinessDetails } from '../compartido/use-sales-business-details';
+import { generalMonthProvenance } from '../compartido/planning-month-provenance';
 import styles from '../compartido/flujo-inventario-gtc.module.css';
 
 interface PlanningSheetProps {
@@ -381,8 +383,12 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   });
 
   const standardRows = [...semesterRows, financialDaysRow, ...additionalIndicators];
+  const accountingRow = year === 2026 && props.historicalRatioScope?.year === 2026 && !reconstruction && !local && !prepared
+    ? generalAccountingMarginRow(ratioInputs) : null;
+  if (accountingRow) standardRows.splice(standardRows.findIndex(row => row.id === 'margin') + 1, 0, accountingRow);
   const displayedRows = reconstruction ? adaptSegmentPlanningRows(standardRows, reconstruction) : standardRows;
 
+  const monthProvenance = generalMonthProvenance({scope:props.historicalRatioScope, rows, history, commercial:props.salesSourceResponse});
   const compact = year === 2026 || year === 2027;
   const summaryCards = (<div hidden={Boolean(reconstruction)} style={{ display: reconstruction ? 'none' : 'contents' }}>
     <section aria-label={`Resumen de planificacion ${year}`} className={styles.kpiGrid}>
@@ -397,11 +403,12 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     </div>);
   return <div className={styles.panelStack}>
     {!compact && summaryCards}
-    <MonthlyPlanningGrid mode="class" year={year} compact={compact} navigation={props.navigation}
+    <MonthlyPlanningGrid mode="class" year={year} compact={compact}
+      appearance={year === 2026 && props.historicalRatioScope?.year === 2026 && !reconstruction && !local && !prepared ? 'patricio-2026' : undefined} navigation={props.navigation}
       heading={compact ? 'Planificación financiera estimada — '+year : undefined}
       context={compact ? reconstruction?.controls ?? props.planningSummary : undefined} localPlan={Boolean(local)} rows={displayedRows}
       footnote={reconstruction ? 'Escenario estimado local: no modifica el plan agregado. Cierres y Días Financieros se calculan solo con componentes completos del escenario. Los ajustes modelados no son movimientos físicos; diferencias y supuestos en los detalles.' : undefined}
-      months={reconstruction ? Array.from({ length: 12 }, (_, i) => ({ month: i + 1, edited:reconstruction.editedMonths.includes(i+1) })) : rows.map((row) => ({ month: row.month, edited: props.editedBusinessMonths.includes(row.year + '-' + row.month)
+      months={reconstruction ? Array.from({ length: 12 }, (_, i) => ({ month: i + 1, edited:reconstruction.editedMonths.includes(i+1) })) : rows.map((row) => ({ month: row.month, provenance: monthProvenance.get(row.month), edited: props.editedBusinessMonths.includes(row.year + '-' + row.month)
         || [monthlySales, monthlyMargins, monthlyCosts, receipts, local?.adjustments ?? {}].some((values) => values[row.year + '-' + row.month] !== undefined) }))}
       regionLabel={reconstruction ? 'Hoja mensual de planificación ' + year : 'Hoja mensual editable ' + year}
       onRestoreMonth={(month) => { if(reconstruction){reconstruction.onRestoreMonth(month);return;} const key = year + '-' + month; onResetMonth(key); forgetDraft(key); }}
