@@ -12,6 +12,8 @@ import { observedPlanningHistory, validateObservedPlanningSnapshot } from './obs
 import { selectedIntermediateCommercial } from './intermediate-commercial-distribution';
 import { intermediateInventoryTargets } from './intermediate-inventory-target';
 import { presentIntermediateInventoryNeeds } from './intermediate-planning-needs';
+import { presentIntermediateSalesComparison } from './intermediate-sales-comparison';
+import type { IntermediateSalesComparison } from './intermediate-sales-comparison';
 import type { IntermediateInventoryNeeds } from './intermediate-planning-needs';
 import { partialPlanningFinancialDays } from './partial-planning-financial-days';
 import { calculateAnnual, calculateSemester } from './semester-totals';
@@ -85,6 +87,7 @@ export interface IntermediateScopePresentation {
   rows: MonthlyGridRow[];
   indicator: (id: string, period: IntermediateIndicatorPeriod) => IntermediateIndicator | null;
   inventoryNeeds: (period: IntermediateIndicatorPeriod) => IntermediateInventoryNeeds;
+  salesComparison: (period: IntermediateIndicatorPeriod) => IntermediateSalesComparison;
 }
 export interface IntermediateAdapterInput extends Omit<IntermediateAssemblyInput, 'scope' | 'data' | 'now' | 'disclosures'> {
   context: Pick<GtcHistoryFilters, 'brand' | 'className' | 'year'>;
@@ -108,6 +111,8 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
   const { context, catalog, finance, commercial, replenishment: d, coverageHorizon: h } = input;
   const s = finance.snapshot, c = commercial.distribution, receipts = input.projectedReceipts;
   const clock = input.now ?? Date.now;
+  const comparisonReference = s?.commercialReference, comparisonReferenceRows = comparisonReference?.rows;
+  const comparisonReferenceRevision = JSON.stringify([comparisonReference?.table, comparisonReference?.version, comparisonReference?.scope, comparisonReference?.auditedPeriods]);
   const revisions = JSON.stringify([s?.revision, s?.fetchedAt, c?.revision, d?.revision, h?.revision, receipts?.revision, catalog.sourceModifiedAt]);
   const assertCurrent = () => {
     if (context.year !== 2026 || catalog.source !== 'bigquery' || catalog.brand !== context.brand || !Number.isFinite(Date.parse(catalog.expiresAt)))
@@ -146,6 +151,7 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
     let detail: ReturnType<typeof describe> | undefined;
     let targets: ReturnType<typeof intermediateInventoryTargets> | undefined;
     const needsCache = new Map<string, IntermediateInventoryNeeds>();
+    const comparisonsCache = new Map<string, IntermediateSalesComparison>();
     function describe() {
       return {
         variation: intermediateSalesVariation(rows, scope, s, c, clock()),
@@ -190,7 +196,24 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
       });
       return { basis, selectedIds: selected, includedIds: [...new Set(membersByMonth.flatMap(m => m.ids))], membersByMonth };
     };
-    const result: IntermediateScopePresentation = { scope: { ...scope }, rows, inventoryNeeds(period) {
+    const result: IntermediateScopePresentation = { scope: { ...scope }, rows, salesComparison(period) {
+      assertCurrent();
+      const reference = s?.commercialReference;
+      if (reference !== comparisonReference || reference?.rows !== comparisonReferenceRows
+        || comparisonReferenceRevision !== JSON.stringify([reference?.table, reference?.version, reference?.scope, reference?.auditedPeriods])
+        || reference && (reference.table !== s!.sources.commercial.table || reference.version !== s!.sources.commercial.version || reference.scope !== 'all-collections-all-gt'))
+        throw new IntermediatePlanningAdapterError('incompatible', 'La referencia comercial cambió o pertenece a otra revisión; reconstruye el adaptador.');
+      const key = JSON.stringify(period), held = comparisonsCache.get(key);
+      if (held) return held;
+      // Existing indicator access validates the period and reuses the lazy comparison and universes.
+      const visible = result.indicator('sales', period), percentage = result.indicator('variation', period);
+      detail ??= describe();
+      const value = presentIntermediateSalesComparison({ scope, period, visible, percentage, comparison: detail.variation,
+        referenceSource: s?.commercialReference ? { table: s.commercialReference.table, revision: s.commercialReference.version } : null,
+        revision: revisions });
+      comparisonsCache.set(key, value);
+      return value;
+    }, inventoryNeeds(period) {
       assertCurrent();
       if (period.year !== scope.year || period.kind === 'month' && (!Number.isInteger(period.month) || period.month < 1 || period.month > 12)
         || period.kind === 'period' && ![1, 2, 'year'].includes(period.period))

@@ -5,10 +5,11 @@ import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import styles from './flujo-inventario-gtc.module.css';
 
-interface ActiveCell { anchor: HTMLTableCellElement; key: string; description: string }
+interface TooltipPresentation { content: ReactNode; className?: string }
+interface ActiveCell { anchor: HTMLTableCellElement; key: string; description: string; presentation?: TooltipPresentation }
 interface CellTooltipControl {
   id: string; enabled: boolean; activeKey?: string;
-  show: (anchor: HTMLTableCellElement, key: string, description: string) => void;
+  show: (anchor: HTMLTableCellElement, key: string, description: string, presentation?: TooltipPresentation) => void;
   leave: () => void; dismiss: () => void; scroll: (key: string) => void;
 }
 const CellTooltipContext = createContext<CellTooltipControl | null>(null);
@@ -21,9 +22,9 @@ export function PlanningCellTooltipProvider({ enabled, available = true, childre
   const id = useId();
   const cancel = useCallback(() => { if (timer.current !== null) { clearTimeout(timer.current); timer.current = null; } }, []);
   const dismiss = useCallback(() => { cancel(); setActive(null); setPosition(null); }, [cancel]);
-  const show = useCallback((anchor: HTMLTableCellElement, key: string, description: string) => {
+  const show = useCallback((anchor: HTMLTableCellElement, key: string, description: string, presentation?: TooltipPresentation) => {
     if (!enabled || !available) return;
-    cancel(); setPosition(null); setActive({ anchor, key, description });
+    cancel(); setPosition(null); setActive({ anchor, key, description, presentation });
   }, [cancel, enabled, available]);
   const leave = useCallback(() => {
     cancel(); timer.current = setTimeout(() => {
@@ -65,9 +66,9 @@ export function PlanningCellTooltipProvider({ enabled, available = true, childre
   return <CellTooltipContext.Provider value={available ? { id, enabled, activeKey: enabled ? active?.key : undefined, show, leave, dismiss, scroll } : null}>
     {children}
     {enabled && available && active && createPortal(<div id={id} ref={tooltip} role="tooltip" data-planning-cell-tooltip
-      className={[styles.chartTooltip, styles.planningCellTooltip].join(' ')}
+      className={[styles.chartTooltip, styles.planningCellTooltip, active.presentation?.className].filter(Boolean).join(' ')}
       style={position ?? { visibility: 'hidden' }} onPointerEnter={cancel} onPointerLeave={leave}>
-      {active.description}
+      {active.presentation?.content ?? active.description}
     </div>, document.body)}
   </CellTooltipContext.Provider>;
 }

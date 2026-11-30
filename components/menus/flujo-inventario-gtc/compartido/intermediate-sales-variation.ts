@@ -14,11 +14,15 @@ import type { MonthlyGridRow, MonthlyValueCell } from './monthly-planning-grid';
 import type { PlanningPeriod } from './semester-totals';
 
 type Availability = NonNullable<MonthlyValueCell['availability']>;
+export type CommercialReferenceEvaluation = 'available' | 'absent' | 'invalid' | 'not-evaluated' | 'incomplete';
 export interface IntermediateVariationPoint {
   month?: number; period?: PlanningPeriod;
   currentSales: number | null; referenceSales: number | null; displayedSales: number | null;
   value: number | null; availability: Availability; partial: boolean;
   comparableTypes: string[]; totalTypes: number; reason: string; provenance: string;
+  /** Evidence about the original comparison, never a replacement for its numeric values. */
+  comparison: { validated: boolean; referenceState: CommercialReferenceEvaluation };
+  warnings: string[];
 }
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const key = (r: { gender: string | null; type: string | null }) => JSON.stringify([r.gender, r.type]);
@@ -27,12 +31,12 @@ const amount = (rows: Array<{ sales: string | null }>) =>
   Number(inventoryMoney(rows.reduce((n, r) => n + inventoryUnits(r.sales!, 9), 0n), 9));
 function observed(rows: SegmentCommercial[], year: number, month: number, id: string) {
   const selected = rows.filter(r => r.year === year && r.month === month && key(r) === id);
-  if (!selected.length) return { value: null, reason: 'sin registros', records: 0 };
+  if (!selected.length) return { value: null, reason: 'sin registros', records: 0, state: 'absent' as const };
   if (new Set(selected.map(r => JSON.stringify([r.collection, r.gender, r.type]))).size !== selected.length)
-    return { value: null, reason: 'claves de Colección repetidas; no se deduplican', records: 0 };
+    return { value: null, reason: 'claves de Colección repetidas; no se deduplican', records: 0, state: 'invalid' as const };
   if (selected.some(r => !Number.isSafeInteger(r.records) || r.records <= 0 || r.invalidSales !== 0 || !finite(r.sales)))
-    return { value: null, reason: 'venta nula, inválida o sin controles suficientes', records: 0 };
-  return { value: sum(selected.map(r => r.sales!)), reason: '', records: sum(selected.map(r => r.records)) };
+    return { value: null, reason: 'venta nula, inválida o sin controles suficientes', records: 0, state: 'invalid' as const };
+  return { value: sum(selected.map(r => r.sales!)), reason: '', records: sum(selected.map(r => r.records)), state: 'available' as const };
 }
 /** Read-only commercial comparison. No financial cohort, allocations, queries or fallback year. */
 export function intermediateSalesVariation(rows: MonthlyGridRow[], scope: GtcHistoryFilters,
@@ -57,8 +61,9 @@ export function intermediateSalesVariation(rows: MonthlyGridRow[], scope: GtcHis
     const origin = displayedCell?.kind === 'value' ? displayedCell.provenance : '';
     const prefix = 'Variación vs. referencia ' + referenceYear + '. ((Venta actual / venta referencia) - 1) × 100. '
       + scope.brand + ' / ' + scope.className + ' / ' + scope.gender + ' / ' + scope.type + ' · ' + month + '/2026. ';
-    const pending = (reason: string): IntermediateVariationPoint => ({ month, currentSales: displayedSales, referenceSales: null, displayedSales,
+    const pending = (reason: string, referenceState: CommercialReferenceEvaluation = 'not-evaluated'): IntermediateVariationPoint => ({ month, currentSales: displayedSales, referenceSales: null, displayedSales,
       value: null, availability: 'not-connected', partial: true, comparableTypes: [], totalTypes: groups.length,
+      comparison: { validated: false, referenceState }, warnings: [],
       reason, provenance: prefix + reason + ' No se sustituye por cero ni por la variación de Marca/Clase.' });
     if (sourceError || !groups.length) return pending(sourceError || 'No hay Tipos del contexto seleccionado.');
     if (displayedSales === null) return pending('Venta actual pendiente; no se calcula una variación sin numerador.');
@@ -94,7 +99,9 @@ export function intermediateSalesVariation(rows: MonthlyGridRow[], scope: GtcHis
     const comparable = pairs.filter(p => p.current.value !== null && p.reference.value !== null);
     const excluded = pairs.filter(p => !comparable.includes(p)).map(p => p.g.type + ': '
       + (p.current.value === null ? '2026 ' + p.current.reason : '') + (p.reference.value === null ? '; ' + referenceYear + ' ' + p.reference.reason : ''));
-    if (!comparable.length) return pending('Sin Tipos con ventas comparables en ambos años. ' + excluded.join(' · '));
+    if (!comparable.length) return pending('Sin Tipos con ventas comparables en ambos años. ' + excluded.join(' · '),
+      pairs.every(p => p.reference.state === 'absent') ? 'absent' : pairs.some(p => p.reference.state === 'invalid') ? 'invalid'
+        : pairs.every(p => p.reference.state === 'available') ? 'available' : 'incomplete');
     const currentSales = sum(comparable.map(p => p.current.value!)), referenceSales = sum(comparable.map(p => p.reference.value!));
     const value = variationFromSales(referenceSales, currentSales);
     const partial = comparable.length !== groups.length;
@@ -104,6 +111,7 @@ export function intermediateSalesVariation(rows: MonthlyGridRow[], scope: GtcHis
       : currentSales < 0 ? 'Venta actual negativa: variación mensual no calculable según la hoja general.'
         : partial ? 'Subtotal comercial comparable ' + comparable.length + '/' + groups.length + ' Tipos; no es la variación completa del Género.' : 'Ventas comparables del mismo Género/Tipo.';
     return { month, currentSales, referenceSales, displayedSales, value,
+      comparison: { validated: true, referenceState: 'available' as const }, warnings: warning ? [warning] : [],
       availability: value === null ? 'not-calculable' : partial ? 'partial' : month > 9 || warning ? 'provisional' : 'calculated',
       partial, comparableTypes: comparable.map(p => p.g.type), totalTypes: groups.length, reason,
       provenance: prefix + reason + ' Tipos comparables: ' + comparable.map(p => p.g.type).join(', ') + '. '
@@ -118,7 +126,11 @@ export function intermediateSalesVariation(rows: MonthlyGridRow[], scope: GtcHis
     const result = period === 'year' ? calculateAnnual(spec) : calculateSemester(spec, period);
     const total = (field: 'currentSales' | 'referenceSales' | 'displayedSales') => selected.every(p => p[field] !== null) ? sum(selected.map(p => p[field]!)) : null;
     const partial = selected.some(p => p.partial) || result.status === 'partial';
-    return { period, currentSales: total('currentSales'), referenceSales: total('referenceSales'), displayedSales: total('displayedSales'),
+    const referenceStates = new Set(selected.map(p => p.comparison.referenceState));
+    return { period, comparison: { validated: selected.every(p => p.comparison.validated),
+      referenceState: referenceStates.size === 1 ? selected[0].comparison.referenceState : 'incomplete' as const },
+      warnings: [...new Set(selected.flatMap(p => p.warnings))],
+      currentSales: total('currentSales'), referenceSales: total('referenceSales'), displayedSales: total('displayedSales'),
       value: result.value, availability: result.status === 'not-calculable' ? 'not-calculable' : partial ? 'partial' : result.status === 'available' ? selected.some(p => p.availability === 'provisional') ? 'provisional' : 'calculated' : 'not-connected',
       partial, comparableTypes: [...new Set(selected.flatMap(p => p.comparableTypes))], totalTypes: groups.length, reason: result.description,
       provenance: 'Referencia ' + referenceYear + '. ' + result.description + ' Suma de ventas comparables actuales y de referencia, sin promediar porcentajes. '

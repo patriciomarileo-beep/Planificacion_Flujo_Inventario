@@ -2,6 +2,7 @@ import { GTC_ALL, gtcLabel } from '../../../../lib/menus/flujo-inventario-gtc/co
 import { hierarchyOptions } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-navigation';
 import { IntermediatePlanningAdapterError } from './intermediate-planning-adapter';
 import { planningChartScale } from './planning-chart-model';
+import type { IntermediateSalesComparison } from './intermediate-sales-comparison';
 import type { IntermediateInventoryNeeds } from './intermediate-planning-needs';
 import type { GtcCatalog } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import type { GtcHistoryFilters } from './gtc-history-model';
@@ -21,6 +22,7 @@ export interface TypeAnalysisRow {
   name: string;
   indicators: Record<TypeAnalysisMetric, IntermediateIndicator | null>;
   needs: IntermediateInventoryNeeds | null;
+  comparison: IntermediateSalesComparison | null;
   signals: TypeAnalysisSignal[];
   provisional: boolean;
   partial: boolean;
@@ -47,10 +49,10 @@ export function prepareTypeAnalysis(input: {
   const { scope, catalog, adapter, period, sourceState } = input;
   const options = hierarchyOptions(catalog?.combinations.filter(r => r.brand === scope.brand && r.className === scope.className) ?? [],
     'type', { collection: GTC_ALL, gender: scope.gender, type: GTC_ALL });
-  const rows: TypeAnalysisRow[] = options.map(type => ({ type, name: gtcLabel(type), indicators: emptyIndicators(), needs: null, signals: [], provisional: false, partial: false }));
+  const rows: TypeAnalysisRow[] = options.map(type => ({ type, name: gtcLabel(type), indicators: emptyIndicators(), needs: null, comparison: null, signals: [], provisional: false, partial: false }));
   const result: TypeAnalysisDashboard = { state: 'ready', message: '', rows, gender: emptyIndicators(), counts: { all: rows.length, zeroStock: null, pendingStock: null } };
   const unavailable = (state: TypeAnalysisPreparationState, message: string): TypeAnalysisDashboard => ({ ...result, state, message,
-    gender: emptyIndicators(), rows: rows.map(row => ({ ...row, indicators: emptyIndicators(), needs: null, signals: [], provisional: false, partial: false })),
+    gender: emptyIndicators(), rows: rows.map(row => ({ ...row, indicators: emptyIndicators(), needs: null, comparison: null, signals: [], provisional: false, partial: false })),
     counts: { all: rows.length, zeroStock: null, pendingStock: null } });
   if (scope.year !== 2026 || scope.collection !== GTC_ALL || scope.gender === GTC_ALL
     || catalog && catalog.brand !== scope.brand || period !== 'year' && (!Number.isInteger(period) || period < 1 || period > 12))
@@ -68,6 +70,7 @@ export function prepareTypeAnalysis(input: {
       if (!view) throw new Error('El catálogo y las presentaciones por Tipo no coinciden.');
       for (const id of TYPE_ANALYSIS_METRICS) row.indicators[id] = view.indicator(id, request);
       row.needs = view.inventoryNeeds(request);
+      row.comparison = view.salesComparison(request);
       const m = row.indicators, signals: TypeAnalysisSignal[] = [];
       if (analysisValue(m.closing) === 0) signals.push({ id: 'zero-stock', label: 'Stock cero' });
       if (analysisValue(m.variation) !== null && m.variation!.value! < 0) signals.push({ id: 'sales-decline', label: 'Caída de ventas' });

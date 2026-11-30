@@ -77,7 +77,9 @@ const TABS = [
 export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?: boolean }) {
   const currentYear = new Date().getFullYear();
   const projectionYears = Array.from({ length: 4 }, (_, index) => currentYear + index);
-  const [tab, setTab] = useState<InventoryTab>('history');
+  const [storedTab, setTab] = useState<InventoryTab>('planning');
+  // Keep legacy workspaces available internally; normalize hidden selections before effects or rendering.
+  const tab: InventoryTab = TABS.some(item => item.key === 'planning' && item.key === storedTab) ? storedTab : 'planning';
   const [navigationSessions, setNavigationSessions] = useState<Record<string,GtcNavigationSession>>({});
   const [typeAnalysis, setTypeAnalysis] = useState<TypeAnalysisSession | null>(null);
   const analyzeTypesButton = useRef<HTMLButtonElement>(null);
@@ -304,7 +306,7 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
     <p className={styles.planFootnote} role="note">V2 independiente · Guardado en BigQuery deshabilitado. La planificación automática utiliza fuentes originales; los planes guardados solo se recuperan explícitamente en el escenario separado de Colección.</p>
 
     <div className={styles.tabs} role="tablist" aria-label="Formularios de Flujo de Inventario">
-      {TABS.map(({ key, label, icon: Icon }) => <button key={key} id={`gtc-inventory-tab-${key}`} type="button" role="tab" aria-selected={tab === key} aria-controls={`gtc-inventory-panel-${key}`} className={tab === key ? styles.activeTab : ''} onClick={() => setTab(key)}><Icon size={16} aria-hidden="true" />{label}</button>)}
+      {TABS.filter(item => item.key === 'planning').map(({ key, label, icon: Icon }) => <button key={key} id={`gtc-inventory-tab-${key}`} type="button" role="tab" aria-selected={tab === key} aria-controls={`gtc-inventory-panel-${key}`} className={tab === key ? styles.activeTab : ''} onClick={() => setTab(key)}><Icon size={16} aria-hidden="true" />{label}</button>)}
     </div>
 
     {tab !== 'detail' && <>

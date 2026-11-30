@@ -9,6 +9,10 @@ import type { GtcCatalog } from '../../../../lib/menus/flujo-inventario-gtc/comp
 import type { GtcHistoryFilters } from './gtc-history-model';
 import type { createIntermediatePlanningAdapter, IntermediateIndicator } from './intermediate-planning-adapter';
 import type { TypeAnalysisViewState } from './intermediate-type-analysis-navigation';
+import { PlanningCellTooltipProvider } from './planning-cell-tooltip';
+import { TypeAnalysisSignals, TypeAnalysisSignalsDetail } from './type-analysis-signals';
+import { analysisVariationSign, commonAnalysisSignals } from './type-analysis-signals-presentation';
+import { TypeAnalysisSalesCell, TypeAnalysisSalesDetail } from './type-analysis-sales-cell';
 import { PlanningDecimalsControl, usePlanningDisplay } from './planning-display';
 import { formatPlanningMoney, formatPlanningPercent } from './planning-number-format';
 import { analysisValue, prepareTypeAnalysis, selectTypeAnalysisRows, typeAnalysisBars } from './intermediate-type-analysis-model';
@@ -34,11 +38,12 @@ export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, 
   const [filter, setFilter] = useState(state.filter ?? 'all');
   const [sort, setSort] = useState<TypeAnalysisSort>(state.sort ?? { key: 'closing', direction: 'desc' });
   const [expandedType, setExpandedType] = useState<string | null>(null);
-  const detailId = useId();
-  const { moneyDecimals } = usePlanningDisplay();
+  const detailId = useId(), signalsNoteId = useId(), methodNoteId = useId();
+  const { moneyDecimals, showCellTooltips, setShowCellTooltips } = usePlanningDisplay();
   const data = useMemo(() => prepareTypeAnalysis({ scope, catalog, adapter, period, sourceState }),
     [scope.brand,scope.className,scope.year,scope.gender,catalog,adapter,period,sourceState?.loading,sourceState?.error]);
   const visible = useMemo(() => selectTypeAnalysisRows(data, filter, sort), [data, filter, sort]);
+  const commonSignals = useMemo(() => commonAnalysisSignals(visible), [visible]);
   const end = period === 'year' ? 12 : period, monthLabel = months[end - 1].toLocaleLowerCase('es-CL');
   const periodLabel = period === 'year' ? 'Total anual' : months[end - 1];
   useEffect(() => {
@@ -102,6 +107,8 @@ export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, 
       <strong>{row.name} · {periodLabel} {scope.year}</strong>
       <dl>{([['margin','Margen comercial (%)'],['financial-days','Días Financieros'],['receipts','Ingresos · MM CLP'],['cost','Salidas a costo · MM CLP']] as const).map(([id,label]) =>
         <div key={id}><dt>{label}</dt><dd>{metric(row.indicators[id])}</dd></div>)}</dl>
+      <TypeAnalysisSignalsDetail row={row} />
+      <TypeAnalysisSalesDetail name={row.name} comparison={row.comparison} />
       {row.needs && <section className={styles.needsDetail} aria-label="Necesidades de inventario">
         <strong>Objetivo de reposición: {row.needs.targetDays ?? '—'} días · Provisional</strong>
         <p>Posición al cierre de {monthLabel}. Necesidades e ingresos ya asignados se muestran por separado; no se agregan nuevamente al stock.</p>
@@ -124,12 +131,12 @@ export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, 
       {Object.entries(row.indicators).map(([id, indicator]) => <details key={id}><summary>{({
         sales:'Venta neta',variation:'Variación',margin:'Margen comercial',opening:'Stock inicial',receipts:'Ingresos',adjustments:'Ajustes',cost:'Salidas a costo',closing:'Stock final','financial-days':'Días Financieros','coverage-days':'Días Cobertura',gmroi:'GMROI comercial',
       } as Record<TypeAnalysisMetric,string>)[id as TypeAnalysisMetric]} · Procedencia</summary>
-        {indicator ? <><p>{indicator.warning}</p><p>{indicator.pendingReason?.provenance ?? indicator.provenance}</p>
+        {indicator ? <><p>{indicator.provisional && 'Indicador provisional. '}{indicator.partial && 'Resultado parcial. '}{indicator.warning}</p><p>{indicator.pendingReason?.provenance ?? indicator.provenance}</p>
           <p>Universo: {indicator.universe.includedIds.length}/{indicator.universe.selectedIds.length} grupos del cálculo; no certifica integridad de todos sus insumos.</p></>
           : <p>{data.message || 'Indicador no disponible.'}</p>}
       </details>)}
     </div>;
-  return <section ref={area} className={styles.analysis} data-type-analysis data-analysis-period={period}
+  return <PlanningCellTooltipProvider enabled={showCellTooltips} available={data.state === 'ready'}><section ref={area} className={styles.analysis} data-type-analysis data-analysis-period={period}
     data-analysis-state={data.state} data-analysis-context={JSON.stringify([scope.brand,scope.className,scope.year,scope.gender])}>
     <div className={styles.heading}>
       <div><h3 ref={heading} tabIndex={-1}><LayoutDashboard size={19} aria-hidden="true" />Análisis de tipos</h3>
@@ -145,6 +152,7 @@ export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, 
         <option value="zero-stock">Stock cero ({data.counts.zeroStock ?? '—'})</option>
         <option value="pending-stock">Stock pendiente ({data.counts.pendingStock ?? '—'})</option>
       </select></label><PlanningDecimalsControl />
+      <label className={base.cellTooltipToggle}><input type="checkbox" checked={showCellTooltips} onChange={event => setShowCellTooltips(event.target.checked)} />Mostrar tooltips</label>
     </div></div>
     {data.state !== 'ready' && <div className={styles.notice} role={data.state === 'loading' ? 'status' : 'alert'}>
       <strong>{states[data.state]}.</strong> {data.message}
@@ -155,35 +163,35 @@ export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, 
       <div><dt>Stock cero<span className={styles.kpiMeta}>Tipos</span></dt><dd data-analysis-kpi="zero-stock">{data.counts.zeroStock ?? '—'}</dd></div>
       <div><dt>Stock pendiente<span className={styles.kpiMeta}>Tipos</span></dt><dd data-analysis-kpi="pending-stock">{data.counts.pendingStock ?? '—'}</dd></div>
     </dl>
-    <p className={styles.method}>Subtotales de Género del adaptador, sin sumar solo los Tipos completos. Stocks y ratios provisionales (Prov.); aprobación de negocio pendiente.</p>
+    <p id={methodNoteId} className={styles.method}>Subtotales de Género del adaptador, sin sumar solo los Tipos completos. {commonSignals.provisionalNote ?? 'La provisionalidad se identifica por Tipo e indicador.'} Aprobación de negocio pendiente.</p>
     <div className={styles.charts}>{chart('closing','Stock final por Tipo','MM CLP')}{chart('coverage-days','Días Cobertura por Tipo','días')}</div>
-    <div className={styles.tableHeading}><h4>Comparación financiera por Tipo</h4><span>{visible.length}/{data.counts.all} Tipos · {periodLabel} {scope.year}</span></div>
+    <div className={styles.tableHeading}><h4>Comparación financiera por Tipo</h4>
+      {commonSignals.horizonNote && <p id={signalsNoteId} className={styles.commonSignals} data-common-signal="target-horizon" data-common-types={JSON.stringify(commonSignals.horizonTypes)}>{commonSignals.horizonNote}</p>}<span>{visible.length}/{data.counts.all} Tipos · {periodLabel} {scope.year}</span></div>
     <div ref={tableArea} className={styles.tableScroll} role="region" aria-label="Comparación financiera por Tipo" tabIndex={0}>
       <table className={styles.table}><caption>Importes en MM CLP · Cobertura en días · GMROI comercial acumulado enero–{monthLabel}, en veces</caption>
         <thead><tr>{sortHeader('name','Tipo')}{sortHeader('sales',period==='year'?'Venta anual':'Venta '+monthLabel)}{sortHeader('variation','Variación (%)')}
           {sortHeader('closing','Stock final '+monthLabel)}<th scope="col">Stock objetivo<br /><small>MM CLP</small></th><th scope="col">Brecha<br /><small>MM CLP</small></th>{sortHeader('coverage-days','Días Cobertura')}{sortHeader('gmroi','GMROI acum. a '+monthLabel)}
-          <th scope="col">Señales</th><th scope="col">Acción</th></tr></thead>
+          <th scope="col" className={styles.signalsHeading}>Señales</th><th scope="col" className={styles.actionsHeading}>Acción</th></tr></thead>
         <tbody>{visible.map(row => <Fragment key={row.type}><tr data-analysis-type={row.type}>
           <th scope="row"><button className={styles.typeName} type="button" onClick={() => open(row.type)}>{row.name}</button></th>
-          {(['sales','variation','closing'] as const).map(id => <td key={id} data-analysis-metric={id}
-            className={id==='variation' && (analysisValue(row.indicators[id])??0)<0 ? styles.negative : undefined}>{metric(row.indicators[id])}</td>)}
+          <TypeAnalysisSalesCell name={row.name} comparison={row.comparison}>{metric(row.indicators.sales)}</TypeAnalysisSalesCell>
+          {(['variation','closing'] as const).map(id => <td key={id} data-analysis-metric={id}
+            data-variation-sign={id === 'variation' ? analysisVariationSign(analysisValue(row.indicators[id])) : undefined}>{metric(row.indicators[id])}</td>)}
           <td data-analysis-metric="stock-target">{needMetric(row.needs?.stockTarget)}</td>
           <td data-analysis-metric="inventory-gap" className={row.needs?.signedGap.state === 'available'
             ? row.needs.signedGap.value! > 0 ? styles.gapPositive : row.needs.signedGap.value! < 0 ? styles.gapNegative : undefined : undefined}>
             {needMetric(row.needs?.signedGap,true)}</td>
           {(['coverage-days','gmroi'] as const).map(id=><td key={id} data-analysis-metric={id}>{metric(row.indicators[id])}</td>)}
-          <td className={styles.signals}>{row.signals.map(signal => <span key={signal.id} data-analysis-signal={signal.id}>{signal.label}</span>)}
-            {row.provisional && <small className={styles.quality} data-analysis-quality="provisional">Prov.</small>}{row.partial && <small className={styles.quality} data-analysis-quality="partial">Parcial</small>}
-            {!row.signals.length && !row.provisional && <span>—</span>}
-          </td>
-          <td className={styles.actions}><button type="button" data-analysis-open aria-label={'Abrir hoja de '+row.name} onClick={() => open(row.type)}>Abrir <ArrowRight size={12} aria-hidden="true" /></button>
+          <td className={styles.signals}><TypeAnalysisSignals row={row} common={commonSignals}
+            describedBy={[commonSignals.horizonTypes.includes(row.type) ? signalsNoteId : '', commonSignals.provisionalTypes.includes(row.type) ? methodNoteId : ''].filter(Boolean).join(' ') || undefined} /></td>
+          <td className={styles.actions}><span className={styles.actionGroup}><button type="button" data-analysis-open aria-label={'Abrir hoja de '+row.name} onClick={() => open(row.type)}>Abrir <ArrowRight size={12} aria-hidden="true" /></button>
             <button type="button" aria-label={'Detalle de '+row.name} aria-expanded={expandedType===row.type}
-              aria-controls={expandedType===row.type ? detailId : undefined} onClick={() => setExpandedType(current => current===row.type ? null : row.type)}>Detalle</button>
+              aria-controls={expandedType===row.type ? detailId : undefined} onClick={() => setExpandedType(current => current===row.type ? null : row.type)}>Detalle</button></span>
           </td>
         </tr>{expandedType===row.type && <tr data-analysis-detail><td colSpan={10}><div id={detailId}>{detail(row)}</div></td></tr>}</Fragment>)}</tbody>
       </table>
       {!visible.length && <p className={styles.empty}>Sin Tipos para este filtro.</p>}
     </div>
     <p className={styles.method}>Venta y variación: {period === 'year' ? 'acumulados anuales' : 'del mes seleccionado'}. Stock, DF y cobertura: cierre de {monthLabel}. GMROI: acumulado enero–{monthLabel}. Brecha = objetivo − stock final; referencia provisional de reposición de 30 días. Un pendiente no equivale a cero.</p>
-  </section>;
+  </section></PlanningCellTooltipProvider>;
 }

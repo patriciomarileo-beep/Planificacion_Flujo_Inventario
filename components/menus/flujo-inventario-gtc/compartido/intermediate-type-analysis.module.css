@@ -53,11 +53,10 @@
 .quality { display:inline-block; margin-left:4px; padding:1px 3px; border:1px solid var(--analysis-border); border-radius:3px; color:#52657a; font-size:11px; line-height:1.2; font-weight:400; }
 .summary .quality { vertical-align:middle; }
 .signals { width:235px; min-width:185px; text-align:left!important; white-space:normal; font-size:11px; line-height:1.5; }
-.signals > span { display:inline-block; margin:1px 3px 1px 0; padding:0 3px; border:1px solid var(--analysis-border); border-radius:3px; }
 .actions { width:90px; white-space:nowrap; }
-.actions > button { display:inline-flex; align-items:center; justify-content:flex-end; gap:3px; margin-left:0; padding:1px 0; border:0; background:transparent; color:var(--analysis-blue); font:11px Arial,sans-serif; cursor:pointer; }
-.actions > button + button { margin-left:7px; }
-.actions > button:hover { text-decoration:underline; }
+.actions button { display:inline-flex; align-items:center; justify-content:flex-end; gap:3px; margin-left:0; padding:1px 0; border:0; background:transparent; color:var(--analysis-blue); font:11px Arial,sans-serif; cursor:pointer; }
+.actions button + button { margin-left:7px; }
+.actions button:hover { text-decoration:underline; }
 .detailPanel { max-height:300px; overflow:auto; padding:8px; text-align:left; font-size:12px; line-height:1.4; overflow-wrap:anywhere; background:#fff; }
 .detailPanel dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:8px 0; }
 .detailPanel dt { font-size:11px; color:#52657a; }
@@ -131,16 +130,10 @@
 [data-analysis-quality="provisional"].quality { background:#eef1f8; color:#586782; border-color:#d3dbe8; }
 [data-analysis-quality="partial"].quality { background:#fbf7ee; color:#7b612e; border-color:#e5dac3; }
 .signals { line-height:1.4; }
-.signals > span { margin:1px 3px 1px 0; padding:1px 5px; border-radius:10px; border-color:#d6dfe8; background:#f4f7fb; color:#526176; line-height:1.15; }
-.signals [data-analysis-signal="zero-stock"] { color:#315b84; border-color:#c8d7e7; background:#ecf2f8; }
-.signals [data-analysis-signal="pending-stock"] { color:#5c697a; border-color:#d5dce5; background:#f2f4f7; }
-.signals [data-analysis-signal="sales-decline"], .signals [data-analysis-signal="negative-margin"] { color:#9f304b; border-color:#ebcdd5; background:#fbf1f4; }
-.signals [data-analysis-signal="commercial-incomplete"] { color:#805c24; border-color:#e6d9bf; background:#fbf7ee; }
-.signals [data-analysis-signal="financial-incomplete"] { color:#526780; border-color:#c9d4e0; border-style:dashed; background:#f2f5f8; }
 .actions { width:116px; }
-.actions > button[data-analysis-open] { justify-content:center; gap:4px; min-height:25px; padding:3px 8px; border:1px solid var(--analysis-blue); border-radius:4px; background:var(--analysis-blue); color:#fff; font-size:12px; font-weight:600; text-decoration:none; }
-.actions > button[data-analysis-open]:hover { background:#23384f; border-color:#23384f; text-decoration:none; }
-.actions > button + button { font-size:11px; margin-left:7px; color:#526780; }
+.actions button[data-analysis-open] { justify-content:center; gap:4px; min-height:25px; padding:3px 8px; border:1px solid var(--analysis-blue); border-radius:4px; background:var(--analysis-blue); color:#fff; font-size:12px; font-weight:600; text-decoration:none; }
+.actions button[data-analysis-open]:hover { background:#23384f; border-color:#23384f; text-decoration:none; }
+.actions button + button { font-size:11px; margin-left:7px; color:#526780; }
 @media (max-width:1100px) {
  .chart li button { grid-template-columns:135px minmax(20px,1fr) 88px; }
 }
@@ -165,13 +158,9 @@
 .table thead small { font-size:10px; font-weight:400; color:#d2dce8; }
 .table tbody th { width:125px; }
 .signals { width:195px; min-width:165px; }
-.signals > span { padding-inline:4px; }
 .table td[data-analysis-metric="stock-target"], .table td[data-analysis-metric="inventory-gap"] { font-weight:600; }
 .gapPositive { color:#9f304b; }
 .gapNegative { color:#315b84; }
-.signals [data-analysis-signal="below-target"], .signals [data-analysis-signal="calculated-shortfall"] { color:#9f304b; border-color:#ebcdd5; background:#fbf1f4; }
-.signals [data-analysis-signal="above-target"] { color:#315b84; border-color:#c8d7e7; background:#ecf2f8; }
-.signals [data-analysis-signal="target-horizon"] { color:#5c697a; border-color:#d5dce5; background:#f2f4f7; }
 .notApplicable { font-size:12px; font-weight:400; color:#65758a; }
 .needsDetail { padding-block:7px; margin-block:6px; border-block:1px solid var(--analysis-border); }
 .needsDetail > strong { color:var(--analysis-blue); }
@@ -195,3 +184,16 @@
 .table thead button { display:flex; width:100%; white-space:normal; text-align:right; }
 .table thead th:first-child button { text-align:left; }
 .columnLabel { min-width:0; white-space:normal; overflow-wrap:normal; }
+
+/* Local sign styling only; existing percentage values and rounding stay unchanged. */
+.table [data-variation-sign="positive"] { color:#247148; font-weight:600; }
+.table [data-variation-sign="negative"] { color:#9f304b; font-weight:600; }
+.table [data-variation-sign="zero"] { color:var(--analysis-ink); }
+.commonSignals { flex:1 1 320px; margin:0; padding-left:7px; border-left:2px solid #9baabd; color:#526176; font-size:12px; line-height:1.35; }
+
+/* Text columns override the shared numeric alignment without changing table geometry. */
+.table th.signalsHeading { text-align:left; }
+.table th.actionsHeading, .table td.actions { text-align:center; }
+
+.actionGroup { display:inline-flex; width:100%; align-items:center; justify-content:center; }
+.actionGroup > button { flex-shrink:0; }

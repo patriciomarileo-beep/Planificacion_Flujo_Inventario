@@ -1,0 +1,50 @@
+.salesCell[data-sales-tooltip-enabled] { cursor:help; }
+.salesCell:focus-visible { outline:2px solid #315b84; outline-offset:-2px; }
+.comparison { margin-block:8px; padding-block:8px; border-block:1px solid #dce5ef; color:#23384f; }
+.comparison > strong { font-size:13px; }
+.comparison .amounts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px 14px; margin:8px 0; }
+.comparison .amounts dt { font-size:11px; color:#52657a; }
+.comparison .amounts dd { margin:3px 0; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+.comparison p { margin:5px 0; font-size:12px; line-height:1.4; }
+.comparison summary { cursor:pointer; }
+@media(max-width:650px) { .comparison .amounts { grid-template-columns:minmax(0,1fr); } }
+
+/* Optional commercial content; the provider's original financial tooltip is unchanged. */
+.commercialTooltip[data-planning-cell-tooltip] {
+  width: min(334px, calc(100vw - 16px));
+  max-height: min(520px, calc(100dvh - 16px));
+  padding: 14px;
+  border: 1px solid #45617d;
+  border-radius: 8px;
+  background: #23384f;
+  color: #f7f9fc;
+  font-family: Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: normal;
+}
+.tooltipHeading { display: grid; gap: 2px; margin-bottom: 12px; }
+.tooltipHeading strong { font-size: 16px; font-weight: 700; line-height: 1.25; }
+.tooltipHeading span { color: #c3d0df; font-size: 12px; }
+.tooltipSales { display: grid; gap: 10px; margin: 0; }
+.tooltipSales > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 46%); align-items: start; gap: 10px; }
+.tooltipSales dt { font-size: 12px; font-weight: 400; }
+.tooltipSales dt span, .tooltipSales dd span { display: block; color: #b9c9da; font-size: 11px; margin-top: 2px; }
+.tooltipSales dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.tooltipSales dd strong { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.tooltipSales dd[data-pending] strong { color: #cbd5e1; font-size: 12px; font-weight: 400; }
+.tooltipChanges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0 0; padding-block: 10px; border-block: 1px solid #52667c; }
+.tooltipChanges dt { font-size: 11px; color: #c3d0df; }
+.tooltipChanges dd { margin: 3px 0 0; font-size: 20px; line-height: 1.25; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tooltipChanges dd[data-tone="negative"] { color: #ffb4b4; }
+.tooltipChanges dd[data-tone="positive"] { color: #a7edc2; }
+.tooltipChanges dd[data-tone="pending"] { color: #cbd5e1; font-size: 13px; font-weight: 400; }
+.tooltipNotes { margin-top: 10px; color: #c3d0df; font-size: 11px; }
+.commercialTooltip .tooltipNotes p { color: inherit; font-weight: 400; display: flex; gap: 6px; align-items: flex-start; margin: 0; }
+.tooltipNotes svg { flex: 0 0 13px; width: 13px; height: 13px; margin-top: 1px; }
+.tooltipWarnings { display: grid; gap: 6px; margin-top: 9px; padding-top: 9px; border-top: 1px solid #52667c; color: #f4d4a4; }
+@media (max-width: 360px) {
+  .commercialTooltip[data-planning-cell-tooltip] { padding: 11px; }
+  .tooltipChanges dd { font-size: 18px; }
+}
