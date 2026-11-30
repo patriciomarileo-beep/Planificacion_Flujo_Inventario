@@ -77,7 +77,7 @@ test('null class balances or costs stay pending, genuine zero and negative value
  const result=brandMonthlyCalendars(options({years:[2030],plans:[a,b,{...plan('ACCESORIOS',2030,99999,100,100),brand:'OTRA'}]}));
  assert.equal(result.classes.length,2);assert.equal(find(result.months,2030,1).closing,0);
  assert.equal(find(result.months,2030,6).closing,null);
- assert.equal(calculatePlanningFinancialDays(result.months,2030,6).value,null);
+ assert.equal(calculatePlanningFinancialDays(result.months,2030,6).value,0);
  assert.equal(find(result.months,2030,8).cost,null);
- assert.equal(calculatePlanningFinancialDays(result.months,2030,12).value,null);
+ assert.equal(calculatePlanningFinancialDays(result.months,2030,12).value,0);
 });

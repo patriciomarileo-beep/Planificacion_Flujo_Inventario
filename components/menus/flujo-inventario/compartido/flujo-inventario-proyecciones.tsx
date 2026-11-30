@@ -201,7 +201,6 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
     history, sourcedSales: allSourcedSales, sourcedCosts: allSourcedCosts, sourcedMargins: allSourcedMargins, budgetSource: sourcedSales.response,
     unavailableYears: comparisonUnavailableYears });
   const incompleteCount = simulation.months.filter((row) => row.closing === null).length;
-  const negativeCount = simulation.months.filter((row) => row.closing !== null && row.closing < 0).length;
   const hasEdits = [monthlySales, monthlyMargins, monthlyCosts, salesMarginBases, businessMonths, receipts, salesBases].some((values) => Object.keys(values).length > 0)
     || growth !== '0' || marginOverride !== null || manualOpening !== '' || missingMarginChoice !== 'pending' || missingManualMargin !== '';
 
@@ -313,7 +312,6 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
 
 
     {incompleteCount > 0 && <div className={styles.warning} role="status">{incompleteCount} meses sin cierre calculable. Completa las referencias o supuestos pendientes; no se muestran KPI anuales incompletos.</div>}
-    {negativeCount > 0 && <div className={styles.warning} role="status">Stock negativo en {negativeCount} meses simulados. No se aplicó corrección automática.</div>}
 
 
     {view === 'planning' && <>

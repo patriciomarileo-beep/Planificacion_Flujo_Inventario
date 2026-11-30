@@ -9,16 +9,18 @@ registerHooks({ resolve(specifier, context, next) {
 } });
 const { inventoryCatalogQuery, inventoryCatalogResponse } = await import('./reader.ts');
 
-test('only the brand list changes to Toolbox; class, year and movements remain historical', () => {
+test('brands use Toolbox from 2024 onward; class, year and movements remain historical', () => {
   const { query, params } = inventoryCatalogQuery(null);
   const [brands, history] = query.split('), history AS (');
   assert.match(brands, /TB_CONSOLIDADA_TOOLBOX_CL/);
   assert.doesNotMatch(brands, /TB_PLAN_FLUJO_INVENTARIO|CLASE|ANIO/);
+  assert.match(brands, /SAFE_CAST\(ANO AS INT64\) >= @minBrandYear/);
+  assert.doesNotMatch(brands, /\bBETWEEN\b|\bANO\b\s*(?:<=|<|=)/);
   assert.match(history, /TB_PLAN_FLUJO_INVENTARIO/);
   assert.match(history, /UPPER\(TRIM\(CLASE\)\) AS className, ANIO AS year/);
   assert.match(history, /CTO_ACUM_INGRESO != 0 OR COSTO != 0/);
-  assert.match(query, /FROM brands LEFT JOIN history ON history.brand = brands.brand/);
-  assert.deepEqual(params, { blank: '' });
+  assert.match(query, /FROM brands INNER JOIN history ON history.brand = brands.brand/);
+  assert.deepEqual(params, { blank: '', minBrandYear: 2024 });
 });
 
 test('authorized brands are parameterized before joining history; an empty assignment returns no brands', () => {
@@ -32,16 +34,19 @@ test('authorized brands are parameterized before joining history; an empty assig
   assert.equal(inventoryCatalogQuery([]).params.allowedBrands, undefined);
 });
 
-test('Toolbox-only brands remain selectable without creating historical classes or years', () => {
+test('only brands with selectable historical classes and years are returned, even without movements', () => {
   const rows = [
     { brand: 'CATERPILLAR', className: 'CALZADO', year: 2025, rowCount: 12, monthsWithMovements: 10 },
     { brand: 'CATERPILLAR', className: 'CALZADO', year: 2026, rowCount: 12, monthsWithMovements: 6 },
+    { brand: 'ROCKFORD', className: 'VESTUARIO', year: 2026, rowCount: 12, monthsWithMovements: 0 },
     { brand: 'NEW BRAND', className: null, year: null, rowCount: 0, monthsWithMovements: 0 },
+    { brand: 'BLANK CLASS', className: '   ', year: 2026, rowCount: 12, monthsWithMovements: 0 },
+    { brand: 'NO YEAR', className: 'CALZADO', year: null, rowCount: 0, monthsWithMovements: 0 },
   ];
   const before = structuredClone(rows), result = inventoryCatalogResponse(rows);
-  assert.deepEqual(result.brands, ['CATERPILLAR', 'NEW BRAND']);
-  assert.deepEqual(result.combinations, rows.slice(0, 2));
-  assert.equal(result.combinations.some(row => row.brand === 'NEW BRAND'), false);
+  assert.deepEqual(result.brands, ['CATERPILLAR', 'ROCKFORD']);
+  assert.deepEqual(result.combinations, rows.slice(0, 3));
+  assert.ok(result.brands.every(brand => result.combinations.some(row => row.brand === brand && row.className.trim())));
   assert.deepEqual(inventoryCatalogResponse([]), { source: 'bigquery', brands: [], combinations: [] });
   assert.deepEqual(rows, before);
 });

@@ -30,7 +30,7 @@ const groups: Array<{ id: string; title: string; description: string; concepts: 
         interpretation: 'Un porcentaje positivo indica crecimiento; uno negativo, contracción. Editar esta variación modifica el monto de venta del plan. Cuando la referencia es cero o falta, se debe ingresar la venta por monto.',
         example: 'Una venta de 1.200 frente a 1.000 MM CLP del año anterior representa un crecimiento de 20%.',
         totals: 'Se recalcula con las ventas acumuladas del período comparado. Los porcentajes mensuales no se suman ni se promedian.',
-        source: 'Venta visible en Hoja Mensual y referencia del mismo mes del año anterior.',
+        source: 'Venta visible en Hoja Mensual y referencia del mismo mes del año anterior. Si faltan datos de venta o referencia, o la referencia es cero, la variación mensual, semestral y anual se considera 0 por criterio de la hoja.',
       },
       {
         id: 'margen-estimado', name: 'Margen estimado (%)', unit: '%',
@@ -114,7 +114,7 @@ const groups: Array<{ id: string; title: string; description: string; concepts: 
         interpretation: 'Relaciona el capital de inventario de cierre con el ritmo de salidas acumulado del año. En los meses habilitados puedes editar los días: Ingresos previstos = días objetivo × costo diario acumulado − stock inicial − ajustes + salidas a costo. La edición actualiza el cierre y los saldos posteriores; si exige ingresos negativos se informa el mínimo de días alcanzable con ingresos cero. Este indicador se concentra en inventario; el ciclo de caja completo también requiere los plazos de cobro y pago.',
         example: 'En junio: stock 600 MM CLP y costo enero–junio 1.800 MM CLP. Costo diario = 1.800 / 180 = 10; Días Financieros = 600 / 10 = 60 días. Con apertura 700, costo del mes 300 y ajustes cero, editar el objetivo a 80 días recalcula los ingresos a 400 MM CLP y el cierre a 800 MM CLP.',
         totals: 'H1 muestra el indicador de junio; H2 y año, el de diciembre. En Hoja Mensual no se suman ni se promedian los días de los meses.',
-        source: 'Stock de cierre y salidas a costo de Hoja Mensual. Usa 30 días por mes; requiere los costos de todos los meses desde enero y un costo diario distinto de cero.',
+        source: 'Stock de cierre y salidas a costo de Hoja Mensual. Usa 30 días por mes. Si faltan datos de stock o costos, o el costo diario es cero, el indicador se considera 0 por criterio de la hoja, incluidos los cierres semestrales y anual.',
       },
       {
         id: 'dias-cobertura', name: 'Días Cobertura', unit: 'Días',
@@ -143,7 +143,7 @@ const readingRules = [
   ['Semestres y año', 'H1 corresponde a enero–junio y H2 a julio–diciembre. Los movimientos se suman; las aperturas y cierres toman el saldo del extremo del período; los porcentajes se recalculan con sus importes y los indicadores de días y GMROI toman el cierre de junio o diciembre.'],
   ['REAL, FR y PPTO', 'REAL identifica registros de origen real. FR es el escenario de forecast, por ejemplo 2027FR. El escenario año_E, por ejemplo 2027_E, es la referencia estimada utilizada para PPTO. La existencia de un valor de respaldo debe revisarse junto con su procedencia; un cero válido conserva su valor.'],
   ['Marca, clase y TODAS', 'Los conceptos aplican al alcance seleccionado. TODAS consolida las clases de la marca; los importes se agregan y los ratios se calculan con los importes consolidados. Cada usuario consulta las marcas que tiene autorizadas.'],
-  ['Pendiente, cero y —', 'Pendiente o Sin dato señala un insumo ausente. En los porcentajes de la hoja, Días Cobertura y GMROI, — identifica un ratio que no puede obtenerse, por ejemplo por denominador cero; su detalle explica la causa y su valor numérico permanece nulo. Días Cobertura puede mostrar 0 cuando está pendiente; revisa el detalle de la celda antes de interpretar ese cero como cobertura efectiva.'],
+  ['Valores sin datos', 'Para todas las marcas, clases y años, las celdas sin importe o sin resultado calculable de Hoja mensual muestran 0 con el formato de su unidad. El criterio incluye meses, referencias históricas, PPTO, desgloses y totales semestrales y anuales. El detalle de cada celda conserva el origen y explica cuándo el cero corresponde a información ausente. Las ediciones manuales inválidas conservan su validación.'],
   ['Ediciones y procedencia', 'Los meses históricos de solo lectura conservan sus saldos. En meses editables, cambiar venta, margen, costo o ingresos puede afectar los cierres siguientes. Al pasar el cursor o consultar el detalle de una celda se puede revisar su fórmula y origen; Guardar plan anual persiste los cambios.'],
 ] as const;
 

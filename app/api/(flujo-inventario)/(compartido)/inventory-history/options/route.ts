@@ -12,7 +12,7 @@ import type { CatalogRow } from './reader';
 export const runtime = 'nodejs';
 
 const MAX_BYTES = 100_000_000;
-const cached = createInventoryResponseCache(readInventoryVersions, ['history', 'toolbox'], 1, createInventoryDiskStore('catalog-toolbox-brands-v2', 1));
+const cached = createInventoryResponseCache(readInventoryVersions, ['history', 'toolbox'], 1, createInventoryDiskStore('catalog-toolbox-brands-with-classes-v4', 1));
 
 export async function GET(request: NextRequest) {
   const access = await getSessionAccess(request.cookies.get(SESSION_COOKIE_NAME)?.value);
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     maximumBytesBilled: String(MAX_BYTES),
   };
 
-  return cached(JSON.stringify(['catalog-toolbox-brands', scope]), async () => {
+  return cached(JSON.stringify(['catalog-toolbox-brands-from-2024-with-classes', scope]), async () => {
   try {
     const [dryRun] = await bigquery.createQueryJob({ ...options, dryRun: true });
     const bytes = Number(dryRun.metadata.statistics?.totalBytesProcessed);

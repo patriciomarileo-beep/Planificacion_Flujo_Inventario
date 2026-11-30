@@ -57,12 +57,13 @@ test('receiving brands clears loading atomically even if React renders before an
   h.render(); assert.equal(h.value.loading, false);
 });
 
-test('Toolbox brands are retained independently of available historical combinations', async t => {
+test('eligible Toolbox brands and their selectable historical classes are retained together', async t => {
   const h = harness(t);
-  h.read = async () => ({ ok: true, json: async () => ({ source: 'bigquery', brands: ['CATERPILLAR', 'NEW BRAND'], combinations: rows('CATERPILLAR') }) });
+  const combinations = [...rows('CATERPILLAR'), ...rows('ROCKFORD')];
+  h.read = async () => ({ ok: true, json: async () => ({ source: 'bigquery', brands: ['CATERPILLAR', 'ROCKFORD'], combinations }) });
   h.render(); await settle();
-  assert.deepEqual(h.render().brands, ['CATERPILLAR', 'NEW BRAND']);
-  assert.deepEqual(h.value.catalog, rows('CATERPILLAR'));
+  assert.deepEqual(h.render().brands, ['CATERPILLAR', 'ROCKFORD']);
+  assert.deepEqual(h.value.catalog, combinations);
   assert.equal(h.value.loading, false);
 });
 
