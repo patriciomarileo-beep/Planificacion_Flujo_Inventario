@@ -16,6 +16,11 @@ import { createReplenishmentCache } from './intermediate-replenishment';
 import { baseReceiptAnchor, BASE_PLANNING_NOTICE } from './intermediate-base-planning';
 import { selectedReplenishment } from './intermediate-replenishment-presentation';
 import { intermediateMonthProvenance } from './planning-month-provenance';
+import { PlanningFinancialSummary } from './planning-financial-summary';
+import { intermediateSummary } from './planning-financial-summary-source';
+import { PlanningSheetNavigation } from './planning-sheet-header';
+import { planningSheetState } from './planning-sheet-state';
+import headerStyles from './planning-sheet-header.module.css';
 import { MonthlyPlanningGrid } from './monthly-planning-grid';
 import { assembleIntermediatePlanningRows, createIntermediatePlanningAdapter } from './intermediate-planning-adapter';
 import { IntermediateTypeAnalysis } from './intermediate-type-analysis';
@@ -86,12 +91,40 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
   const rows=assembleIntermediatePlanningRows({scope,data,state,error:commercialError,finance,commercial,
     projectedReceipts,replenishment,coverageHorizon,
     disclosures:{...disclosures,toggle:id=>setDisclosures(s=>({...s,[id]:!s[id]}))}});
+  const annualSummary=useMemo(()=>scope.year===2026&&scope.collection===GTC_ALL&&scope.gender!==GTC_ALL&&!typeAnalysis?.visible
+    ?intermediateSummary({scope,adapter:analysisAdapter,loading:finance.loading||commercial.loading||(!finance.snapshot&&!finance.error)||(!commercial.distribution&&!commercial.error),error:finance.error||commercial.error}):null,
+    [scope.brand,scope.className,scope.year,scope.collection,scope.gender,scope.type,analysisAdapter,typeAnalysis?.visible,finance.loading,finance.error,finance.snapshot,commercial.loading,commercial.error,commercial.distribution]);
   const monthProvenance=intermediateMonthProvenance(scope,finance.snapshot,commercial.distribution,rows);
   const connected=!!finance.snapshot&&['feasible','unreconciled'].includes(finance.snapshot.study.reconstruction.status);
   const label=[scope.gender,scope.type,scope.collection].filter(v=>v!==GTC_ALL).map(gtcLabel).join(' / ');
   const level=scope.type===GTC_ALL&&scope.collection===GTC_ALL?'Género':scope.collection===GTC_ALL?'Género / Tipo':'selección detallada';
   const warningCount=(data?.warnings.length??0)+(data?.rows.reduce((n,r)=>n+r.warnings.length,0)??0);
   const retry=()=>{if(finance.active)finance.retry();else read.retry();};
+  const compactHeader=scope.year===2026&&scope.collection===GTC_ALL&&scope.gender!==GTC_ALL;
+  const methodology=<>
+        <p>{scope.brand} · {scope.className===TOTAL_BRAND_VALUE?'Total marca':scope.className} · {label}</p>
+        {scope.year===2026&&<p className={styles.planFootnote}><strong>{BASE_PLANNING_NOTICE}</strong>. Histórico hasta septiembre; propuesta de ingresos mínimos y adicionales por cobertura futura de referencia, con ajustes futuros cero supuestos. Revisiones identificadas; sin instantánea inmutable entre recargas.</p>}
+        <p>Vista por {level} · {hasProjected?"Datos observados y estimaciones identificadas":"Datos comerciales observados"} · Solo lectura</p>
+        {connected?<p className={styles.planFootnote}>{OBSERVED_INVENTORY_NOTICE}</p>:<p className={styles.planFootnote}>— indica un dato no conectado o no disponible; consulta el motivo en la celda. No equivale a cero.</p>}
+        {hasProjected&&<p className={styles.planFootnote}>Proyección comercial provisional · Octubre {commercial.distribution?.months.find(m=>m.month===10)?.origin==='REAL'?'distribuido desde REAL agregado, con desglose GT estimado':'estimado desde históricos'}; noviembre y diciembre FORECAST · Inventario futuro parcial, no planificación aprobada. Los subtotales parciales se identifican en cada celda.</p>}
+</>;
+  const scenarioAlerts=<>        {replenishment&&!simulated&&<p role="status">{replenishment.reason}</p>}
+        {commercial.loading&&<p role="status">Consultando la planificación comercial agregada compatible…</p>}
+        {!simulated&&projectedReceipts?.months.some(m=>m.total!==null&&m.status==='pending')&&<p className={styles.planFootnote}>Ingresos futuros: ancla general disponible; falta evidencia independiente por Género/Tipo. Los importes sin atribuir se conservan explícitos.</p>}
+        {commercial.error&&<p role="status">Estimación comercial no disponible: {commercial.error}</p>}
+        {commercialLoading&&<p role="status">Consultando los datos compatibles de esta selección…</p>}
+        {(finance.error||commercialError)&&<p role="status">{finance.error??commercialError}{' '}<button type="button" className={styles.targetButton} onClick={retry}>Reintentar datos</button></p>}
+        {finance.snapshot&&!connected&&<p role="status">La distribución conjunta está incompleta o es inviable para este corte. Los movimientos comerciales disponibles se conservan; consulta la procedencia.</p>}
+      </>;
+  const coverageExplanation=<>
+        {commercialCoverage&&<p className={styles.planFootnote} data-commercial-coverage role="status">
+          Proyección {commercialCoverage.complete===commercialCoverage.total&&financialComplete===commercialCoverage.total?'completa':'parcial'} de {commercialCoverage.complete}/{commercialCoverage.total} Tipos con venta y costo en los tres meses
+          {' · '}{commercialCoverage.partial} con meses parciales · {commercialCoverage.pending} pendientes · {financialComplete}/{commercialCoverage.total} trayectorias financieras compatibles. Estimaciones provisionales.
+        </p>}
+      </>;
+  const scenarioState=annualSummary?planningSheetState({summary:annualSummary,readOnly:true,provisional:connected||simulated||hasProjected,
+    partial:!!commercialCoverage&&(commercialCoverage.complete!==commercialCoverage.total||financialComplete!==commercialCoverage.total)}):null;
+
   return <div className={styles.panelStack} data-planning-intermediate data-planning-unconnected={!connected||undefined}
     data-inventory-provisional={connected||undefined} data-inventory-revision={finance.snapshot?.revision} data-commercial-scope={JSON.stringify(scope)} data-replenishment-scenario={simulated?replenishment.scenario:undefined}>
     {typeAnalysis?.visible && <IntermediateTypeAnalysis scope={scope} catalog={typeAnalysis.catalog}
@@ -99,36 +132,26 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
       sourceState={{loading:finance.loading||commercial.loading||(!finance.snapshot&&!finance.error)||(!commercial.distribution&&!commercial.error),
         error:finance.error||commercial.error}}
       onChooseType={typeAnalysis.onChooseType} onReturnToGender={typeAnalysis.onReturnToGender} />}
-    <div className={styles.panelStack} hidden={typeAnalysis?.visible || undefined}
+    <div className={styles.panelStack + (compactHeader ? ' ' + headerStyles.stack : '')} hidden={typeAnalysis?.visible || undefined}
       style={typeAnalysis?.visible ? {display:'none'} : undefined}>
+    {compactHeader && !typeAnalysis?.visible && <PlanningSheetNavigation>{navigation}</PlanningSheetNavigation>}
+    {annualSummary && <PlanningFinancialSummary summary={annualSummary} />}
     <MonthlyPlanningGrid mode="class" compact readOnlyScenario
+      scenarioHeader={compactHeader && scenarioState ? {reconstructed:true,summary:scenarioState.text,
+        information:<>{replenishment && <p>Objetivo provisional de reposición: {replenishment.coverageDays} días; no es el indicador Días Cobertura de los próximos doce meses. El horizonte de reposición termina en diciembre; el objetivo posterior queda pendiente.</p>}
+          {finance.snapshot && <p>Fuentes: {[...new Set(Object.values(finance.snapshot.sources).map(source=>source.table))].join(' · ')}. Revisión: {finance.snapshot.revision}.</p>}
+          {baseAnchor && <p>Ingresos generales: {baseAnchor.months.map(m=>m.origin).filter((v,i,a)=>a.indexOf(v)===i).join(' · ')}</p>}</>,
+        alerts:<>{scenarioAlerts}{commercialCoverage && financialComplete<commercialCoverage.total && <p role="status" data-financial-coverage>{financialComplete}/{commercialCoverage.total} trayectorias financieras compatibles. Los grupos incompletos permanecen pendientes.</p>}
+          {scenarioState.warning && <p role="status">{scenarioState.warning}</p>}</>} : undefined}
       appearance={scope.year === 2026 && scope.collection === GTC_ALL && scope.gender !== GTC_ALL ? 'patricio-2026' : undefined}
       cellTooltipContext={scope.year===2026?[scope.brand,scope.className,label].join(' / '):undefined}
       cellTooltipTotalTypes={scope.type===GTC_ALL?commercialCoverage?.total:undefined}
       readOnlyLabel={connected?'Simulación provisional · Solo lectura':'Histórico comercial · Solo lectura'}
       caption={hasProjected?"Planificación comercial observada y estimada; reconstrucción provisional del inventario observado y simulación futura cuando existe una trayectoria compatible. Importes en MM CLP, porcentajes y días. Solo lectura.":"Planificación comercial observada e inventario estimado cuando existe una simulación conjunta compatible. Importes en MM CLP, porcentajes y días. Solo lectura."}
       groupDescriptions={{commercial:hasProjected?'Datos observados y distribución comercial estimada · Inventario futuro simulado con supuestos explícitos':'Ventas, margen y costos registrados · Sin forecast nuevo',inventory:connected?'Distribución provisional · Cierre = apertura + ingresos + ajustes − costo':'Conceptos financieros no disponibles para este nivel o corte'}}
-      beforeTable={<>
-        {commercialCoverage&&<p className={styles.planFootnote} data-commercial-coverage role="status">
-          Proyección {commercialCoverage.complete===commercialCoverage.total&&financialComplete===commercialCoverage.total?'completa':'parcial'} de {commercialCoverage.complete}/{commercialCoverage.total} Tipos con venta y costo en los tres meses
-          {' · '}{commercialCoverage.partial} con meses parciales · {commercialCoverage.pending} pendientes · {financialComplete}/{commercialCoverage.total} trayectorias financieras compatibles. Estimaciones provisionales.
-        </p>}
-      </>}
-      year={scope.year} rows={rows} navigation={navigation} heading={'Planificación financiera estimada — '+scope.year}
-      context={<div className={styles.planningSummary}>
-        <p>{scope.brand} · {scope.className===TOTAL_BRAND_VALUE?'Total marca':scope.className} · {label}</p>
-        {scope.year===2026&&<p className={styles.planFootnote}><strong>{BASE_PLANNING_NOTICE}</strong>. Histórico hasta septiembre; propuesta de ingresos mínimos y adicionales por cobertura futura de referencia, con ajustes futuros cero supuestos. Revisiones identificadas; sin instantánea inmutable entre recargas.</p>}
-        <p>Vista por {level} · {hasProjected?"Datos observados y estimaciones identificadas":"Datos comerciales observados"} · Solo lectura</p>
-        {connected?<p className={styles.planFootnote}>{OBSERVED_INVENTORY_NOTICE}</p>:<p className={styles.planFootnote}>— indica un dato no conectado o no disponible; consulta el motivo en la celda. No equivale a cero.</p>}
-        {hasProjected&&<p className={styles.planFootnote}>Proyección comercial provisional · Octubre {commercial.distribution?.months.find(m=>m.month===10)?.origin==='REAL'?'distribuido desde REAL agregado, con desglose GT estimado':'estimado desde históricos'}; noviembre y diciembre FORECAST · Inventario futuro parcial, no planificación aprobada. Los subtotales parciales se identifican en cada celda.</p>}
-        {replenishment&&!simulated&&<p role="status">{replenishment.reason}</p>}
-        {commercial.loading&&<p role="status">Consultando la planificación comercial agregada compatible…</p>}
-        {!simulated&&projectedReceipts?.months.some(m=>m.total!==null&&m.status==='pending')&&<p className={styles.planFootnote}>Ingresos futuros: ancla general disponible; falta evidencia independiente por Género/Tipo. Los importes sin atribuir se conservan explícitos.</p>}
-        {commercial.error&&<p role="status">Estimación comercial no disponible: {commercial.error}</p>}
-        {commercialLoading&&<p role="status">Consultando los datos compatibles de esta selección…</p>}
-        {(finance.error||commercialError)&&<p role="status">{finance.error??commercialError}{' '}<button type="button" className={styles.targetButton} onClick={retry}>Reintentar datos</button></p>}
-        {finance.snapshot&&!connected&&<p role="status">La distribución conjunta está incompleta o es inviable para este corte. Los movimientos comerciales disponibles se conservan; consulta la procedencia.</p>}
-      </div>}
+      beforeTable={coverageExplanation}
+      year={scope.year} rows={rows} navigation={compactHeader ? undefined : navigation} heading={'Planificación financiera estimada — '+scope.year}
+      context={compactHeader ? <div className={styles.planningSummary}>{methodology}</div> : <div className={styles.planningSummary}>{methodology}{scenarioAlerts}</div>}
       months={Array.from({length:12},(_,i)=>({month:i+1,provenance:monthProvenance.get(i+1)}))} comparisons={comparisons} onRestoreMonth={()=>{}} regionLabel={'Hoja mensual de '+label+' '+scope.year}
       footnote={"Solo lectura. Ventas y costos registrados conservados; source-zero-provisional no equivale a cero operacional certificado. Los saldos estimados no son inventario físico observado. H1, H2 y anual respetan la cobertura disponible; "+(hasProjected?"el inventario futuro y sus DF son simulaciones provisionales solo donde existe continuidad compatible; los grupos incompletos y el residual permanecen explícitos.":"no se genera forecast para meses sin integrar.")}
     />

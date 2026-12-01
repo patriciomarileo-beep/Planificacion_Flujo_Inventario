@@ -2,9 +2,11 @@
 
 import { GTC_ALL, gtcLabel, gtcOptions } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import type { GtcCatalog, GtcCombination, GtcField, GtcSelection } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
+import { visiblePlanningSelection } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-navigation-visibility';
 import styles from './flujo-inventario-gtc.module.css';
 
 interface Props {
+  collectionEnabled?: boolean;
   rows: readonly GtcCombination[];
   selection: GtcSelection;
   catalog: GtcCatalog | null;
@@ -18,10 +20,11 @@ const fields: Array<{ field: GtcField; label: string; all: string }> = [
   { field: 'gender', label: 'Género', all: 'Todos los géneros' },
   { field: 'type', label: 'Tipo', all: 'Todos los tipos' },
 ];
-export function GtcCommercialFilters({ rows, selection, catalog, loading, error, onChange, onRetry }: Props) {
+export function GtcCommercialFilters({ rows, selection: originalSelection, catalog, loading, error, onChange, onRetry, collectionEnabled = true }: Props) {
+  const selection=visiblePlanningSelection(originalSelection,collectionEnabled);
   const years = [...new Set(rows.flatMap(row => row.years))].sort((a, b) => a - b);
   return <>
-    {fields.map(({ field, label, all }) => {
+    {fields.filter(({field})=>collectionEnabled || field !== 'collection').map(({ field, label, all }) => {
       const options = gtcOptions(rows, field, selection);
       const selected = selection[field];
       return <label key={field} className={styles.gtcCommercialField}>{label}

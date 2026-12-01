@@ -35,7 +35,13 @@ import { useCollectionPlanning } from '../compartido/use-collection-planning';
 import type { CommercialPhase } from '../compartido/planning-source-adapter';
 import type { CollectionPlanningConnection } from '../compartido/use-collection-planning';
 import { gtcLabel } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
-import { planningFetch } from '../compartido/planning-data-cache';
+import { planningFetch, planningDataCache } from '../compartido/planning-data-cache';
+import { PlanningFinancialSummary } from '../compartido/planning-financial-summary';
+import { PlanningSheetNavigation } from '../compartido/planning-sheet-header';
+import headerStyles from '../compartido/planning-sheet-header.module.css';
+import { planningFinancialSummary } from '../compartido/planning-financial-summary-model';
+import { generalSummaryBinding } from '../compartido/planning-financial-summary-source';
+import type { SummaryHistorySource } from '../compartido/planning-financial-summary-source';
 import { usePlanningRevision } from '../compartido/use-planning-cache';
 import { createReceiptPlan, receiptPlanReducer } from '../compartido/inventory-target-model';
 import styles from '../compartido/flujo-inventario-gtc.module.css';
@@ -82,6 +88,7 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
   const [warnings, setWarnings] = useState<string[]>([]);
   const [receiptHistoryVersion,setReceiptHistoryVersion]=useState<string|undefined>(undefined);
   const [loadedKey, setLoadedKey] = useState('');
+  const [summaryHistorySource,setSummaryHistorySource]=useState<SummaryHistorySource|null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [growth, setGrowth] = useState('0');
@@ -137,6 +144,7 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
         const historyVersions=results.flatMap(({body})=>{try{const value=body.cacheVersion?JSON.parse(body.cacheVersion).history:undefined;
           return typeof value==='string'?[value]:[];}catch{return [];}});
         setReceiptHistoryVersion(historyVersions.length===results.length&&new Set(historyVersions).size===1?historyVersions[0]:undefined);
+        setSummaryHistorySource({brand,className,requestKey:queryKey,versions:results.map(r=>r.body.cacheVersion??null)});
         setHistory(results.flatMap(({ body }) => body.rows.map((row) => ({ ...row, sales: row.sales ?? 0, margin: 0, source: 'bigquery' as const }))));
         setWarnings(results.flatMap(({ year, body }) => body.warnings.map((warning) => `${year}: ${warning}`)));
         // Finish loading before loadedKey triggers effect cleanup and aborts this controller.
@@ -349,13 +357,20 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
       </details>
     </section>;
 
+  const summaryBinding=view==='planning'&&showPlanningSheet&&!collection&&!reconstruction&&selectedYear===2026
+    ?generalSummaryBinding({selected:{brand,className,year:selectedYear},history:summaryHistorySource,requestKey:queryKey,
+      historyLoading:loading||(yearsKey!==''&&loadedKey!==queryKey),historyError:error,
+      commercial:sourcedSales.response,commercialLoading:sourcedSales.loading,commercialError:sourcedSales.error,
+      accounting:historicalAccounting.response,accountingError:historicalAccounting.error,isCurrent:planningDataCache.isCurrent}):undefined;
+  const pendingAnnualSummary=summaryBinding&&summaryBinding.state!=='ready'
+    ?<><PlanningSheetNavigation>{navigation}</PlanningSheetNavigation><PlanningFinancialSummary summary={planningFinancialSummary({context:summaryBinding.context,expectedRevision:summaryBinding.expectedRevision,state:summaryBinding.state,error:summaryBinding.error,source:null})}/></>:null;
   if (catalogLoading) return <div className={styles.emptyState} role="status">Cargando opciones reales de BigQuery...</div>;
   if (catalogError) return <div className={styles.warning} role="alert">{catalogError}</div>;
   if (!brand || !className) return <div className={styles.emptyState}>Selecciona una marca y clase disponibles.</div>;
-  if (!reconstruction && !collection && error) return <div className={styles.warning} role="alert">{error}</div>;
+  if (!reconstruction && !collection && error) return summaryBinding ? <div className={styles.panelStack}>{pendingAnnualSummary}<div className={styles.warning} role="alert">{error}</div></div> : <div className={styles.warning} role="alert">{error}</div>;
   // Retain all existing hooks and financial drafts without mounting a second, hidden grid.
   if (view === 'planning' && !showPlanningSheet) return null;
-  if (!reconstruction && !collection && (loading || (yearsKey !== '' && loadedKey !== queryKey))) return <div className={styles.emptyState} role="status">Cargando histórico real para la simulación...</div>;
+  if (!reconstruction && !collection && (loading || (yearsKey !== '' && loadedKey !== queryKey))) return summaryBinding ? <div className={styles.panelStack}>{pendingAnnualSummary}<div className={styles.emptyState} role="status">Cargando histórico real para la simulación...</div></div> : <div className={styles.emptyState} role="status">Cargando histórico real para la simulación...</div>;
 
   const missingCollectionInputs = collection ? [
     collectionPlan.prepared?.opening.value === null ? 'stock inicial' : '',
@@ -607,7 +622,8 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
       ||collectionPlan.openingStale) &&
       <p role="alert">Hay referencias que requieren revisión. Consulta las opciones y los detalles de procedencia.</p>}
   </div>;
-  return <div className={styles.panelStack} data-gtc-collection-plan={collection ? true : undefined}>
+  const historicalScenarioExplanation=!collection && selectedMonths.some((row) => row.readOnly) && <p className={styles.planFootnote}>Se muestran enero a diciembre. Antes del inicio de la simulación, los saldos históricos permanecen en solo lectura; la venta neta y las salidas a costo usan Toolbox. Los ingresos sin evidencia permanecen pendientes. Los ajustes futuros son cero supuesto; no se recuperan planes guardados automáticamente.</p>;
+  return <div className={styles.panelStack + (summaryBinding ? ' ' + headerStyles.stack : '')} data-gtc-collection-plan={collection ? true : undefined}>
     <div hidden={Boolean(reconstruction)} style={{ display: reconstruction ? 'none' : 'contents' }}>
     {view!=='planning' && collectionControls}
     {view === 'projection' && <p className={styles.planFootnote}>Ventas base {budgetYear}: PPTO (provisorio).
@@ -651,7 +667,7 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
 
     {shownIncomplete > 0 && <div className={styles.warning} role="status">{shownIncomplete} meses sin cierre calculable. Completa las referencias o supuestos pendientes; no se muestran KPI anuales incompletos.</div>}
     {shownNegative > 0 && <div className={styles.warning} role="status">Stock negativo en {shownNegative} meses simulados. No se aplicó corrección automática.</div>}
-    {!collection && selectedMonths.some((row) => row.readOnly) && <p className={styles.planFootnote}>Se muestran enero a diciembre. Antes del inicio de la simulación, los saldos históricos permanecen en solo lectura; la venta neta y las salidas a costo usan Toolbox. Los ingresos sin evidencia permanecen pendientes. Los ajustes futuros son cero supuesto; no se recuperan planes guardados automáticamente.</p>}
+    {!summaryBinding && historicalScenarioExplanation}
 
     {view === 'projection' && bridgeSection}
 
@@ -662,7 +678,7 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
       {(sales2024.error || sales2025.error) && <p role="alert">Históricos Toolbox: {sales2024.error || sales2025.error} <button type="button" className={styles.targetButton} onClick={refreshSales}>Reintentar históricos</button></p>}
     </>}
     </div>
-    {view === 'planning' ? <><PlanificacionFlujoInventario historicalRatioScope={showHistoricalRatios ? { brand, className, year: selectedYear } : undefined}
+    {view === 'planning' ? <><PlanificacionFlujoInventario financialSummaryBinding={summaryBinding} scenarioInformation={summaryBinding ? historicalScenarioExplanation : undefined} historicalRatioScope={showHistoricalRatios ? { brand, className, year: selectedYear } : undefined}
       historicalAccountingMargin={historicalAccounting.response} historicalAccountingError={historicalAccounting.error} navigation={navigation} planningTools={!reconstruction?collectionControls:undefined} planningSummary={planningSummary} year={selectedYear} rows={shownMonths} scenarioMonths={shownSimulation.months}
       salesSourceResponse={collection ? null : sourcedSales.response} salesScenario={sourcedSales.scenario}
       businessMonths={collectionBridge?.businessMonths ?? effectiveBusinessMonths} editedBusinessMonths={collection ? Object.keys(collectionPlan.draft.months).filter(key => Boolean(collectionPlan.draft.months[key].edited)) : Object.keys(businessMonths)} onBusinessChange={updateBusiness}

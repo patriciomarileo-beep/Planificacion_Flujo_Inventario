@@ -15,7 +15,13 @@ import { availableHistoricalYears, historicalComparison, salesFromVariation, sum
 import type { SemesterRule, SemesterSeries } from '../compartido/semester-totals';
 import { adaptSegmentPlanningRows } from '../compartido/segment-planning-adapter';
 import { useSegmentPlanningPresentation } from '../compartido/segment-reconstruction-2026-panel';
-import { MonthlyPlanningGrid } from '../compartido/monthly-planning-grid';
+import { PlanningFinancialSummary } from '../compartido/planning-financial-summary';
+import { generalSummary } from '../compartido/planning-financial-summary-source';
+import { PlanningSheetNavigation } from '../compartido/planning-sheet-header';
+import { planningSheetState } from '../compartido/planning-sheet-state';
+import headerStyles from '../compartido/planning-sheet-header.module.css';
+import type { GeneralSummaryBinding } from '../compartido/planning-financial-summary-source';
+import { MonthlyPlanningGrid, periodValueCell } from '../compartido/monthly-planning-grid';
 import type { MonthlyGridCell, MonthlyGridRow, MonthlyReferenceRow, MonthlyValueCell } from '../compartido/monthly-planning-grid';
 import { PlanningHistoryRows } from '../compartido/planning-history-rows';
 import { ToolboxReferenceRow } from '../compartido/toolbox-reference-row';
@@ -37,6 +43,8 @@ import { generalMonthProvenance } from '../compartido/planning-month-provenance'
 import styles from '../compartido/flujo-inventario-gtc.module.css';
 
 interface PlanningSheetProps {
+  financialSummaryBinding?: GeneralSummaryBinding;
+  scenarioInformation?: ReactNode;
   historicalRatioScope?: HistoricalRatioScope;
   historicalAccountingMargin?: AccountingMarginResponse | null;
   historicalAccountingError?: string | null;
@@ -388,6 +396,10 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   if (accountingRow) standardRows.splice(standardRows.findIndex(row => row.id === 'margin') + 1, 0, accountingRow);
   const displayedRows = reconstruction ? adaptSegmentPlanningRows(standardRows, reconstruction) : standardRows;
 
+  const annualSummary = props.financialSummaryBinding && year === 2026 && !reconstruction && !local && !prepared
+    ? generalSummary(props.financialSummaryBinding, displayedRows, periodValueCell) : null;
+  const scenarioState=annualSummary?planningSheetState({summary:annualSummary,readOnly:false,
+    provisional:rows.some(row=>!row.readOnly&&(row.phase==='projection'||row.phase==='bridge'))}):null;
   const monthProvenance = generalMonthProvenance({scope:props.historicalRatioScope, rows, history, commercial:props.salesSourceResponse});
   const compact = year === 2026 || year === 2027;
   const summaryCards = (<div hidden={Boolean(reconstruction)} style={{ display: reconstruction ? 'none' : 'contents' }}>
@@ -401,10 +413,18 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
 
     {local?.references}
     </div>);
-  return <div className={styles.panelStack}>
+  return <div className={styles.panelStack + (annualSummary ? ' ' + headerStyles.stack : '')}>
     {!compact && summaryCards}
+    {annualSummary && <PlanningSheetNavigation>{props.navigation}</PlanningSheetNavigation>}
+    {annualSummary && <PlanningFinancialSummary summary={annualSummary} />}
     <MonthlyPlanningGrid mode="class" year={year} compact={compact}
-      appearance={year === 2026 && props.historicalRatioScope?.year === 2026 && !reconstruction && !local && !prepared ? 'patricio-2026' : undefined} navigation={props.navigation}
+      scenarioHeader={annualSummary && scenarioState ? {summary:scenarioState.text,information:<>{props.scenarioInformation}
+        <p>Identificación mensual: {rows.map(row=>MONTHS[row.month-1]+': '+(monthProvenance.get(row.month)?.label??'Procedencia pendiente')).join(' · ')}.</p>
+        {props.salesSourceResponse && <p>Fuente comercial: {props.salesSourceResponse.table}. Escenario: {props.salesScenario}.</p>}
+        {rows.some(row=>row.receiptEstimateMethod) && <p>Ingresos estimados: {[...new Set(rows.filter(row=>row.receiptEstimateMethod).map(row=>row.receiptsOrigin))].join(' · ')}</p>}
+        <p>Revisión de las fuentes: {props.financialSummaryBinding?.revision??'No publicada'}. Los motivos y universos originales permanecen disponibles en la procedencia de los indicadores y las celdas.</p>
+      </>} : undefined}
+      appearance={year === 2026 && props.historicalRatioScope?.year === 2026 && !reconstruction && !local && !prepared ? 'patricio-2026' : undefined} navigation={annualSummary ? undefined : props.navigation}
       heading={compact ? 'Planificación financiera estimada — '+year : undefined}
       context={compact ? reconstruction?.controls ?? props.planningSummary : undefined} localPlan={Boolean(local)} rows={displayedRows}
       footnote={reconstruction ? 'Escenario estimado local: no modifica el plan agregado. Cierres y Días Financieros se calculan solo con componentes completos del escenario. Los ajustes modelados no son movimientos físicos; diferencias y supuestos en los detalles.' : undefined}
@@ -418,7 +438,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       }} />
 
     {props.planningTools}
-    {compact && summaryCards}
+    {compact && !annualSummary && summaryCards}
     {reconstruction?.details}
     {reconstruction?.advanced}
     <div hidden={Boolean(reconstruction)} style={{ display: reconstruction ? 'none' : 'contents' }}>

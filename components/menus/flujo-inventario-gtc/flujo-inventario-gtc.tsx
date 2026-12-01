@@ -33,6 +33,7 @@ import type { TypeAnalysisSession, TypeAnalysisViewState } from './compartido/in
 import analysisStyles from './compartido/intermediate-type-analysis.module.css';
 import { emptyNavigationSession, activeNavigationSelection, navigationScopeKey, reconcileNavigation, selectNavigation, visitNavigation, navigationLevel } from '../../../lib/menus/flujo-inventario-gtc/compartido/gtc-navigation';
 import type { GtcNavigationSession } from '../../../lib/menus/flujo-inventario-gtc/compartido/gtc-navigation';
+import { GTC_COLLECTION_NAVIGATION_ENABLED, visiblePlanningNavigation, visiblePlanningSelection } from '../../../lib/menus/flujo-inventario-gtc/compartido/gtc-navigation-visibility';
 import { gtcHistoryKey } from './compartido/gtc-history-model';
 import { collectionPlanningReducer } from './compartido/collection-planning-state';
 import type { CollectionPlanningDrafts, CollectionPlanningAction } from './compartido/collection-planning-state';
@@ -154,24 +155,25 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   const navigationKey = navigationScopeKey({ brand: selectedIndividualBrand,
     className: isBrandTotal ? TOTAL_BRAND_VALUE : projectionClass, year: projectionYear });
   const storedNavigation = navigationSessions[navigationKey];
-  const navigation = storedNavigation ?? emptyNavigationSession();
+  const navigation = visiblePlanningNavigation(storedNavigation ?? emptyNavigationSession());
   const resolvedNavigation = commercial.catalog ? reconcileNavigation(commercialRows, navigation) : navigation;
   const resolvedCommercialSelection = activeNavigationSelection(resolvedNavigation);
   const updateNavigation = (update: (current:GtcNavigationSession)=>GtcNavigationSession) =>
-    setNavigationSessions(all=>({...all,[navigationKey]:update(all[navigationKey]??emptyNavigationSession())}));
+    setNavigationSessions(all=>({...all,[navigationKey]:visiblePlanningNavigation(update(visiblePlanningNavigation(all[navigationKey]??emptyNavigationSession())))}));
   useEffect(() => {
     if (commercial.catalog && storedNavigation && resolvedNavigation !== storedNavigation)
       setNavigationSessions(all=>({...all,[navigationKey]:resolvedNavigation}));
   }, [commercial.catalog, navigationKey, storedNavigation, resolvedNavigation]);
   const setCommercialSelection = (selection:GtcSelection) => {
     setTypeAnalysis(null);
+    const visibleSelection=visiblePlanningSelection(selection);
     updateNavigation(current=>({...current,
-      selection:reconcileGtcSelection(commercialRows,selection),level:navigationLevel(selection),legacy:true}));
+      selection:reconcileGtcSelection(commercialRows,visibleSelection),level:navigationLevel(visibleSelection),legacy:true}));
   };
-  const isCollectionPlanning = tab === 'planning' && !isBrandTotal && resolvedCommercialSelection.collection !== GTC_ALL
+  const isCollectionPlanning = GTC_COLLECTION_NAVIGATION_ENABLED && tab === 'planning' && !isBrandTotal && resolvedCommercialSelection.collection !== GTC_ALL
     && resolvedCommercialSelection.gender === GTC_ALL && resolvedCommercialSelection.type === GTC_ALL;
   const reconstructionScope = { brand: selectedIndividualBrand, className: projectionClass, year: projectionYear, ...resolvedCommercialSelection };
-  const reconstructSegment = tab === 'planning' && !isBrandTotal && is2026SegmentReconstruction(reconstructionScope);
+  const reconstructSegment = GTC_COLLECTION_NAVIGATION_ENABLED && tab === 'planning' && !isBrandTotal && is2026SegmentReconstruction(reconstructionScope);
   const isCommercialDetail = tab === 'planning' && isGtcDetailed(resolvedCommercialSelection) && !isCollectionPlanning;
   const analysisKey = typeAnalysisContextKey(reconstructionScope, tab === 'planning' && !isBrandTotal);
   const activeAnalysis = compatibleTypeAnalysis(typeAnalysis, analysisKey, resolvedNavigation);
@@ -274,14 +276,14 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   }, [tab, catalog, selectedBrand, selectedClass, selectedYear, historyKey]);
 
   const compatibilityControls = <fieldset className={styles.navigationCompatibility}>
-    <legend>Filtros compatibles · Colección y otros alcances</legend>
-    <p>Conserva el acceso a la planificación por Colección y a las selecciones anteriores de V2.</p>
-    <GtcCommercialFilters rows={commercialRows} selection={resolvedCommercialSelection}
+    <legend>Filtros compatibles · {GTC_COLLECTION_NAVIGATION_ENABLED ? 'Colección y otros alcances' : 'Género y Tipo'}</legend>
+    <p>{GTC_COLLECTION_NAVIGATION_ENABLED ? 'Conserva el acceso a la planificación por Colección y a las selecciones anteriores de V2.' : 'Selecciones alternativas por Género y Tipo.'}</p>
+    <GtcCommercialFilters collectionEnabled={GTC_COLLECTION_NAVIGATION_ENABLED} rows={commercialRows} selection={resolvedCommercialSelection}
       catalog={commercial.catalog} loading={commercial.loading} error={commercial.error} onRetry={commercial.retry}
       onChange={(field,value)=>setCommercialSelection({...resolvedCommercialSelection,[field]:value})} />
   </fieldset>;
   const hierarchyBar = tab==='planning' && !isBrandTotal ? <><PlanningNavigation
-    key={navigationKey} brand={selectedIndividualBrand} className={projectionClass} year={projectionYear}
+    collectionEnabled={GTC_COLLECTION_NAVIGATION_ENABLED} key={navigationKey} brand={selectedIndividualBrand} className={projectionClass} year={projectionYear}
     session={resolvedNavigation} rows={commercialRows} loading={commercial.loading} error={commercial.error}
     onChoose={(field,value)=>{setTypeAnalysis(null);updateNavigation(current=>selectNavigation(current,field,value,commercialRows));}}
     onVisit={level=>{setTypeAnalysis(null);updateNavigation(current=>visitNavigation(current,level));}} />
@@ -297,13 +299,26 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   </> : undefined;
   const unconnected = isCommercialDetail && !reconstructSegment;
 
+  const planningWorkspaces = (
+      <div data-gtc-aggregate hidden={isCommercialDetail && !reconstructSegment}>
+      <div hidden={isBrandTotal}>
+      <GtcProjectionWorkspace showPlanningSheet={!unconnected} navigation={hierarchyBar} navigationAdvanced={!unconnected && !reconstructSegment ? compatibilityControls : undefined} key={`${selectedIndividualBrand}|${projectionClass}`} active={(tab === 'projection' || tab === 'planning') && !isBrandTotal} onEditsChange={setIndividualHasEdits} onReceiptScenarioChange={setReceiptScenario} view={tab === 'planning' ? 'planning' : 'projection'} brand={selectedIndividualBrand} className={projectionClass}
+        collection={isCollectionPlanning ? { scope: { brand: selectedIndividualBrand, className: projectionClass,
+          year: projectionYear, ...resolvedCommercialSelection }, catalogRows: commercialRows, drafts: collectionDrafts,
+          dispatch: dispatchCollection, cache: collectionCache.current, commercialCompositionCache:commercialCompositionCache.current, receiptCache: receiptCache.current, receiptCompositionCache: receiptCompositionCache.current, stockDistributions, setStockDistributions, stockCache: stockCache.current } : undefined}
+        historicalYears={projectionHistoricalYears} selectedYear={projectionYear}
+        catalogLoading={catalogLoading} catalogError={catalogError} />
+      </div>
+      <div hidden={!isBrandTotal}><GtcBrandWorkspace active={isBrandTotal} brand={selectedIndividualBrand} year={projectionYear} expectedClasses={individualClasses} /></div>
+      </div>
+  );
   return <PlanningDisplayProvider><div className={styles.module} data-inventory-version="gtc">
     <header className={styles.moduleHeader}>
-      <div><span className={styles.miniLabel}>Flujo Inventario · V2</span><h2>Flujo Inventario (Género, Tipo, Colección)</h2><p>Consulta histórica y simulación de inventario</p></div>
+      <div><span className={styles.miniLabel}>Flujo Inventario · V2</span><h2>Flujo Inventario (Género, Tipo{GTC_COLLECTION_NAVIGATION_ENABLED ? ', Colección' : ''})</h2><p>Consulta histórica y simulación de inventario</p></div>
       <span className={styles.demoBadge}><DatabaseZap size={15} aria-hidden={'true'} />{reconstructSegment ? 'RECONSTRUCCIÓN 2026 · LOCAL' : isCollectionPlanning ? 'PLANIFICACIÓN POR COLECCIÓN · LOCAL' : isCommercialDetail ? 'CONSULTA DETALLADA · SOLO LECTURA' : tab === 'history' ? 'Datos históricos — BigQuery' : tab === 'projection' || tab === 'planning' ? 'PLAN SIMULADO · BIGQUERY' : 'MODELO CONCEPTUAL'}</span>
     </header>
 
-    <p className={styles.planFootnote} role="note">V2 independiente · Guardado en BigQuery deshabilitado. La planificación automática utiliza fuentes originales; los planes guardados solo se recuperan explícitamente en el escenario separado de Colección.</p>
+    <p className={styles.planFootnote} role="note">V2 independiente · Guardado en BigQuery deshabilitado. La planificación automática utiliza fuentes originales; {GTC_COLLECTION_NAVIGATION_ENABLED ? 'los planes guardados solo se recuperan explícitamente en el escenario separado de Colección.' : 'la recuperación explícita de escenarios guardados se conserva fuera de la navegación pública actual.'}</p>
 
     <div className={styles.tabs} role="tablist" aria-label="Formularios de Flujo de Inventario">
       {TABS.filter(item => item.key === 'planning').map(({ key, label, icon: Icon }) => <button key={key} id={`gtc-inventory-tab-${key}`} type="button" role="tab" aria-selected={tab === key} aria-controls={`gtc-inventory-panel-${key}`} className={tab === key ? styles.activeTab : ''} onClick={() => setTab(key)}><Icon size={16} aria-hidden="true" />{label}</button>)}
@@ -374,19 +389,9 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
         navigation={hierarchyBar} navigationAdvanced={compatibilityControls} cache={intermediateHistoryCache} receiptScenario={receiptScenario} observedCache={observedInventoryCache} sourceRevision={historyRevision}
         typeAnalysis={analysisKey ? { visible: !!showTypeAnalysis, catalog: commercial.catalog,
           state: activeAnalysis?.state ?? {scrollTop:0}, onChooseType: openAnalysisType, onReturnToGender: returnToGender } : undefined} />}
-      <SegmentReconstruction2026 active={reconstructSegment} scope={reconstructionScope} cache={segmentReconstructionCache.current} navigationAdvanced={compatibilityControls}>
-      <div data-gtc-aggregate hidden={isCommercialDetail && !reconstructSegment}>
-      <div hidden={isBrandTotal}>
-      <GtcProjectionWorkspace showPlanningSheet={!unconnected} navigation={hierarchyBar} navigationAdvanced={!unconnected && !reconstructSegment ? compatibilityControls : undefined} key={`${selectedIndividualBrand}|${projectionClass}`} active={(tab === 'projection' || tab === 'planning') && !isBrandTotal} onEditsChange={setIndividualHasEdits} onReceiptScenarioChange={setReceiptScenario} view={tab === 'planning' ? 'planning' : 'projection'} brand={selectedIndividualBrand} className={projectionClass}
-        collection={isCollectionPlanning ? { scope: { brand: selectedIndividualBrand, className: projectionClass,
-          year: projectionYear, ...resolvedCommercialSelection }, catalogRows: commercialRows, drafts: collectionDrafts,
-          dispatch: dispatchCollection, cache: collectionCache.current, commercialCompositionCache:commercialCompositionCache.current, receiptCache: receiptCache.current, receiptCompositionCache: receiptCompositionCache.current, stockDistributions, setStockDistributions, stockCache: stockCache.current } : undefined}
-        historicalYears={projectionHistoricalYears} selectedYear={projectionYear}
-        catalogLoading={catalogLoading} catalogError={catalogError} />
-      </div>
-      <div hidden={!isBrandTotal}><GtcBrandWorkspace active={isBrandTotal} brand={selectedIndividualBrand} year={projectionYear} expectedClasses={individualClasses} /></div>
-      </div>
-      </SegmentReconstruction2026>
+      {GTC_COLLECTION_NAVIGATION_ENABLED ? <SegmentReconstruction2026 active={reconstructSegment} scope={reconstructionScope} cache={segmentReconstructionCache.current} navigationAdvanced={compatibilityControls}>
+        {planningWorkspaces}
+      </SegmentReconstruction2026> : planningWorkspaces}
       {isBrandTotal && <details className={styles.advancedConfig}><summary>Opciones avanzadas de planificación</summary>{compatibilityControls}</details>}
     </div>
   </div></PlanningDisplayProvider>;

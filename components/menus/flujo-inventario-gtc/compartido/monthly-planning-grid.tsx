@@ -17,6 +17,9 @@ import { PLANNING_BUDGET_DESCRIPTION, PLANNING_BUDGET_LABEL, PLANNING_MARGIN_REF
 import { PROJECTED_FINANCIAL_DAYS_NOTE } from './projected-financial-days';
 import styles from './flujo-inventario-gtc.module.css';
 import visual from './monthly-planning-appearance.module.css';
+import { PlanningSheetHeader } from './planning-sheet-header';
+import type { PlanningSheetHeaderContent } from './planning-sheet-header';
+import headerStyles from './planning-sheet-header.module.css';
 
 export interface MonthlyValueCell {
   kind: 'value';
@@ -74,6 +77,7 @@ export interface MonthlyComparisons {
   toolboxMargin: { enabled: boolean; visible: boolean; onChange: (visible: boolean) => void };
 }
 interface BaseProps {
+  scenarioHeader?: PlanningSheetHeaderContent;
   appearance?: 'patricio-2026';
   compact?: boolean;
   cellTooltipContext?: string;
@@ -193,6 +197,7 @@ export function MonthlyPlanningGrid(props: Props) {
   const { showCellTooltips, setShowCellTooltips } = usePlanningDisplay();
   const columns = planningColumns(months.map((item) => item.month));
   const styled = props.appearance === 'patricio-2026' && year === 2026 && props.mode === 'class';
+  const scenarioHeader = styled ? props.scenarioHeader : undefined;
   const semesterGroups = ([1, 2] as const).map(semester => ({ semester,
     count: columns.filter(column => column.kind === 'month' ? (column.month <= 6 ? 1 : 2) === semester
       : column.kind === 'semester' && column.semester === semester).length,
@@ -217,6 +222,11 @@ export function MonthlyPlanningGrid(props: Props) {
     </fieldset>);
   const interpretation = (<p className={styles.planFootnote}>{props.footnote ?? <>Margen y costo son hipótesis simplificadas. Ingresos no equivale a OTB. «Sin dato» no significa cero; «No comparable» indica una referencia no utilizable. {props.mode === 'class' ? 'Días Financieros: stock final dividido por las salidas a costo acumuladas de enero al mes, divididas por (30 × mes).' : year === 2027 ? PROJECTED_FINANCIAL_DAYS_NOTE : 'Días proyectados: seis meses futuros / 180. Días históricos: metodología DIAS_FINAN de Patricio, INVIERNO + VERANO y costo enero–mes. Metodologías distintas; consolidado histórico candidato.'}</>}</p>);
   return <PlanningCellTooltipProvider available={!!props.cellTooltipContext} enabled={!!props.cellTooltipContext && showCellTooltips}><section className={[styles.band, styled && visual.monthlySheet2026].filter(Boolean).join(' ')} aria-labelledby={headingId} data-planning-mode={props.mode} data-planning-appearance={styled ? 'patricio-2026' : undefined}>
+    {scenarioHeader ? <PlanningSheetHeader id={headingId} year={year} summary={scenarioHeader.summary} alerts={scenarioHeader.alerts}
+      actions={<><PlanningDecimalsControl />{props.actions}</>}
+      information={<>{props.context}{props.beforeTable}{props.status}{scenarioHeader.information}
+        <p>{scenarioHeader.reconstructed ? 'REAL / Histórico: fuentes históricas; inventario GT reconstruido' : 'REAL: fuentes históricas'} · Mixto: comercial REAL y flujo proyectado · Proyectado: estimación. Gris según la procedencia de cada celda.</p>
+      </>} /> : <>
     <div className={styles.sectionHeading}><div><h3 id={headingId}>{props.heading ?? <>Hoja mensual {year}</>}</h3>
       {props.context ?? <p>Plan simulado · MM CLP, % o días según la fila.</p>}</div>
       <div className={styles.planHeadingActions}><PlanningDecimalsControl />
@@ -227,10 +237,13 @@ export function MonthlyPlanningGrid(props: Props) {
     </div>
     {props.navigation}
     {props.beforeTable}
+    </>}
     {!props.compact && props.status}
     {!props.compact && comparisonControls}
-    <div className={styles.planLegend} aria-label="Estados de la hoja">
-      {styled && <span className={visual.monthProvenanceLegend}>REAL / Histórico: fuentes históricas; inventario GT reconstruido · Mixto: comercial REAL y flujo proyectado · Proyectado: estimación. Gris según la procedencia de cada celda.</span>}
+    <div className={styles.planLegend + (scenarioHeader ? ' ' + headerStyles.legend : '')} aria-label="Estados de la hoja">
+      {styled && <span className={visual.monthProvenanceLegend}>{scenarioHeader
+        ? <>{scenarioHeader.reconstructed ? 'REAL: fuente histórica · Histórico GT: inventario reconstruido' : 'REAL: fuente histórica'} · Mixto: comercial REAL y flujo proyectado · Proyectado: estimación</>
+        : 'REAL / Histórico: fuentes históricas; inventario GT reconstruido · Mixto: comercial REAL y flujo proyectado · Proyectado: estimación. Gris según la procedencia de cada celda.'}</span>}
       {!props.localPlan && <span><LockKeyhole size={14} />Histórico de referencia</span>}<span><Pencil size={14} />{props.readOnlyScenario ? (props.readOnlyLabel ?? 'Escenario local de solo lectura') : props.mode === 'class' ? 'Supuesto editable' : 'Supuestos de clase · Total de solo lectura'}</span>
       <span><Calculator size={14} />Valor calculado</span><span><TriangleAlert size={14} />Pendiente de validar</span>
       {props.cellTooltipContext && <label className={styles.cellTooltipToggle}><input type="checkbox" checked={showCellTooltips} onChange={event => setShowCellTooltips(event.target.checked)} />Mostrar tooltips</label>}
@@ -295,7 +308,7 @@ export function MonthlyPlanningGrid(props: Props) {
       </table>
     </div>
     {props.compact ? <>
-      {props.status && <details className={styles.projectionReferences}><summary>Información del escenario</summary>{props.status}</details>}
+      {!scenarioHeader && props.status && <details className={styles.projectionReferences}><summary>Información del escenario</summary>{props.status}</details>}
       {!props.localPlan && <details className={styles.projectionReferences} data-planning-comparisons><summary>Comparar con históricos</summary>{comparisonControls}</details>}
       <details className={styles.projectionReferences}><summary>Notas de interpretación</summary>{interpretation}{props.cellTooltipContext && <PlanningCellProvenance rows={rows} year={year} />}</details>
     </> : interpretation}

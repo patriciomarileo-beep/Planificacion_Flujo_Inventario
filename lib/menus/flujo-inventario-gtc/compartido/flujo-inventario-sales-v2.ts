@@ -100,7 +100,8 @@ export function v2CommercialBusinessValues(source: ToolboxSalesResponse, detail:
         }> = [];
         if (!reason) {
             const total = selectV2CommercialMonths(detail!, source).find(m => m.month === parent.month)!;
-            if (total.scenario !== parent.scenario || total.records !== parent.records || total.sales !== parent.sales || total.cost !== parent.cost)
+            if (total.scenario !== parent.scenario || total.records !== parent.records || !finite(total.sales) || !finite(total.cost)
+                || !same(total.sales, parent.sales!, own.length) || !same(total.cost, parent.cost!, own.length))
                 reason = 'El total del detalle no corresponde a la pareja mensual seleccionada.';
             if (new Set(own.map(g => g.name)).size !== own.length)
                 reason = 'Negocios duplicados en la fuente de detalle.';

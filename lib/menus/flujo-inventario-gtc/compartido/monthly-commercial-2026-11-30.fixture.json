@@ -1,0 +1,3311 @@
+{
+  "testOnly": true,
+  "description": "Original total and business reader response bodies recovered from the existing 30-Nov-2026 cache in F.7.1A; no amounts or revisions normalized.",
+  "totals": {
+    "brand": "CATERPILLAR",
+    "className": "CALZADO",
+    "year": 2026,
+    "selectionPolicy": "real-forecast-2026",
+    "source": "bigquery",
+    "table": "forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_CONSOLIDADA_TOOLBOX_CL",
+    "scenarios": [
+      {
+        "scenario": "2026E",
+        "executionDate": "2026-11-30",
+        "months": [
+          {
+            "month": 1,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1574,
+            "salesRecords": 616,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 616,
+            "realCost": -756.188618,
+            "totalSales": 5554.691847,
+            "cost": -2365.436556,
+            "sales": 1820.740089
+          },
+          {
+            "month": 2,
+            "origins": [
+              "REAL",
+              "TY_ESTIMADO"
+            ],
+            "records": 1499,
+            "salesRecords": 541,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 541,
+            "realCost": -767.484201,
+            "totalSales": 5312.172455,
+            "cost": -2202.345107,
+            "sales": 1826.325057
+          },
+          {
+            "month": 3,
+            "origins": [
+              "REAL",
+              "TY_ESTIMADO"
+            ],
+            "records": 1530,
+            "salesRecords": 572,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 572,
+            "realCost": -1112.943096,
+            "totalSales": 8354.42505,
+            "cost": -3410.128306,
+            "sales": 2702.114308
+          },
+          {
+            "month": 4,
+            "origins": [
+              "REAL",
+              "TY_ESTIMADO"
+            ],
+            "records": 1619,
+            "salesRecords": 661,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 661,
+            "realCost": -920.20916,
+            "totalSales": 6960.770086,
+            "cost": -2796.72512,
+            "sales": 2281.508616
+          },
+          {
+            "month": 5,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1650,
+            "salesRecords": 692,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 692,
+            "realCost": -1006.823539,
+            "totalSales": 7660.516847,
+            "cost": -3083.974719,
+            "sales": 2500.278891
+          },
+          {
+            "month": 6,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1669,
+            "salesRecords": 711,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 711,
+            "realCost": -1915.138786,
+            "totalSales": 11894.343828,
+            "cost": -5509.836616,
+            "sales": 3825.215136
+          },
+          {
+            "month": 7,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1654,
+            "salesRecords": 696,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 696,
+            "realCost": -829.648998,
+            "totalSales": 6484.847346,
+            "cost": -2634.30434,
+            "sales": 1942.899288
+          },
+          {
+            "month": 8,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1614,
+            "salesRecords": 656,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 656,
+            "realCost": -744.118485,
+            "totalSales": 5610.43147,
+            "cost": -2267.737811,
+            "sales": 1772.783152
+          },
+          {
+            "month": 9,
+            "origins": [
+              "REAL",
+              "TY_ESTIMADO"
+            ],
+            "records": 1484,
+            "salesRecords": 526,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 526,
+            "realCost": -479.937625,
+            "totalSales": 4606.243296,
+            "cost": -1785.656289,
+            "sales": 1213.100646
+          },
+          {
+            "month": 10,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1412,
+            "salesRecords": 454,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 454,
+            "realCost": -799.399445,
+            "totalSales": 6668.14213,
+            "cost": -2960.703763,
+            "sales": 1810.453866
+          },
+          {
+            "month": 11,
+            "origins": [
+              "TY_ESTIMADO"
+            ],
+            "records": 958,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 3523.92438,
+            "cost": -1535.009184,
+            "sales": null
+          },
+          {
+            "month": 12,
+            "origins": [
+              "TY_ESTIMADO"
+            ],
+            "records": 958,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 4912.32211,
+            "cost": -2086.93384,
+            "sales": null
+          }
+        ],
+        "businessDetails": []
+      },
+      {
+        "scenario": "2026FR",
+        "executionDate": "2026-11-30",
+        "months": [
+          {
+            "month": 1,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 2,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 3,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 4,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 5,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 6,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 7,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 8,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 9,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 10,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 11,
+            "origins": [
+              "FORECAST"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1526.7535543957567,
+            "cost": -624.1751202426141,
+            "sales": 1526.7535543957567
+          },
+          {
+            "month": 12,
+            "origins": [
+              "FORECAST"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2026.3876577512472,
+            "cost": -840.587134296311,
+            "sales": 2026.3876577512472
+          }
+        ],
+        "businessDetails": []
+      },
+      {
+        "scenario": "2026_E",
+        "executionDate": "2026-11-30",
+        "months": [
+          {
+            "month": 1,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1820.740089,
+            "cost": -756.188618,
+            "sales": 1820.740089
+          },
+          {
+            "month": 2,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1826.325057,
+            "cost": -767.484201,
+            "sales": 1826.325057
+          },
+          {
+            "month": 3,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2702.114308,
+            "cost": -1112.943096,
+            "sales": 2702.114308
+          },
+          {
+            "month": 4,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2281.508616,
+            "cost": -920.20916,
+            "sales": 2281.508616
+          },
+          {
+            "month": 5,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2500.278891,
+            "cost": -1006.823539,
+            "sales": 2500.278891
+          },
+          {
+            "month": 6,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 3825.215136,
+            "cost": -1915.138786,
+            "sales": 3825.215136
+          },
+          {
+            "month": 7,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1942.899288,
+            "cost": -829.648998,
+            "sales": 1942.899288
+          },
+          {
+            "month": 8,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1772.783152,
+            "cost": -742.533971,
+            "sales": 1772.783152
+          },
+          {
+            "month": 9,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1344.915581236394,
+            "cost": -515.1163609433511,
+            "sales": 1344.915581236394
+          },
+          {
+            "month": 10,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2545.743232641906,
+            "cost": -1504.9972243558018,
+            "sales": 2545.743232641906
+          },
+          {
+            "month": 11,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1517.8690689889602,
+            "cost": -717.260932957989,
+            "sales": 1517.8690689889602
+          },
+          {
+            "month": 12,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2165.998883001604,
+            "cost": -1026.543940082044,
+            "sales": 2165.998883001604
+          }
+        ],
+        "businessDetails": []
+      }
+    ],
+    "cacheVersion": "{\"toolbox\":\"3fc00f837e26c8ba3ca3beca52cbb3a13b4f9d931b4562a87e02121625799686\"}"
+  },
+  "detail": {
+    "brand": "CATERPILLAR",
+    "className": "CALZADO",
+    "year": 2026,
+    "selectionPolicy": "real-forecast-2026",
+    "source": "bigquery",
+    "table": "forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_CONSOLIDADA_TOOLBOX_CL",
+    "scenarios": [
+      {
+        "scenario": "2026E",
+        "executionDate": "2026-11-30",
+        "months": [
+          {
+            "month": 1,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1574,
+            "salesRecords": 616,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 616,
+            "realCost": -756.188618,
+            "totalSales": 5554.691847,
+            "cost": -2365.436556,
+            "sales": 1820.740089
+          },
+          {
+            "month": 2,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1499,
+            "salesRecords": 541,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 541,
+            "realCost": -767.484201,
+            "totalSales": 5312.172455,
+            "cost": -2202.345107,
+            "sales": 1826.325057
+          },
+          {
+            "month": 3,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1530,
+            "salesRecords": 572,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 572,
+            "realCost": -1112.943096,
+            "totalSales": 8354.42505,
+            "cost": -3410.128306,
+            "sales": 2702.114308
+          },
+          {
+            "month": 4,
+            "origins": [
+              "REAL",
+              "TY_ESTIMADO"
+            ],
+            "records": 1619,
+            "salesRecords": 661,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 661,
+            "realCost": -920.20916,
+            "totalSales": 6960.770086,
+            "cost": -2796.72512,
+            "sales": 2281.508616
+          },
+          {
+            "month": 5,
+            "origins": [
+              "REAL",
+              "TY_ESTIMADO"
+            ],
+            "records": 1650,
+            "salesRecords": 692,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 692,
+            "realCost": -1006.823539,
+            "totalSales": 7660.516847,
+            "cost": -3083.974719,
+            "sales": 2500.278891
+          },
+          {
+            "month": 6,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1669,
+            "salesRecords": 711,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 711,
+            "realCost": -1915.138786,
+            "totalSales": 11894.343828,
+            "cost": -5509.836616,
+            "sales": 3825.215136
+          },
+          {
+            "month": 7,
+            "origins": [
+              "REAL",
+              "TY_ESTIMADO"
+            ],
+            "records": 1654,
+            "salesRecords": 696,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 696,
+            "realCost": -829.648998,
+            "totalSales": 6484.847346,
+            "cost": -2634.30434,
+            "sales": 1942.899288
+          },
+          {
+            "month": 8,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1614,
+            "salesRecords": 656,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 656,
+            "realCost": -744.118485,
+            "totalSales": 5610.43147,
+            "cost": -2267.737811,
+            "sales": 1772.783152
+          },
+          {
+            "month": 9,
+            "origins": [
+              "REAL",
+              "TY_ESTIMADO"
+            ],
+            "records": 1484,
+            "salesRecords": 526,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 526,
+            "realCost": -479.937625,
+            "totalSales": 4606.243296,
+            "cost": -1785.656289,
+            "sales": 1213.100646
+          },
+          {
+            "month": 10,
+            "origins": [
+              "TY_ESTIMADO",
+              "REAL"
+            ],
+            "records": 1412,
+            "salesRecords": 454,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 454,
+            "realCost": -799.399445,
+            "totalSales": 6668.14213,
+            "cost": -2960.703763,
+            "sales": 1810.453866
+          },
+          {
+            "month": 11,
+            "origins": [
+              "TY_ESTIMADO"
+            ],
+            "records": 958,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 3523.92438,
+            "cost": -1535.009184,
+            "sales": null
+          },
+          {
+            "month": 12,
+            "origins": [
+              "TY_ESTIMADO"
+            ],
+            "records": 958,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 4912.32211,
+            "cost": -2086.93384,
+            "sales": null
+          }
+        ],
+        "businessDetails": [
+          {
+            "name": "BRICK & LIFE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 1424,
+                "salesRecords": 552,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 552,
+                "realCost": -332.388658,
+                "totalSales": 2632.332824,
+                "cost": -1022.93667,
+                "sales": 846.635252
+              },
+              {
+                "month": 2,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 1355,
+                "salesRecords": 483,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 483,
+                "realCost": -383.626408,
+                "totalSales": 2998.663766,
+                "cost": -1136.846552,
+                "sales": 991.630782
+              },
+              {
+                "month": 3,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 1375,
+                "salesRecords": 503,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 503,
+                "realCost": -409.575291,
+                "totalSales": 3665.509508,
+                "cost": -1254.222771,
+                "sales": 1188.200372
+              },
+              {
+                "month": 4,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 1466,
+                "salesRecords": 594,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 594,
+                "realCost": -466.783066,
+                "totalSales": 3903.454263,
+                "cost": -1421.050984,
+                "sales": 1261.974859
+              },
+              {
+                "month": 5,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 1489,
+                "salesRecords": 617,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 617,
+                "realCost": -548.115699,
+                "totalSales": 4623.489524,
+                "cost": -1679.030547,
+                "sales": 1491.3097
+              },
+              {
+                "month": 6,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 1512,
+                "salesRecords": 640,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 640,
+                "realCost": -501.680366,
+                "totalSales": 4451.200057,
+                "cost": -1662.23321,
+                "sales": 1254.238733
+              },
+              {
+                "month": 7,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 1490,
+                "salesRecords": 618,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 618,
+                "realCost": -483.93503,
+                "totalSales": 3637.610588,
+                "cost": -1334.546226,
+                "sales": 1209.44519
+              },
+              {
+                "month": 8,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 1466,
+                "salesRecords": 594,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 594,
+                "realCost": -396.533293,
+                "totalSales": 3176.51435,
+                "cost": -1132.561797,
+                "sales": 1052.575628
+              },
+              {
+                "month": 9,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 1336,
+                "salesRecords": 464,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 464,
+                "realCost": -241.81066,
+                "totalSales": 2745.065427,
+                "cost": -941.430638,
+                "sales": 708.066933
+              },
+              {
+                "month": 10,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 1264,
+                "salesRecords": 392,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 392,
+                "realCost": -242.198932,
+                "totalSales": 2594.700094,
+                "cost": -936.829806,
+                "sales": 698.437936
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "TY_ESTIMADO"
+                ],
+                "records": 872,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 2090.60477,
+                "cost": -805.645774,
+                "sales": null
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "TY_ESTIMADO"
+                ],
+                "records": 872,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 3750.735558,
+                "cost": -1503.944042,
+                "sales": null
+              }
+            ]
+          },
+          {
+            "name": "ECOMMERCE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 72,
+                "salesRecords": 22,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 22,
+                "realCost": -54.33138,
+                "totalSales": 342.217935,
+                "cost": -166.70562,
+                "sales": 114.037625
+              },
+              {
+                "month": 2,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 67,
+                "salesRecords": 17,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 17,
+                "realCost": -93.228528,
+                "totalSales": 519.802557,
+                "cost": -285.499326,
+                "sales": 168.903043
+              },
+              {
+                "month": 3,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 71,
+                "salesRecords": 21,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 21,
+                "realCost": -202.13607,
+                "totalSales": 1197.935282,
+                "cost": -602.256642,
+                "sales": 398.849296
+              },
+              {
+                "month": 4,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 71,
+                "salesRecords": 21,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 21,
+                "realCost": -128.345957,
+                "totalSales": 862.636649,
+                "cost": -380.382461,
+                "sales": 287.196011
+              },
+              {
+                "month": 5,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 77,
+                "salesRecords": 27,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 27,
+                "realCost": -183.8941,
+                "totalSales": 1275.568774,
+                "cost": -567.647976,
+                "sales": 424.867004
+              },
+              {
+                "month": 6,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 74,
+                "salesRecords": 24,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 24,
+                "realCost": -933.870703,
+                "totalSales": 4659.363625,
+                "cost": -2411.254999,
+                "sales": 1613.004271
+              },
+              {
+                "month": 7,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 76,
+                "salesRecords": 26,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 26,
+                "realCost": -106.169719,
+                "totalSales": 752.783573,
+                "cost": -353.074183,
+                "sales": 204.198393
+              },
+              {
+                "month": 8,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 69,
+                "salesRecords": 19,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 19,
+                "realCost": -108.062926,
+                "totalSales": 652.151365,
+                "cost": -299.575562,
+                "sales": 204.734081
+              },
+              {
+                "month": 9,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 71,
+                "salesRecords": 21,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 21,
+                "realCost": -31.806017,
+                "totalSales": 407.839898,
+                "cost": -176.760817,
+                "sales": 71.242036
+              },
+              {
+                "month": 10,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 71,
+                "salesRecords": 21,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 21,
+                "realCost": -252.922924,
+                "totalSales": 1903.275317,
+                "cost": -958.749918,
+                "sales": 492.497655
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "TY_ESTIMADO"
+                ],
+                "records": 50,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 622.20539,
+                "cost": -315.843292,
+                "sales": null
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "TY_ESTIMADO"
+                ],
+                "records": 50,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 599.496658,
+                "cost": -301.324362,
+                "sales": null
+              }
+            ]
+          },
+          {
+            "name": "MARKETPLACE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 36,
+                "salesRecords": 24,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 24,
+                "realCost": -40.924311,
+                "totalSales": 269.696438,
+                "cost": -94.440671,
+                "sales": 89.918988
+              },
+              {
+                "month": 2,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 36,
+                "salesRecords": 24,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 24,
+                "realCost": -41.668773,
+                "totalSales": 298.012737,
+                "cost": -133.627169,
+                "sales": 92.430489
+              },
+              {
+                "month": 3,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 36,
+                "salesRecords": 24,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 24,
+                "realCost": -157.429019,
+                "totalSales": 1140.004464,
+                "cost": -525.499857,
+                "sales": 341.100004
+              },
+              {
+                "month": 4,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 36,
+                "salesRecords": 24,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 24,
+                "realCost": -126.320374,
+                "totalSales": 845.948612,
+                "cost": -362.262632,
+                "sales": 282.760892
+              },
+              {
+                "month": 5,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 36,
+                "salesRecords": 24,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 24,
+                "realCost": -69.070983,
+                "totalSales": 513.803919,
+                "cost": -183.910687,
+                "sales": 171.421811
+              },
+              {
+                "month": 6,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 36,
+                "salesRecords": 24,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 24,
+                "realCost": -263.138105,
+                "totalSales": 1524.591742,
+                "cost": -802.447767,
+                "sales": 501.859626
+              },
+              {
+                "month": 7,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 36,
+                "salesRecords": 24,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 24,
+                "realCost": -83.943722,
+                "totalSales": 408.711038,
+                "cost": -187.202092,
+                "sales": 160.962892
+              },
+              {
+                "month": 8,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 35,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 23,
+                "realCost": -52.908972,
+                "totalSales": 267.289122,
+                "cost": -124.381842,
+                "sales": 111.303726
+              },
+              {
+                "month": 9,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 35,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 23,
+                "realCost": -21.0315,
+                "totalSales": 184.354372,
+                "cost": -77.42993,
+                "sales": 45.668192
+              },
+              {
+                "month": 10,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 36,
+                "salesRecords": 24,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 24,
+                "realCost": -90.28735,
+                "totalSales": 1003.393595,
+                "cost": -498.43386,
+                "sales": 184.766947
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "TY_ESTIMADO"
+                ],
+                "records": 12,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 330.740122,
+                "cost": -163.642648,
+                "sales": null
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "TY_ESTIMADO"
+                ],
+                "records": 12,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 273.299948,
+                "cost": -133.49494,
+                "sales": null
+              }
+            ]
+          },
+          {
+            "name": "WHOLESALE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 42,
+                "salesRecords": 18,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 18,
+                "realCost": -328.544269,
+                "totalSales": 2310.44465,
+                "cost": -1081.353595,
+                "sales": 770.148224
+              },
+              {
+                "month": 2,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 41,
+                "salesRecords": 17,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 17,
+                "realCost": -248.960492,
+                "totalSales": 1495.693395,
+                "cost": -646.37206,
+                "sales": 573.360743
+              },
+              {
+                "month": 3,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 48,
+                "salesRecords": 24,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 24,
+                "realCost": -343.802716,
+                "totalSales": 2350.975796,
+                "cost": -1028.149036,
+                "sales": 773.964636
+              },
+              {
+                "month": 4,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 46,
+                "salesRecords": 22,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 22,
+                "realCost": -198.759763,
+                "totalSales": 1348.730562,
+                "cost": -633.029043,
+                "sales": 449.576854
+              },
+              {
+                "month": 5,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 48,
+                "salesRecords": 24,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 24,
+                "realCost": -205.742757,
+                "totalSales": 1247.65463,
+                "cost": -653.385509,
+                "sales": 412.680376
+              },
+              {
+                "month": 6,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 47,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 23,
+                "realCost": -216.449612,
+                "totalSales": 1259.188404,
+                "cost": -633.90064,
+                "sales": 456.112506
+              },
+              {
+                "month": 7,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 52,
+                "salesRecords": 28,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 28,
+                "realCost": -155.600527,
+                "totalSales": 1685.742147,
+                "cost": -759.481839,
+                "sales": 368.292813
+              },
+              {
+                "month": 8,
+                "origins": [
+                  "REAL",
+                  "TY_ESTIMADO"
+                ],
+                "records": 44,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 20,
+                "realCost": -186.613294,
+                "totalSales": 1514.476633,
+                "cost": -711.21861,
+                "sales": 404.169717
+              },
+              {
+                "month": 9,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 42,
+                "salesRecords": 18,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 18,
+                "realCost": -185.289448,
+                "totalSales": 1268.983599,
+                "cost": -590.034904,
+                "sales": 388.123485
+              },
+              {
+                "month": 10,
+                "origins": [
+                  "TY_ESTIMADO",
+                  "REAL"
+                ],
+                "records": 41,
+                "salesRecords": 17,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 17,
+                "realCost": -213.990239,
+                "totalSales": 1166.773124,
+                "cost": -566.690179,
+                "sales": 434.751328
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "TY_ESTIMADO"
+                ],
+                "records": 24,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 480.374098,
+                "cost": -249.87747,
+                "sales": null
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "TY_ESTIMADO"
+                ],
+                "records": 24,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 288.789946,
+                "cost": -148.170496,
+                "sales": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "scenario": "2026FR",
+        "executionDate": "2026-11-30",
+        "months": [
+          {
+            "month": 1,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 2,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 3,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 4,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 5,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 6,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 7,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 8,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 9,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 10,
+            "origins": [],
+            "records": 0,
+            "salesRecords": 0,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": null,
+            "cost": null,
+            "sales": null
+          },
+          {
+            "month": 11,
+            "origins": [
+              "FORECAST"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1526.7535543957572,
+            "cost": -624.1751202426141,
+            "sales": 1526.7535543957572
+          },
+          {
+            "month": 12,
+            "origins": [
+              "FORECAST"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2026.387657751247,
+            "cost": -840.5871342963109,
+            "sales": 2026.387657751247
+          }
+        ],
+        "businessDetails": [
+          {
+            "name": "BRICK & LIFE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 2,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 3,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 4,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 5,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 6,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 7,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 8,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 9,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 10,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "FORECAST"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 791.3913569459629,
+                "cost": -278.45760290770306,
+                "sales": 791.3913569459629
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "FORECAST"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 1273.4585138207988,
+                "cost": -485.755673671659,
+                "sales": 1273.4585138207988
+              }
+            ]
+          },
+          {
+            "name": "ECOMMERCE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 2,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 3,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 4,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 5,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 6,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 7,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 8,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 9,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 10,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "FORECAST"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 306.772121556816,
+                "cost": -138.886757742048,
+                "sales": 306.772121556816
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "FORECAST"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 332.0571092295629,
+                "cost": -162.87822458382598,
+                "sales": 332.0571092295629
+              }
+            ]
+          },
+          {
+            "name": "MARKETPLACE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 2,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 3,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 4,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 5,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 6,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 7,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 8,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 9,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 10,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "FORECAST"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 177.594940278,
+                "cost": -90.261511568738,
+                "sales": 177.594940278
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "FORECAST"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 308.60818847144697,
+                "cost": -141.370023311247,
+                "sales": 308.60818847144697
+              }
+            ]
+          },
+          {
+            "name": "WHOLESALE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 2,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 3,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 4,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 5,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 6,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 7,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 8,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 9,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 10,
+                "origins": [],
+                "records": 0,
+                "salesRecords": 0,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": null,
+                "cost": null,
+                "sales": null
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "FORECAST"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 250.99513561497798,
+                "cost": -116.56924802412499,
+                "sales": 250.99513561497798
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "FORECAST"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 112.263846229438,
+                "cost": -50.583212729579,
+                "sales": 112.263846229438
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "scenario": "2026_E",
+        "executionDate": "2026-11-30",
+        "months": [
+          {
+            "month": 1,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1820.740089,
+            "cost": -756.188618,
+            "sales": 1820.740089
+          },
+          {
+            "month": 2,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1826.325057,
+            "cost": -767.484201,
+            "sales": 1826.325057
+          },
+          {
+            "month": 3,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2702.114308,
+            "cost": -1112.943096,
+            "sales": 2702.114308
+          },
+          {
+            "month": 4,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2281.508616,
+            "cost": -920.20916,
+            "sales": 2281.508616
+          },
+          {
+            "month": 5,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2500.278891,
+            "cost": -1006.823539,
+            "sales": 2500.278891
+          },
+          {
+            "month": 6,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 3825.215136,
+            "cost": -1915.138786,
+            "sales": 3825.215136
+          },
+          {
+            "month": 7,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1942.899288,
+            "cost": -829.648998,
+            "sales": 1942.899288
+          },
+          {
+            "month": 8,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1772.783152,
+            "cost": -742.533971,
+            "sales": 1772.783152
+          },
+          {
+            "month": 9,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1344.9155812363938,
+            "cost": -515.1163609433511,
+            "sales": 1344.9155812363938
+          },
+          {
+            "month": 10,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2545.7432326419057,
+            "cost": -1504.9972243558018,
+            "sales": 2545.7432326419057
+          },
+          {
+            "month": 11,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 1517.8690689889602,
+            "cost": -717.260932957989,
+            "sales": 1517.8690689889602
+          },
+          {
+            "month": 12,
+            "origins": [
+              "VENTAS_PRESUPUESTO"
+            ],
+            "records": 49,
+            "salesRecords": 49,
+            "nullRecords": 0,
+            "nullCostRecords": 0,
+            "realRecords": 0,
+            "realCost": null,
+            "totalSales": 2165.9988830016046,
+            "cost": -1026.543940082044,
+            "sales": 2165.9988830016046
+          }
+        ],
+        "businessDetails": [
+          {
+            "name": "BRICK & LIFE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 846.635252,
+                "cost": -332.388658,
+                "sales": 846.635252
+              },
+              {
+                "month": 2,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 991.630782,
+                "cost": -383.626408,
+                "sales": 991.630782
+              },
+              {
+                "month": 3,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 1188.200372,
+                "cost": -409.575291,
+                "sales": 1188.200372
+              },
+              {
+                "month": 4,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 1261.974859,
+                "cost": -466.783066,
+                "sales": 1261.974859
+              },
+              {
+                "month": 5,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 1491.3097,
+                "cost": -548.115699,
+                "sales": 1491.3097
+              },
+              {
+                "month": 6,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 1254.238733,
+                "cost": -501.680366,
+                "sales": 1254.238733
+              },
+              {
+                "month": 7,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 1209.44519,
+                "cost": -483.93503,
+                "sales": 1209.44519
+              },
+              {
+                "month": 8,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 1052.575628,
+                "cost": -396.533293,
+                "sales": 1052.575628
+              },
+              {
+                "month": 9,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 822.630287761394,
+                "cost": -260.792926468351,
+                "sales": 822.630287761394
+              },
+              {
+                "month": 10,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 850.889486055207,
+                "cost": -365.77733676910293,
+                "sales": 850.889486055207
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 857.50776329776,
+                "cost": -382.00151790995096,
+                "sales": 857.50776329776
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 20,
+                "salesRecords": 20,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 1467.1853787328291,
+                "cost": -670.0785244247328,
+                "sales": 1467.1853787328291
+              }
+            ]
+          },
+          {
+            "name": "ECOMMERCE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 114.037625,
+                "cost": -54.33138,
+                "sales": 114.037625
+              },
+              {
+                "month": 2,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 168.903043,
+                "cost": -93.228528,
+                "sales": 168.903043
+              },
+              {
+                "month": 3,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 398.849296,
+                "cost": -202.13607,
+                "sales": 398.849296
+              },
+              {
+                "month": 4,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 287.196011,
+                "cost": -128.345957,
+                "sales": 287.196011
+              },
+              {
+                "month": 5,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 424.867004,
+                "cost": -183.8941,
+                "sales": 424.867004
+              },
+              {
+                "month": 6,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 1613.004271,
+                "cost": -933.870703,
+                "sales": 1613.004271
+              },
+              {
+                "month": 7,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 204.198393,
+                "cost": -106.169719,
+                "sales": 204.198393
+              },
+              {
+                "month": 8,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 204.734081,
+                "cost": -106.478412,
+                "sales": 204.734081
+              },
+              {
+                "month": 9,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 74.84928100000002,
+                "cost": -34.358151,
+                "sales": 74.84928100000002
+              },
+              {
+                "month": 10,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 796.303584960624,
+                "cost": -555.910411960624,
+                "sales": 796.303584960624
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 271.51291732814997,
+                "cost": -132.08102454511499,
+                "sales": 271.51291732814997
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 23,
+                "salesRecords": 23,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 325.1891830432,
+                "cost": -161.050751857035,
+                "sales": 325.1891830432
+              }
+            ]
+          },
+          {
+            "name": "MARKETPLACE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 89.918988,
+                "cost": -40.924311,
+                "sales": 89.918988
+              },
+              {
+                "month": 2,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 92.430489,
+                "cost": -41.668773,
+                "sales": 92.430489
+              },
+              {
+                "month": 3,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 341.100004,
+                "cost": -157.429019,
+                "sales": 341.100004
+              },
+              {
+                "month": 4,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 282.760892,
+                "cost": -126.320374,
+                "sales": 282.760892
+              },
+              {
+                "month": 5,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 171.421811,
+                "cost": -69.070983,
+                "sales": 171.421811
+              },
+              {
+                "month": 6,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 501.859626,
+                "cost": -263.138105,
+                "sales": 501.859626
+              },
+              {
+                "month": 7,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 160.962892,
+                "cost": -83.943722,
+                "sales": 160.962892
+              },
+              {
+                "month": 8,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 111.303726,
+                "cost": -52.908972,
+                "sales": 111.303726
+              },
+              {
+                "month": 9,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 31.132886,
+                "cost": -6.496194,
+                "sales": 31.132886
+              },
+              {
+                "month": 10,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 543.4332411017999,
+                "cost": -448.9536441018,
+                "sales": 543.4332411017999
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 186.7830043422,
+                "cost": -110.04774881000301,
+                "sales": 186.7830043422
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 5,
+                "salesRecords": 5,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 261.1430755584,
+                "cost": -145.631320516316,
+                "sales": 261.1430755584
+              }
+            ]
+          },
+          {
+            "name": "WHOLESALE",
+            "months": [
+              {
+                "month": 1,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 770.148224,
+                "cost": -328.544269,
+                "sales": 770.148224
+              },
+              {
+                "month": 2,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 573.360743,
+                "cost": -248.960492,
+                "sales": 573.360743
+              },
+              {
+                "month": 3,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 773.964636,
+                "cost": -343.802716,
+                "sales": 773.964636
+              },
+              {
+                "month": 4,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 449.576854,
+                "cost": -198.759763,
+                "sales": 449.576854
+              },
+              {
+                "month": 5,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 412.680376,
+                "cost": -205.742757,
+                "sales": 412.680376
+              },
+              {
+                "month": 6,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 456.112506,
+                "cost": -216.449612,
+                "sales": 456.112506
+              },
+              {
+                "month": 7,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 368.292813,
+                "cost": -155.600527,
+                "sales": 368.292813
+              },
+              {
+                "month": 8,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 404.169717,
+                "cost": -186.613294,
+                "sales": 404.169717
+              },
+              {
+                "month": 9,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 416.303126475,
+                "cost": -213.469089475,
+                "sales": 416.303126475
+              },
+              {
+                "month": 10,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 355.11692052427503,
+                "cost": -134.355831524275,
+                "sales": 355.11692052427503
+              },
+              {
+                "month": 11,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 202.06538402085,
+                "cost": -93.13064169292,
+                "sales": 202.06538402085
+              },
+              {
+                "month": 12,
+                "origins": [
+                  "VENTAS_PRESUPUESTO"
+                ],
+                "records": 1,
+                "salesRecords": 1,
+                "nullRecords": 0,
+                "nullCostRecords": 0,
+                "realRecords": 0,
+                "realCost": null,
+                "totalSales": 112.48124566717499,
+                "cost": -49.78334328396,
+                "sales": 112.48124566717499
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "cacheVersion": "{\"toolbox\":\"3fc00f837e26c8ba3ca3beca52cbb3a13b4f9d931b4562a87e02121625799686\"}"
+  }
+}
