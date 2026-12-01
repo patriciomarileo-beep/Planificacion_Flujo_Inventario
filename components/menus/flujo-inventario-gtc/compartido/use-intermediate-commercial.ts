@@ -21,5 +21,5 @@ export function useIntermediateCommercial(scope: GtcHistoryFilters, snapshot: Ob
             return { distribution: null, error: 'Insumos comerciales inválidos o precisión monetaria no verificable; no se sustituyen por cero.' };
         }
     }, [active, snapshot, toolbox.response, prospective]);
-    return { distribution: prepared.distribution, loading: active && toolbox.loading, error: toolbox.error ?? prepared.error };
+    return { source: toolbox.response, scenario: toolbox.scenario, distribution: prepared.distribution, loading: active && toolbox.loading, error: toolbox.error ?? prepared.error };
 }

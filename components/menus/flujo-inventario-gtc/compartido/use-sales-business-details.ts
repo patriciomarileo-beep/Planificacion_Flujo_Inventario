@@ -47,7 +47,9 @@ export function useSalesBusinessDetails(expanded: boolean, source: ToolboxSalesR
   const boundary = previousMonthBoundary();
   const paired=source?.selectionPolicy==='real-forecast-2026'?v2CommercialBusinessValues(source,response):null;
   const warning=paired&&response?Object.entries(paired.states).filter(([,s])=>!s.available).map(([month,s])=>month+': '+s.reason).join(' '):null;
-  return { rows: paired?paired.sales:toolboxScenarioSalesBreakdown(combined, scenario, source?.year ?? 0, boundary),
+  return { response: response && planningDataCache.isCurrent(response.cacheVersion, 'toolbox') ? response : null,
+    readError: error,
+    rows: paired?paired.sales:toolboxScenarioSalesBreakdown(combined, scenario, source?.year ?? 0, boundary),
     costs: paired?paired.costs:toolboxScenarioCostBreakdown(combined, scenario, source?.year ?? 0, boundary),
     loading: expanded && (!source || (!response && !error)), error:error??warning,
     retry: () => { setFailure(null); setAttempt(value => value + 1); } };

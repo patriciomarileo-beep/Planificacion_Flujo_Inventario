@@ -9,6 +9,7 @@ import { jointProjectedReceipts } from './intermediate-receipt-presentation';
 import type { ReceiptScenarioAnchor } from './intermediate-receipt-anchor';
 import { selectedCommercialCoverage } from './intermediate-commercial-distribution';
 import { useIntermediateCommercial } from './use-intermediate-commercial';
+import { useIntermediateBusinesses } from './use-intermediate-businesses';
 import { ReplenishmentIncomeSummary } from './replenishment-income-summary';
 import { InventoryTargetSummary } from './inventory-target-summary';
 import { intermediateInventoryTargets } from './intermediate-inventory-target';
@@ -59,6 +60,7 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
   const commercialError=projected?null:read.error;
   const state=commercialError?'error':commercialLoading?'loading':'ready';
   const commercial=useIntermediateCommercial(scope,finance.snapshot,true);
+  const business=useIntermediateBusinesses(scope,finance.snapshot,commercial,disclosures.sales||disclosures.margin||disclosures.cost,finance.loading,finance.error);
     const anchorCurrent=receiptScenario&&planningDataCache.isCurrent(JSON.stringify({history:receiptScenario.historyVersion}),'history')?receiptScenario:null;
   const automaticAnchor=useMemo(()=>finance.snapshot?baseReceiptAnchor(finance.snapshot,anchorCurrent):null,[finance.snapshot,anchorCurrent]);
   const projectedReceipts=useMemo(()=>finance.snapshot&&scope.year===2026?jointProjectedReceipts(finance.snapshot,automaticAnchor):null,[finance.snapshot,automaticAnchor,scope.year]);
@@ -77,10 +79,10 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
       || commercial.loading || commercial.error) return null;
     return createIntermediatePlanningAdapter({
       context: {brand:scope.brand,className:scope.className,year:scope.year},
-      catalog: analysisCatalog, finance, commercial, state: 'ready', projectedReceipts, replenishment, coverageHorizon,
+      catalog: analysisCatalog, finance, commercial, business, state: 'ready', projectedReceipts, replenishment, coverageHorizon,
     });
   }, [analysisCatalog,scope.brand,scope.className,scope.year,finance.snapshot,finance.loading,finance.error,
-    commercial.distribution,commercial.loading,commercial.error,projectedReceipts,replenishment,coverageHorizon]);
+    commercial.distribution,commercial.loading,commercial.error,business,projectedReceipts,replenishment,coverageHorizon]);
   const inventoryTargets=useMemo(()=>intermediateInventoryTargets(finance.snapshot,commercial.distribution,replenishment,scope),
     [finance.snapshot,commercial.distribution,replenishment,scope]);
   const simulated=!!replenishment?.months.length;
@@ -89,7 +91,7 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
     &&replenishment.months.every(m=>m.rows.some(r=>r.id===g.id&&r.state==='provisional'))).length??0;
   const hasProjected=!!commercial.distribution?.months.some(m=>m.mode==='estimated');
   const rows=assembleIntermediatePlanningRows({scope,data,state,error:commercialError,finance,commercial,
-    projectedReceipts,replenishment,coverageHorizon,
+    projectedReceipts,replenishment,coverageHorizon,business,
     disclosures:{...disclosures,toggle:id=>setDisclosures(s=>({...s,[id]:!s[id]}))}});
   const annualSummary=useMemo(()=>scope.year===2026&&scope.collection===GTC_ALL&&scope.gender!==GTC_ALL&&!typeAnalysis?.visible
     ?intermediateSummary({scope,adapter:analysisAdapter,loading:finance.loading||commercial.loading||(!finance.snapshot&&!finance.error)||(!commercial.distribution&&!commercial.error),error:finance.error||commercial.error}):null,
@@ -102,6 +104,7 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
   const retry=()=>{if(finance.active)finance.retry();else read.retry();};
   const compactHeader=scope.year===2026&&scope.collection===GTC_ALL&&scope.gender!==GTC_ALL;
   const methodology=<>
+        {compactHeader&&<p>Por negocio: enero–septiembre conserva registros comerciales observados. Octubre–diciembre utiliza una única matriz GT/Negocio proporcional a la composición mensual general de Toolbox, con participaciones independientes de venta y costo. Atribución estimada y provisional; Género agrega los Tipos compatibles. Los pendientes, revisiones y universos se conservan en la procedencia de cada celda.</p>}
         <p>{scope.brand} · {scope.className===TOTAL_BRAND_VALUE?'Total marca':scope.className} · {label}</p>
         {scope.year===2026&&<p className={styles.planFootnote}><strong>{BASE_PLANNING_NOTICE}</strong>. Histórico hasta septiembre; propuesta de ingresos mínimos y adicionales por cobertura futura de referencia, con ajustes futuros cero supuestos. Revisiones identificadas; sin instantánea inmutable entre recargas.</p>}
         <p>Vista por {level} · {hasProjected?"Datos observados y estimaciones identificadas":"Datos comerciales observados"} · Solo lectura</p>

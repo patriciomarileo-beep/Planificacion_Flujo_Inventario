@@ -2,6 +2,7 @@ import type { MonthlyValueCell } from './monthly-planning-grid';
 
 /** Presentation only: describe the cell's own evidence, never infer amounts or replace missing data. */
 export function planningCellExplanation(cell: MonthlyValueCell, concept: string, totalTypes?: number): string {
+  if (cell.tooltipExplanation !== undefined) return cell.tooltipExplanation;
   const p = cell.provenance, valid = typeof cell.value === 'number' && Number.isFinite(cell.value);
   if (concept === 'variation' && cell.warning) return cell.warning;
   if (concept === 'gmroi' && cell.warning) return cell.warning;

@@ -28,6 +28,8 @@ export interface MonthlyValueCell {
   unit?: 'money' | 'percent' | 'margin' | 'days' | 'ratio';
   dayDecimals?: 0 | 2;
   provenance: string;
+  /** Optional presentation text for attributed business cells; existing financial explanations keep their default behavior. */
+  tooltipExplanation?: string;
   emptyLabel?: string;
   availability?: 'observed' | 'calculated' | 'not-connected' | 'no-records' | 'loading' | 'source-error' | 'invalid' | 'not-calculable' | 'partial' | 'provisional';
   warning?: string;
@@ -49,6 +51,8 @@ export interface MonthlyReferenceRow {
   semester?: SemesterRule;
   attributes?: DataAttributes;
   hierarchy?: boolean;
+  /** Presentation metadata; never used as a financial key or to reconcile source records. */
+  business?: { originalName: string | null; warning?: string };
 }
 export interface MonthlyGridRow {
   id: string;
@@ -174,6 +178,7 @@ function PlanningCellProvenance({ rows, year }: { rows: MonthlyGridRow[]; year: 
     <summary>Procedencia completa de las celdas</summary>
     <p>Los tooltips muestran un resumen. Aquí se conservan las advertencias, fuentes y revisiones originales, aunque estén desactivados.</p>
     {rows.flatMap(row => [row, ...(row.breakdown ?? [])]).map(row => <details key={row.id}><summary>{row.label}</summary>
+      {'business' in row && row.business && <p>Nombre original del Negocio: {row.business.originalName ?? 'Sin negocio informado'}.{row.business.warning && ' ' + row.business.warning}</p>}
       {[...row.cells.map((cell, i) => ({ label: MONTHS[i] + ' ' + year, cell })), ...([1, 2, 'year'] as const).map(period => ({ label: period === 'year' ? 'TOTAL ' + year : 'H' + period + ' ' + year, cell: row.periodCells?.[period] ?? periodValueCell(row.semester, period) }))]
         .map(({ label, cell }) => cell?.kind === 'value' ? <p key={label}><strong>{label}.</strong> {[cell.status, cell.warning, cell.provenance].filter(Boolean).join(' · ')}</p> : null)}
     </details>)}

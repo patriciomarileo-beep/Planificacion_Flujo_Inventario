@@ -22,6 +22,7 @@ import { planningSheetState } from '../compartido/planning-sheet-state';
 import headerStyles from '../compartido/planning-sheet-header.module.css';
 import type { GeneralSummaryBinding } from '../compartido/planning-financial-summary-source';
 import { MonthlyPlanningGrid, periodValueCell } from '../compartido/monthly-planning-grid';
+import { presentBusinessRows } from '../compartido/planning-business-presentation';
 import type { MonthlyGridCell, MonthlyGridRow, MonthlyReferenceRow, MonthlyValueCell } from '../compartido/monthly-planning-grid';
 import { PlanningHistoryRows } from '../compartido/planning-history-rows';
 import { ToolboxReferenceRow } from '../compartido/toolbox-reference-row';
@@ -177,11 +178,13 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
 
   const value = (amount: number | null | undefined, provenance: string, extra: Partial<MonthlyValueCell> = {}): MonthlyValueCell =>
     ({ kind: 'value', value: amount, provenance, ...extra });
-  const businessRows = (field: BusinessField): MonthlyReferenceRow[] => businessNames.map(name => {
+  const businessRows = (field: BusinessField): MonthlyReferenceRow[] => {
+    const shared = year===2026&&props.historicalRatioScope?.year===2026&&!reconstruction&&!local&&!prepared;
+    const result: MonthlyReferenceRow[] = businessNames.map(name => {
     const concept = field === 'sales' ? 'Venta neta' : field === 'cost' ? 'Salidas a costo' : 'Margen';
     const series = (column: 'sales' | 'cost') => rows.map(row => ({ month: row.month,
       value: businessFigures(`${row.year}-${row.month}`).find(entry => entry.name === name)![column] }));
-    return { id: JSON.stringify([field + '-business', name]), label: name ?? 'Sin negocio informado', hierarchy: true,
+    return { id: JSON.stringify([field + '-business', name]), label: name ?? 'Sin negocio informado', hierarchy: true, ...(shared ? {business:{originalName:name}} : {}),
       description: `${concept} por negocio. Editar un mes actualiza el total mensual y los saldos posteriores.`,
       note: local ? field === 'cost' ? 'Calculado · Plan local' : 'Planificado · Editable' : 'Editable por mes', months: rows.map(row => row.month),
       attributes: { 'data-business-detail': name ?? '__MISSING__', 'data-business-indicator': field },
@@ -211,7 +214,9 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       semester: field === 'margin' ? { rule: 'margin', sales: series('sales'), cost: series('cost') }
         : { rule: 'sum', values: series(field) },
     };
-  });
+    });
+    return shared ? presentBusinessRows(result) : result;
+  };
   const gridRows: MonthlyGridRow[] = [
     { id: 'sales', label: 'Venta neta proyectada', unit: local ? 'Planificado · MM CLP' : 'Total · MM CLP', kind: 'editable', groupStart: 'commercial', emphasis: 'sales',
       disclosure: local && !businessNames.length ? undefined : { expanded: showBusinessDetails, onToggle: () => setShowBusinessDetails(current => !current), label: 'Desplegar detalle de Venta neta proyectada por NEGOCIO_DETALLE' },

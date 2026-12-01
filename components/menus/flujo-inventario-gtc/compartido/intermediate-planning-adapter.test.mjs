@@ -92,10 +92,13 @@ test('foreign contexts, incompatible revisions and expired cached results cannot
  assert.throws(()=>v.indicator('sales',{kind:'month',year:2025,month:12}));
  time=Date.parse(f.s.expiresAt)+1;assert.throws(()=>a.read(v.scope));assert.throws(()=>v.indicator('sales',{kind:'month',year:2026,month:12}));
 });
-test('existing business disclosures still render unchanged and call the supplied toggle',async()=>{
+test('business disclosures preserve financial content by original ID with shared visual labels and supplied toggle',async()=>{
  const f=await capturedIntermediateContext(),s=scope(f,'MUJER','BOTIN'),calls=[],controls={sales:true,cost:true,margin:true,toggle:id=>calls.push(id)};
  const rows=assembleIntermediatePlanningRows({...f.input,scope:s,data:observedPlanningHistory(f.s,s),disclosures:controls,now:f.now});
- assert.deepEqual(serial(rows),serial(await legacyIntermediateRows(f,s,controls)));
+ const old=await legacyIntermediateRows(f,s,controls);
+ const financial=values=>serial(values.map(r=>({...r,breakdown:r.breakdown?.map(({label,hierarchy,business,...data})=>data).sort((a,b)=>a.id.localeCompare(b.id))})));
+ assert.deepEqual(financial(rows),financial(old));
+ for(const parent of rows)for(const child of parent.breakdown??[]){assert.equal(child.hierarchy,true);assert.equal(child.label,child.business.originalName==='BRICK & MORTAR'?'BRICK & LIFE':child.business.originalName??'Sin negocio informado');}
  rows.find(r=>r.id==='sales').disclosure.onToggle();assert.deepEqual(calls,['sales']);
 });
 test('missing reconstruction never becomes zero and original loading/error states remain intact',async()=>{

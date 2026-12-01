@@ -8,6 +8,9 @@ import { connectIntermediateVariationRows, intermediateSalesVariation } from './
 import { connectIntermediateCommercialGmroi, intermediateCommercialGmroi } from './intermediate-commercial-gmroi';
 import { connectIntermediateCoverageRows, intermediateCoverageDays } from './planning-coverage-adapter';
 import { observedBusinessRows } from './observed-inventory-presentation';
+import { presentPlanningBusinessRows } from './planning-business-presentation';
+import { intermediateBusinessRows } from './intermediate-business-presentation';
+import type { IntermediateBusinessPresentation } from './intermediate-business-session';
 import { observedPlanningHistory, validateObservedPlanningSnapshot } from './observed-inventory-planning';
 import { selectedIntermediateCommercial } from './intermediate-commercial-distribution';
 import { intermediateInventoryTargets } from './intermediate-inventory-target';
@@ -38,6 +41,7 @@ export interface IntermediateAssemblyInput {
   replenishment: JointReplenishment | null;
   coverageHorizon: ReturnType<typeof auxiliaryCoverageCosts> | null;
   disclosures?: ObservedBusinessDisclosures;
+  business?: IntermediateBusinessPresentation;
   now?: number;
 }
 const closedDisclosures: ObservedBusinessDisclosures = { sales: false, margin: false, cost: false, toggle: () => {} };
@@ -54,7 +58,10 @@ export function assembleIntermediatePlanningRows(input: IntermediateAssemblyInpu
   const coverage = connectIntermediateCoverageRows(gmroi, snapshot, distribution, replenishment, scope, coverageHorizon, now);
   // Keep the prospective disclosure boundary identical to the existing sheet.
   const businessSnapshot = snapshot ? { ...snapshot, commercialBusinesses: snapshot.commercialBusinesses.filter(r => r.month <= 9) } : null;
-  return observedBusinessRows(coverage, scope, businessSnapshot, input.disclosures ?? closedDisclosures);
+  const businessRows = input.business
+    ? intermediateBusinessRows(coverage, scope, businessSnapshot, input.disclosures ?? closedDisclosures, input.business, distribution?.revision ?? null)
+    : observedBusinessRows(coverage, scope, businessSnapshot, input.disclosures ?? closedDisclosures);
+  return scope.year===2026&&scope.collection===GTC_ALL&&scope.gender!==GTC_ALL ? presentPlanningBusinessRows(businessRows) : businessRows;
 }
 
 export type IntermediateIndicatorPeriod = { kind: 'month'; year: number; month: number }

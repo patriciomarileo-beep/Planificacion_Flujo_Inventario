@@ -90,10 +90,10 @@ export function connectObservedInventoryRows(rows:MonthlyGridRow[],scope:GtcHist
 }
 export interface ObservedBusinessDisclosures {sales:boolean;margin:boolean;cost:boolean;toggle:(id:'sales'|'margin'|'cost')=>void}
 /** Reuse the existing three business disclosures with observed business measures from the same read. */
-export function observedBusinessRows(rows:MonthlyGridRow[],scope:GtcHistoryFilters,s:ObservedPlanningSnapshot|null,controls:ObservedBusinessDisclosures):MonthlyGridRow[] {
+export function observedBusinessRows(rows:MonthlyGridRow[],scope:GtcHistoryFilters,s:ObservedPlanningSnapshot|null,controls:ObservedBusinessDisclosures,businessNames?:readonly(string|null)[]):MonthlyGridRow[] {
   if(!s)return rows;
   const match=(v:string|null,encoded:string)=>encoded===GTC_ALL||JSON.stringify(v)===encoded;
-  const names=[...new Set(s.commercialBusinesses.filter(r=>match(r.gender,scope.gender)&&match(r.type,scope.type)).map(r=>r.business??null))];
+  const names=businessNames??[...new Set(s.commercialBusinesses.filter(r=>match(r.gender,scope.gender)&&match(r.type,scope.type)).map(r=>r.business??null))];
   return rows.map(row=>{
     if(!['sales','margin','cost'].includes(row.id))return row;
     const id=row.id as 'sales'|'margin'|'cost';
@@ -101,7 +101,7 @@ export function observedBusinessRows(rows:MonthlyGridRow[],scope:GtcHistoryFilte
       breakdown:controls[id]?names.map(name=>{
         const data=observedPlanningHistory(s,scope,name),values=data.rows.map(m=>({month:m.month,value:m[id]}));
         const spec:SemesterRule=id==='margin'?{rule:'margin',sales:data.rows.map(m=>({month:m.month,value:m.sales})),cost:data.rows.map(m=>({month:m.month,value:m.cost}))}:{rule:'sum',values};
-        return {id:JSON.stringify([id,name]),label:name??'Sin negocio informado',cells:data.rows.map(m=>({kind:'value' as const,context:'segment' as const,value:m[id],unit:id==='margin'?'margin' as const:'money' as const,availability:m[id]===null?'no-records' as const:'observed' as const,emptyLabel:'—',focusable:true,provenance:'Importe comercial observado por Negocio; no distribuye inventario. '+s.sources.commercial.table+' · versión '+s.sources.commercial.version+' · '+m.month+'/2026.'})),
+        return {id:JSON.stringify([id,name]),label:name??'Sin negocio informado',...(scope.year===2026&&scope.collection===GTC_ALL&&scope.gender!==GTC_ALL?{business:{originalName:name}}:{}),cells:data.rows.map(m=>({kind:'value' as const,context:'segment' as const,value:m[id],unit:id==='margin'?'margin' as const:'money' as const,availability:m[id]===null?'no-records' as const:'observed' as const,emptyLabel:'—',focusable:true,provenance:'Importe comercial observado por Negocio; no distribuye inventario. '+s.sources.commercial.table+' · versión '+s.sources.commercial.version+' · '+m.month+'/2026.'})),
           periodCells:Object.fromEntries(([1,2,'year'] as const).map(p=>{const total=p==='year'?calculateAnnual(spec):calculateSemester(spec,p);return [p,{kind:'value' as const,context:'segment' as const,value:total.value,unit:id==='margin'?'margin' as const:'money' as const,emptyLabel:total.status==='partial'?'Parcial':'—',availability:total.status==='available'?'calculated' as const:'partial' as const,provenance:total.description,focusable:true}];}))};
       }):[]};
   });
