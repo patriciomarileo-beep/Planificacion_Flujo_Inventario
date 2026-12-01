@@ -22,6 +22,13 @@ interface BrandMonthRow extends HistoryDaysQueryEvidence {
 
 const amount = (value: number | null) => Number(value ?? 0);
 
+export function classHistoryCalendars(result: BrandMonthRow[], year: number, historySource?: HistorySourceVersion) {
+  return [...new Set(result.map(row => row.className))].map(className => ({ className,
+    rows: consolidateHistory(result.filter(row => row.className === className), year,
+      { allBrands: false, allClasses: false }, historySource).rows,
+  }));
+}
+
 export function consolidateHistory(result: BrandMonthRow[], year: number, filters: { allBrands: boolean; allClasses: boolean }, historySource?: HistorySourceVersion) {
   const brands = [...new Set(result.map((row) => row.brand))].sort((a, b) => a.localeCompare(b, 'es-CL'));
   const contributingBrands = brands.filter((brand) => result.some((row) => row.brand === brand && Number(row.signalRows) > 0));

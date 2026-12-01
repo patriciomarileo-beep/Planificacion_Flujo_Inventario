@@ -111,6 +111,7 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   const stockCache = useRef(new Map<string, StockComposition>());
   const versionError = usePlanningCacheUpdates(tab === 'planning');
   const historyRevision = usePlanningRevision('history');
+  const catalogSourceRevision = usePlanningRevision('all');
   const [receiptScenario,setReceiptScenario]=useState<ReceiptScenarioAnchor|null>(null);
   const observedInventoryCache=useMemo(()=>createObservedPlanningCache(),[]);
   const intermediateHistoryCache = useMemo<GtcHistoryCache>(()=>new Map(),[historyRevision]);
@@ -225,7 +226,7 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   }, [catalog, brand, className, allClassName, historyYear, isAllBrands, isAllClasses, selectedIndividualBrand, selectedClass, selectedYear, tab]);
 
   useEffect(() => {
-    if (catalog !== null && catalogRevision === historyRevision) return;
+    if (catalog !== null && catalogRevision === catalogSourceRevision) return;
     const controller = new AbortController();
     setCatalogLoading(catalog === null);
     setCatalogError(null);
@@ -236,13 +237,13 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
         if (body.source !== 'bigquery' || !Array.isArray(body.combinations)) throw new Error('Catalogo de filtros invalido.');
         return body.combinations as HistoryOption[];
       })
-      .then((options) => { if (!controller.signal.aborted) { setCatalog(options); setCatalogRevision(historyRevision); } })
+      .then((options) => { if (!controller.signal.aborted) { setCatalog(options); setCatalogRevision(catalogSourceRevision); } })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setCatalogError(error instanceof Error ? error.message : 'Error de conexion con BigQuery.');
       })
       .finally(() => { if (!controller.signal.aborted) setCatalogLoading(false); });
     return () => controller.abort();
-  }, [catalog, catalogRevision, historyRevision]);
+  }, [catalog, catalogRevision, catalogSourceRevision]);
 
   useEffect(() => {
     if (tab !== 'history' || !catalog || !selectedBrand || !selectedClass || !selectedYear) return;

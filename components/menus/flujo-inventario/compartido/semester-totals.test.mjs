@@ -32,8 +32,8 @@ test('margin uses aggregated sales and cost, not an average of monthly percentag
 test('variation uses the semester plan and reference totals, with zero-denominator protection',()=>{
   const spec={rule:'variation',sales:points([110,330,0,0,0,0,0,0,0,0,0,0]),reference:points([100,300,0,0,0,0,0,0,0,0,0,0])};
   assert.ok(Math.abs(calculateSemester(spec,1).value-10)<1e-10);
-  assert.equal(calculateSemester(spec,2).value,null);
-  assert.equal(calculateSemester(spec,2).status,'not-calculable');
+  assert.equal(calculateSemester(spec,2).value,0);
+  assert.equal(calculateSemester(spec,2).status,'defaulted');
 });
 test('days show only the existing indicator at each semester close',()=>{
   const values=points([10,20,30,40,50,110.125,70,80,90,100,110,180.25]);
@@ -84,7 +84,13 @@ test('annual variation uses aggregate plan and reference with zero denominator p
   const spec = { rule: 'variation', sales, reference };
   assert.equal(calculateAnnual(spec).value, 25);
   assert.notEqual(calculateAnnual(spec).value, (calculateSemester(spec, 1).value + calculateSemester(spec, 2).value) / 2);
-  assert.equal(calculateAnnual({ ...spec, reference: points(Array(12).fill(0)) }).status, 'not-calculable');
+  assert.equal(calculateAnnual({ ...spec, reference: points(Array(12).fill(0)) }).status, 'defaulted');
+  assert.equal(calculateAnnual({ ...spec, reference: points(Array(12).fill(0)) }).value, 0);
+  for (const reference of [[], points(Array(12).fill(null)), points(Array(11).fill(100))]) {
+    const missing = { ...spec, reference };
+    assert.equal(calculateSemester(missing, 2).value, 0);
+    assert.equal(calculateAnnual(missing).value, 0);
+  }
 });
 test('annual flow references need all twelve months and never turn missing values into zero', () => {
   const complete = points(Array(12).fill(10));

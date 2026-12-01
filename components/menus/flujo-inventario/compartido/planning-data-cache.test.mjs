@@ -76,6 +76,16 @@ test('history changes invalidate the catalog, individual history and Total marca
   assert.equal(reads(state).length, 7);
 });
 
+test('Toolbox updates invalidate the brand catalog without invalidating historical classes and movements', async () => {
+  const { cache, state } = fixture(), catalog = '/api/inventory-history/options';
+  assert.deepEqual(planningSources(catalog), ['history', 'toolbox']);
+  await cache.poll(); await cache.read(catalog); await cache.read(history);
+  state.versions.toolbox = 't2'; state.amount = 20; await cache.poll();
+  assert.equal((await cache.read(catalog)).amount, 20);
+  assert.equal((await cache.read(history)).amount, 10);
+  assert.equal(reads(state).length, 3);
+});
+
 test('a late response from before invalidation cannot restore stale data', async () => {
   let versions = { history: 'h1', toolbox: 't1' }, release, calls = 0;
   const gate = new Promise(resolve => { release = resolve; });

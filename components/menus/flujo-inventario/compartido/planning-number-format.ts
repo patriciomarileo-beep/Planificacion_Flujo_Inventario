@@ -10,6 +10,14 @@ export function formatPlanningMoney(value: number, decimals: MoneyDecimals): str
 }
 const percentFormat = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const ratioFormat = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const dayFormats = {
+  0: new Intl.NumberFormat('es-CL', { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
+  2: new Intl.NumberFormat('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  auto: new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }),
+};
+export function formatPlanningDays(value: number, decimals?: 0 | 2): string {
+  return dayFormats[decimals ?? 'auto'].format(value);
+}
 export function formatPlanningPercent(value: number): string {
   return percentFormat.format(Object.is(value, -0) ? 0 : value);
 }

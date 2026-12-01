@@ -31,6 +31,7 @@ export interface ProjectionContext {
 }
 
 export interface SimulationInputs {
+  throughYear?: number;
   growth: number | null;
   margin: number | null;
   manualMargin?: boolean;
@@ -138,7 +139,9 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
   const savedMonths = new Map((inputs.savedMonths ?? []).map(row => [keyOf(row.year, row.month), row]));
   const startIndex = Math.min(originalStart, ...(inputs.savedMonths ?? []).map(row => row.year * 12 + row.month - 1));
 
-  for (let index = startIndex; index < 2030 * 12; index += 1) {
+  const throughYear = Number.isInteger(inputs.throughYear) && inputs.throughYear! >= 2027 && inputs.throughYear! <= 2100
+    ? Math.max(2029, inputs.throughYear!) : 2029;
+  for (let index = startIndex; index < (throughYear + 1) * 12; index += 1) {
     const year = Math.floor(index / 12);
     const month = index % 12 + 1;
     const key = keyOf(year, month);
@@ -168,7 +171,7 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
     const sales = business ? business.sales : monthlySale === undefined ? sourceSales
       : Number.isFinite(monthlySale) && monthlySale >= 0 ? finiteRound(monthlySale) : null;
     const receiptOverride = inputs.receipts[key];
-    const sourcedReceipt = year === 2026 || year === 2027 ? inputs.sourcedReceipts?.[key] : undefined;
+    const sourcedReceipt = year >= 2026 ? inputs.sourcedReceipts?.[key] : undefined;
     const sourcedReceiptValue = sourcedReceipt?.value !== null && sourcedReceipt?.value !== undefined && Number.isFinite(sourcedReceipt.value) ? sourcedReceipt.value : null;
     const candidateReceiptReference = context.receiptReferences[month];
     const receiptReference = candidateReceiptReference?.year <= year ? candidateReceiptReference : undefined;
@@ -184,7 +187,8 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
     const marginValue = held ? heldMargin : inputs.monthlyMargins?.[key] ?? (sourcedMargin ? sourcedMargin.value : yearMarginBase ? yearMarginBase.values[month] : inputs.margin);
     let marginOrigin = held ? 'Margen conservado al editar ventas después de un costo manual' : inputs.monthlyMargins?.[key] !== undefined ? 'Supuesto manual mensual'
       : sourcedMargin ? sourcedMargin.origin : yearMarginBase ? yearMarginBase.origins?.[month] ?? yearMarginBase.origin : inputs.manualMargin ? 'Supuesto manual general' : 'Supuesto general';
-    let margin = marginValue !== null && Number.isFinite(marginValue) && (held || marginValue >= 0 && marginValue <= 100) ? marginValue : null;
+    const automaticSourcedMargin = sourcedMargin !== undefined && inputs.monthlyMargins?.[key] === undefined && !held;
+    let margin = marginValue !== null && Number.isFinite(marginValue) && (held || automaticSourcedMargin || marginValue >= 0 && marginValue <= 100) ? marginValue : null;
     if (business) { margin = business.margin; marginOrigin = 'Margen ponderado de los negocios: (venta total - costo total) / venta total × 100'; }
     const sourcedCost = inputs.sourcedCosts?.[key];
     const manualCost = monthlySale !== undefined || held !== undefined || inputs.monthlyMargins?.[key] !== undefined || inputs.manualMargin === true;
@@ -228,7 +232,9 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
       item.readOnly = saved.readOnly;
       item.sourceLabel = 'Plan anual guardado en BigQuery · ' + (saved.readOnly ? 'Solo lectura' : 'Editable');
       item.phase = saved.phase;
-      item.sales = saved.readOnly || (!business && monthlySale === undefined) ? saved.sales : sales;
+      const recoverEmptySales = saved.sales === null && !business && monthlySale === undefined && sourced?.noMovements === true
+        && !/manual|supuesto/i.test(saved.salesOrigin);
+      item.sales = recoverEmptySales ? 0 : saved.readOnly || (!business && monthlySale === undefined) ? saved.sales : sales;
       const editedMargin = business !== undefined || held !== undefined || inputs.monthlyMargins?.[key] !== undefined || inputs.manualMargin === true;
       item.margin = saved.readOnly || !editedMargin ? saved.margin : margin;
       const replaceAutomaticReceipt = sourcedReceipt !== undefined && !saved.receiptsOrigin.includes('Supuesto manual');
@@ -241,6 +247,13 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
       const candidateCost = item.sales !== null && item.margin !== null ? item.sales * (1 - item.margin / 100) : null;
       item.cost = saved.readOnly ? saved.cost : business ? business.cost : costOverride !== undefined ? cost
         : !editedCost ? saved.cost : candidateCost !== null && Number.isFinite(candidateCost) ? candidateCost : null;
+      const recoverEmptyCost = item.cost === null && !business && costOverride === undefined && !editedCost && sourcedCost?.noMovements === true
+        && !/manual/i.test(saved.costOrigin ?? '') && !/manual/i.test(saved.marginOrigin ?? '');
+      if (recoverEmptyCost) item.cost = 0;
+      const recoverDerivedAdjustment = !saved.readOnly && saved.adjustments === null && saved.closing === null && adjustmentOverride === undefined
+        && !saved.missing.includes('ajustes') && item.opening !== null && item.receipts !== null && item.cost !== null
+        && (recoverEmptyCost || recoverEmptySales || previousSaved && opening !== previousSaved.closing);
+      if (recoverDerivedAdjustment) item.adjustments = adjustmentAssumption;
       if (!saved.readOnly && costOverride !== undefined) {
         const impliedMargin = item.sales !== null && item.sales !== 0 && item.cost !== null ? (1 - item.cost / item.sales) * 100 : null;
         item.margin = impliedMargin !== null && Number.isFinite(impliedMargin) ? impliedMargin : null;
@@ -250,6 +263,7 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
       item.closing = saved.readOnly || unchanged ? saved.closing
         : item.opening !== null && item.receipts !== null && item.adjustments !== null && item.cost !== null
           ? finiteRound(item.opening + item.receipts + item.adjustments - item.cost) : null;
+      if (recoverDerivedAdjustment) item.adjustments = calculateInventoryAdjustment(item.closing, item.opening, item.receipts, item.cost);
       item.missing = unchanged ? [...saved.missing] : [
         ...(item.opening === null ? ['stock inicial o mes anterior'] : []),
         ...(item.sales === null ? ['venta base'] : []), ...(item.margin === null ? ['margen'] : []),
@@ -257,12 +271,12 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
         ...(item.closing === null ? ['cierre pendiente'] : []),
       ];
       const storedOrigin = (origin: string) => origin.startsWith('Plan guardado en BigQuery') ? origin : 'Plan guardado en BigQuery · ' + origin;
-      item.salesOrigin = (!business && monthlySale === undefined) || saved.readOnly ? storedOrigin(saved.salesOrigin) : item.salesOrigin;
+      item.salesOrigin = recoverEmptySales ? sourced!.origin : (!business && monthlySale === undefined) || saved.readOnly ? storedOrigin(saved.salesOrigin) : item.salesOrigin;
       item.receiptsOrigin = receiptOverride !== undefined && !saved.readOnly ? 'Supuesto manual'
         : replaceAutomaticReceipt ? sourcedReceipt.origin : storedOrigin(saved.receiptsOrigin);
-      if (saved.readOnly && replaceAutomaticReceipt) item.adjustments = calculateInventoryAdjustment(item.closing, item.opening, item.receipts, item.cost);
+      if (saved.readOnly && (replaceAutomaticReceipt || recoverEmptyCost)) item.adjustments = calculateInventoryAdjustment(item.closing, item.opening, item.receipts, item.cost);
       if ((!editedMargin && costOverride === undefined) || saved.readOnly) item.marginOrigin = storedOrigin(saved.marginOrigin ?? 'Margen de la hoja');
-      item.costOrigin = !saved.readOnly && (costOverride !== undefined || editedCost) ? item.costOrigin : storedOrigin(saved.costOrigin ?? 'Salidas a costo de la hoja');
+      item.costOrigin = recoverEmptyCost ? sourcedCost!.origin : !saved.readOnly && (costOverride !== undefined || editedCost) ? item.costOrigin : storedOrigin(saved.costOrigin ?? 'Salidas a costo de la hoja');
       closing = item.closing;
     }
     months.push(item);

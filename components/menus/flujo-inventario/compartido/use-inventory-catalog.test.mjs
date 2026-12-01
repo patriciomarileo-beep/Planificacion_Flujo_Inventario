@@ -36,7 +36,7 @@ function harness(t) {
   const h = { slots: [], effects: [], requests: [], index: 0, revision: '0', flushUpdates: false };
   h.read = (url, force) => new Promise((resolve, reject) => h.requests.push({ url, force, reject,
     finish: (brand, status = 200) => resolve({ ok: status === 200, status, json: async () => status === 200
-      ? { source: 'bigquery', combinations: rows(brand) } : { error: 'Lectura no disponible' } }) }));
+      ? { source: 'bigquery', brands: [brand], combinations: rows(brand) } : { error: 'Lectura no disponible' } }) }));
   h.render = (revision = h.revision) => {
     h.revision = revision; current = h; h.index = 0;
     h.value = useInventoryCatalog(revision, h.read);
@@ -52,8 +52,19 @@ test('receiving brands clears loading atomically even if React renders before an
   h.requests[0].finish('CATERPILLAR'); await settle();
   assert.equal(h.value.loading, false); assert.equal(h.value.error, null);
   assert.equal(h.value.catalog[0].brand, 'CATERPILLAR');
+  assert.deepEqual(h.value.brands, ['CATERPILLAR']);
   assert.equal(h.requests.length, 1);
   h.render(); assert.equal(h.value.loading, false);
+});
+
+test('eligible Toolbox brands and their selectable historical classes are retained together', async t => {
+  const h = harness(t);
+  const combinations = [...rows('CATERPILLAR'), ...rows('ROCKFORD')];
+  h.read = async () => ({ ok: true, json: async () => ({ source: 'bigquery', brands: ['CATERPILLAR', 'ROCKFORD'], combinations }) });
+  h.render(); await settle();
+  assert.deepEqual(h.render().brands, ['CATERPILLAR', 'ROCKFORD']);
+  assert.deepEqual(h.value.catalog, combinations);
+  assert.equal(h.value.loading, false);
 });
 
 test('late requests cannot leave the current revision disabled or replace its brands', async t => {

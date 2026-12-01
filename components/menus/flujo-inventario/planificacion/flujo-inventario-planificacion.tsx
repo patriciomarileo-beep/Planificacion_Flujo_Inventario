@@ -33,6 +33,7 @@ import { INVENTORY_ADJUSTMENT_FORMULA } from '../compartido/projection-model';
 import { useSalesBusinessDetails } from './use-sales-business-details';
 import { planningActualOrigin } from '../compartido/planning-actuals';
 import styles from '../compartido/flujo-inventario.module.css';
+import { MonthlyPlanSaveStatus } from './monthly-plan-save-status';
 
 interface PlanningSheetProps {
   variationReferences?: SourcedSalesValues;
@@ -43,6 +44,8 @@ interface PlanningSheetProps {
   onBusinessChange: (key: string, name: string | null, field: BusinessField, raw: string, entries: BusinessPlanEntry[]) => void;
   persistence?: {
     plan: AnnualInventoryPlan | null; pristine: boolean; dirty: boolean; saving: boolean; error: string | null;
+    confirmation?: AnnualInventoryPlan | null;
+    onReload?: () => void;
     onSave: (months: AnnualPlanMonth[]) => Promise<void>;
   };
   sourcedSales?: SourcedSalesValues;
@@ -86,7 +89,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   const { persistence } = props;
   const [validationError, setValidationError] = useState<string | null>(null);
   const { year, rows, scenarioMonths, history, monthlySales, monthlyMargins, monthlyCosts, salesMarginBases, receipts,
-    comparisonYears, onComparisonYearsChange, salesSource, budget, showToolboxReference, onToolboxReferenceChange,
+    comparisonYears, onComparisonYearsChange, budget, showToolboxReference, onToolboxReferenceChange,
     showToolboxMarginReference, onToolboxMarginReferenceChange,
     onSalesChange, onMarginChange, onResetMargin, onCostChange, onResetCost, onReceiptChange, onResetMonth } = props;
   const [variationDrafts, setVariationDrafts] = useState<Record<string, string>>({});
@@ -125,7 +128,6 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     rows.filter(row => row.year === year).map(row => ({ month: row.month, value: row.sales })));
   const availableYears = availableComparisonYears(history, scenarioMonths, year);
   const visibleYears = availableYears.filter((historicalYear) => comparisonYears.includes(historicalYear));
-  const usesToolbox = salesSource === 'toolbox' && year === 2027;
   const historicalRows = (indicator: 'sales' | 'margin' | 'receipts' | 'cost' | 'closing' | 'days', concept: string) => (
     <PlanningHistoryRows years={visibleYears} months={rows.map((row) => row.month)} history={history} indicator={indicator} label={concept}
       comparison={(historicalYear, month, kind) => {
@@ -218,7 +220,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
         : 'Puedes editar cada negocio: el total mensual suma sus ventas. Editar una venta conserva el margen de ese negocio y recalcula su costo. Editar el total distribuye la venta proporcionalmente; Restaurar mes recupera la base.',
       cells: rows.map((row) => {
         const key = row.year + '-' + row.month;
-        return { kind: 'editable', props: { label: label('Venta neta', row) + ' en MM CLP', min: 0, manual: monthlySales[key] !== undefined,
+        return { kind: 'editable', props: { label: label('Venta neta', row) + ' en MM CLP', min: monthlySales[key] !== undefined || row.sales === null || row.sales >= 0 ? 0 : undefined, manual: monthlySales[key] !== undefined,
           value: monthlySales[key] ?? row.sales ?? '', origin: monthlySales[key] !== undefined ? 'Manual mensual'
             : row.salesOrigin.startsWith('Plan guardado en BigQuery') ? row.salesOrigin : 'Sugerida: ' + row.salesOrigin,
           exactValue: row.sales, onChange: (raw) => { forgetDraft(key); onSalesChange(key, raw); } } };
@@ -233,13 +235,14 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
         const reference = variationReferenceFor(row.month);
         const zeroBase = reference?.value === 0;
         const variation = variationFromSales(reference?.value, row.sales);
-        return { kind: 'editable', props: { unit: 'percent', label: label('Variacion de venta', row) + ' en porcentaje', min: -100,
-          disabled: !reference || zeroBase, manual: monthlySales[key] !== undefined,
-          value: variationDrafts[key] ?? variation ?? '', placeholder: zeroBase ? 'No calculable' : reference ? 'Pendiente' : 'Sin referencia',
-          origin: zeroBase ? 'No calculable: la venta neta del año anterior es cero. Ingrese la venta por monto.' : reference
-            ? '((Venta neta ' + row.year + ' / venta neta ' + reference.year + ') - 1) × 100. Base ' + MONTHS[row.month - 1] + ' ' + reference.year + ': ' + format(reference.value)
-              + ' MM CLP. Origen: ' + reference.origin
-            : 'Sin venta neta del mismo mes del año anterior; ingresar la venta por monto',
+        const automaticNegative = monthlySales[key] === undefined && variationDrafts[key] === undefined && variation !== null && variation < -100;
+        return { kind: 'editable', props: { unit: 'percent', label: label('Variacion de venta', row) + ' en porcentaje', min: automaticNegative ? undefined : -100,
+          disabled: !reference || reference.value <= 0, manual: monthlySales[key] !== undefined,
+          value: variationDrafts[key] ?? variation ?? '', placeholder: zeroBase ? '—' : reference ? 'Pendiente' : 'Sin referencia',
+          origin: zeroBase ? 'La venta neta del año anterior es cero: variación 0 por criterio de Hoja mensual. Ingrese la venta por monto.' : !reference || row.sales === null
+            ? 'Sin datos suficientes de venta o referencia: variación 0 por criterio de Hoja mensual. Ingrese la venta por monto.'
+            : '((Venta neta ' + row.year + ' / venta neta ' + reference.year + ') - 1) × 100. Base ' + MONTHS[row.month - 1] + ' ' + reference.year + ': ' + format(reference.value)
+              + ' MM CLP. Origen: ' + reference.origin,
           onBlur: () => forgetDraft(key), onChange: (raw) => {
             setVariationDrafts((current) => ({ ...current, [key]: raw }));
             const sales = salesFromVariation(reference?.value, raw.trim() === '' ? null : Number(raw));
@@ -258,9 +261,10 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
         const key = row.year + '-' + row.month;
         const costIsManual = monthlyCosts[key] !== undefined;
         const hasHeldMargin = salesMarginBases[key] !== undefined || (row.margin !== null && (row.margin < 0 || row.margin > 100));
+        const zeroSales = row.margin === null && row.sales === 0 && row.cost !== null && Number.isFinite(row.cost);
         return { kind: 'editable', props: { unit: 'margin', label: label('Margen estimado', row) + ' en porcentaje', min: costIsManual || hasHeldMargin ? undefined : 0, max: costIsManual || hasHeldMargin ? undefined : 100,
-          manual: !costIsManual && (hasHeldMargin || monthlyMargins[key] !== undefined), value: costIsManual || hasHeldMargin ? row.margin ?? '' : monthlyMargins[key] ?? row.margin ?? '', origin: row.marginOrigin ?? 'Supuesto general',
-          placeholder: usesToolbox && monthlyMargins[key] === undefined && row.margin === null ? 'No calculable' : 'Pendiente',
+          manual: !costIsManual && (hasHeldMargin || monthlyMargins[key] !== undefined), value: costIsManual || hasHeldMargin ? row.margin ?? '' : monthlyMargins[key] ?? row.margin ?? '', origin: (row.marginOrigin ?? 'Supuesto general') + (zeroSales ? ' · No calculable: la venta mensual es cero.' : ''),
+          placeholder: zeroSales ? '—' : 'Pendiente',
           onRestore: !props.businessMonths[key] && !costIsManual && (hasHeldMargin || monthlyMargins[key] !== undefined) ? () => onResetMargin(key) : undefined,
           restoreLabel: label('Restaurar margen sugerido', row), onChange: (raw) => onMarginChange(key, raw) } };
       }), references: <>{showToolboxMarginReference && (props.commercialData
@@ -295,9 +299,9 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
           restoreLabel: label('Restaurar salidas a costo sugeridas', row) } };
       }), references: historicalRows('cost', 'Salidas a costo') },
     { id: 'closing', label: 'Stock final proyectado', unit: 'MM CLP · Cierre', kind: 'calculated', emphasis: 'closing',
-      cells: rows.map((row) => value(row.closing, 'Saldo mensual.', {
+      cells: rows.map((row) => value(row.closing, 'Saldo mensual.' + (row.missing.length ? ' Datos de origen ausentes: ' + row.missing.join(', ') + '.' : ''), {
         negative: row.closing !== null && row.closing < 0,
-        warning: [row.closing !== null && row.closing < 0 ? 'Stock negativo' : '', row.missing.length > 0 ? 'Pendiente: ' + row.missing.join(', ') : ''].filter(Boolean).join(' · '),
+        warning: row.closing !== null && row.closing < 0 ? 'Stock negativo' : undefined,
       })), references: historicalRows('closing', 'Stock final') },
   ];
 
@@ -315,13 +319,16 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       const provenance = row.sourceLabel ?? 'Solo lectura';
       if (gridRow.id === 'variation') {
         const reference = variationReferenceFor(row.month);
-        return value(variationFromSales(reference?.value, row.sales), `((Venta neta ${year} / venta neta ${year - 1}) - 1) × 100. ${reference?.origin ?? 'Sin referencia disponible'}. ${provenance}`, {
-          unit: 'percent', emptyLabel: reference?.value === 0 ? 'No calculable' : 'Pendiente',
+        return value(variationFromSales(reference?.value, row.sales), `((Venta neta ${year} / venta neta ${year - 1}) - 1) × 100. ${reference?.origin ?? 'Sin referencia disponible'}. ${provenance}`
+          + (!reference || reference.value === 0 || row.sales === null ? ' Sin datos suficientes o referencia cero: variación 0 por criterio de Hoja mensual.' : ''), {
+          unit: 'percent', emptyLabel: reference?.value === 0 ? '—' : 'Pendiente',
         });
       }
       const field = gridRow.id as 'sales' | 'margin' | 'opening' | 'receipts' | 'adjustments' | 'cost' | 'closing';
       const origin = field === 'sales' ? row.salesOrigin : field === 'receipts' ? row.receiptsOrigin : field === 'cost' ? row.costOrigin ?? provenance : field === 'margin' ? row.marginOrigin ?? provenance : provenance;
-      return value(row[field], origin, { unit: field === 'margin' ? 'margin' : 'money',
+      const zeroSalesMargin = field === 'margin' && row.margin === null && row.sales === 0 && row.cost !== null && Number.isFinite(row.cost);
+      return value(row[field], origin + (zeroSalesMargin ? ' · No calculable: la venta mensual es cero.' : ''), { unit: field === 'margin' ? 'margin' : 'money',
+        emptyLabel: zeroSalesMargin ? '—' : 'Pendiente',
         originData: ['sales', 'margin', 'cost'].includes(field) ? planningActualOrigin(row[field], origin) : undefined });
     });
   }
@@ -419,10 +426,10 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
         data-accounting-margin-value={kpi.unit === '%' ? kpi.value ?? undefined : undefined}>
         <span className={styles.kpiLabel}>{kpi.label}</span>
         <strong className={styles.planningKpiValue}>
-          <span>{kpi.value === null || !Number.isFinite(kpi.value) ? 'Pendiente' : kpi.unit === '%' ? formatPlanningMargin(kpi.value) : formatPlanningMoney(kpi.value, 0)}</span>
+          <span>{kpi.unit === '%' ? formatPlanningMargin(kpi.value !== null && Number.isFinite(kpi.value) ? kpi.value : 0) : formatPlanningMoney(kpi.value !== null && Number.isFinite(kpi.value) ? kpi.value : 0, 0)}</span>
           {kpi.value !== null && <small>{kpi.unit}</small>}
         </strong>
-        <span className={styles.kpiDetail}>{kpi.value === null ? 'Información insuficiente' : kpi.detail ?? `Simulación ${year}`}</span>
+        <span className={styles.kpiDetail}>{kpi.value === null ? 'Sin datos suficientes: se muestra 0' : kpi.detail ?? `Simulación ${year}`}</span>
       </div>)}
     </section>
 
@@ -434,14 +441,8 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
         {persistence.saving ? <LoaderCircle size={19} className={styles.planSaveSpinner} aria-hidden="true" /> : <Save size={19} aria-hidden="true" />}
         {persistence.saving ? 'Guardando...' : 'GUARDAR'}
       </button>}
-      status={persistence && <div className={styles.planSaveStatus} aria-live="polite">
-        <p className={styles.planFootnote}>{persistence.plan
-          ? `Plan guardado · ${new Date(persistence.plan.updatedAt).toLocaleString('es-CL')} · ${persistence.plan.updatedBy}.`
-          : 'Sin plan guardado para este año, marca y clase. Se utiliza la lógica de cálculo habitual.'}
-          {' '}Se guardan los 12 meses de {year}; los pendientes se conservan sin completar con ceros.
-          {persistence.dirty && ' Hay cambios en el escenario posteriores a la carga o al último guardado.'}</p>
-        {(validationError || persistence.error) && <p className={styles.scenarioMissing} role="alert">{validationError || persistence.error}</p>}
-      </div>}
+      status={persistence && <MonthlyPlanSaveStatus year={year} {...persistence} error={validationError || persistence.error}
+        onReload={persistence.error ? persistence.onReload : undefined} />}
       months={rows.map((row) => {
         const key = row.year + '-' + row.month;
         const actual = [props.sourcedSales, props.sourcedCosts, props.sourcedMargins].some(source =>

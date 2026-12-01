@@ -1,6 +1,5 @@
-import { calculatePlanningGmroi } from '../../flujo-inventario/compartido/planning-gmroi';
 import { selectV2CommercialMonths } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
-import { generalHistoricalRatios } from './general-historical-ratios';
+import { generalAccountingGmroi, generalHistoricalRatios } from './general-historical-ratios';
 import { generalCoverageDays } from './planning-coverage-adapter';
 import type { HistoricalRatioInputs } from './general-historical-ratios';
 
@@ -50,7 +49,7 @@ export function generalProjectedGmroi(input: HistoricalRatioInputs, historical =
     return { year: scope.year, month, sales: compatible ? row.sales : null, closing };
   });
   return [...historical.map(r => ({ month: r.month, indicator: r.gmroi })), ...[10, 11, 12].map(month => {
-    const indicator = calculatePlanningGmroi(validated, ready ? accounting! : null, scope.year, month);
+    const indicator = generalAccountingGmroi(validated, ready ? accounting! : null, scope.year, month);
     return { month, indicator: { ...indicator, description: indicator.description
       + ' GMROI contable general ' + scope.brand + ' / ' + scope.className + '. Enero–septiembre conserva el histórico; '
       + 'octubre usa MARGEN_CONTABILIDAD REAL y noviembre–diciembre FORECAST. Stocks futuros proyectados con M2 desde septiembre; '

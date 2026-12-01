@@ -13,9 +13,10 @@ export function salesFromVariation(reference: number | undefined, variation: num
 }
 
 export function variationFromSales(reference: number | undefined, sales: number | null): number | null {
-  if (reference === undefined || !Number.isFinite(reference) || reference <= 0
-    || sales === null || !Number.isFinite(sales) || sales < 0) return null;
-  return round((sales / reference - 1) * 100);
+  if (reference === undefined || reference === 0 || sales === null) return 0;
+  if (!Number.isFinite(reference) || !Number.isFinite(sales)) return null;
+  const result = round((sales / reference - 1) * 100);
+  return Number.isFinite(result) ? result : null;
 }
 
 export function historicalMargin(sales: number | undefined, cost: number | undefined): number | null {
@@ -42,15 +43,18 @@ export function historicalComparison(history: InventoryMonth[], year: number, mo
   if (indicator === 'days') return historicalInventoryDays(history, year, month);
   const matches = history.filter((row) => row.source === 'bigquery' && row.year === year && row.month === month);
   const missing = (reason: string, comparable = true) => ({ value: null, reason, comparable });
-  if (matches.length === 0) return missing('Sin registro mensual en el histórico disponible.');
+  const noReceipts = { value: 0, comparable: true, reason: 'Sin datos de ingresos: se considera 0 en la referencia histórica.' };
+  if (matches.length === 0) return indicator === 'receipts' ? noReceipts : missing('Sin registro mensual en el histórico disponible.');
   if (matches.length !== 1) return missing('Más de un agregado mensual: se requiere revisar la granularidad.');
   const row = matches[0];
+  if (indicator === 'receipts') {
+    return Number.isFinite(row.receipts)
+      ? { value: row.receipts, comparable: true, reason: 'CTO_ACUM_INGRESO agregado de BigQuery; incluye ingresos cero. MM CLP, sin redondeo previo.' }
+      : noReceipts;
+  }
   if (row.quality !== 'observed') return missing('Mes sin evidencia suficiente; puede contener filas de esqueleto o un cierre no comprobado.');
   if ((indicator === 'sales' || indicator === 'margin') && (!((row.salesEvidence ?? 0) > 0) || !Number.isFinite(row.sales) || row.sales === 0)) {
     return missing('Sin señal de venta neta utilizable; un cero no demuestra ausencia de ventas.');
-  }
-  if (indicator === 'receipts' && !((row.receiptsEvidence ?? 0) > 0)) {
-    return missing('Sin señal de ingresos; el contrato no permite distinguir un cero real de un dato ausente.');
   }
   if ((indicator === 'cost' || indicator === 'margin') && (!Number.isFinite(row.cost) || row.cost === 0)) {
     return missing('Costo sin evidencia suficiente; un cero no está confirmado de forma independiente.');

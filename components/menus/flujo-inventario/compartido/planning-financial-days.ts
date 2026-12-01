@@ -20,15 +20,18 @@ export function calculatePlanningFinancialDays(rows: readonly FinancialMonth[], 
   const cumulativeCost = validPeriod && missingMonths.length === 0 ? costs.reduce<number>((sum, cost) => sum + cost!, 0) : null;
   const dailyCost = cumulativeCost !== null ? cumulativeCost / periodDays : null;
   const candidate = closing !== null && dailyCost !== null && dailyCost !== 0 ? closing / dailyCost : null;
-  const status = !validPeriod ? 'not-calculable' : closing === null || cumulativeCost === null ? 'pending'
+  const duplicated = selected.some(row => selected.filter(other => other.month === row.month).length > 1);
+  const zeroDefault = validPeriod && !duplicated && (closing === null || cumulativeCost === null || dailyCost === 0);
+  const status = !validPeriod ? 'not-calculable' : zeroDefault ? 'defaulted' : closing === null || cumulativeCost === null ? 'pending'
     : !finite(cumulativeCost) || !finite(dailyCost) || dailyCost === 0 || !finite(candidate) ? 'not-calculable' : 'available';
-  const value = status === 'available' ? candidate === 0 ? 0 : candidate : null;
+  const value = zeroDefault ? 0 : status === 'available' ? candidate === 0 ? 0 : candidate : null;
   const description = `${PLANNING_FINANCIAL_DAYS_FORMULA}. ${month}/${year}. `
     + `Stock final: ${format(closing)} MM CLP. Salidas acumuladas enero–${month}: ${format(cumulativeCost)} MM CLP. `
     + `Días acumulados: ${periodDays}. Costo diario: ${format(dailyCost)} MM CLP/día. `
     + (missingMonths.length ? `Costos pendientes o duplicados en los meses: ${missingMonths.join(', ')}. ` : '')
     + (closing === null ? 'Stock final pendiente o duplicado. ' : '')
-    + (status === 'not-calculable' ? 'No calculable: período inválido, denominador cero o resultado no finito.' : 'Valores de la Hoja Mensual del año seleccionado, sin redondeo previo.');
+    + (zeroDefault ? 'Sin datos suficientes o costo diario cero: se considera 0 por criterio de Hoja mensual.'
+      : status === 'not-calculable' ? 'No calculable: período inválido, denominador cero o resultado no finito.' : 'Valores de la Hoja Mensual del año seleccionado, sin redondeo previo.');
   return { year, month, status, value, closing, cumulativeCost, dailyCost, periodDays, description };
 }
 

@@ -60,7 +60,7 @@ test('missing, duplicated and nonfinite sales, margin or stocks leave the cumula
   }
 });
 
-test('zero margin is a real zero, negative results are preserved and zero average stock or an undefined percentage is not calculable', () => {
+test('zero margin is a real zero, negative results are preserved and zero average stock is not calculable', () => {
   const rows = yearRows();
   assert.equal(calculatePlanningGmroi(rows, source(2027, 0), 2027, 2).value, 0);
   const negative = calculatePlanningGmroi(rows, source(2027, -100), 2027, 2);
@@ -69,15 +69,30 @@ test('zero margin is a real zero, negative results are preserved and zero averag
   assert.equal(calculatePlanningGmroi(rows.map(row => ({ ...row, closing: -1000 })), source(), 2027, 2).value, -1.2);
   const cancelingStocks = rows.map(row => ({ ...row, closing: row.month === 1 ? 1000 : -1000 }));
   for (const result of [calculatePlanningGmroi(cancelingStocks, source(), 2027, 2),
-    calculatePlanningGmroi(rows.map(row => ({ ...row, closing: 0 })), source(), 2027, 2),
-    calculatePlanningGmroi(rows.map(row => ({ ...row, sales: 0 })), source(2027, 0), 2027, 2)]) {
+    calculatePlanningGmroi(rows.map(row => ({ ...row, closing: 0 })), source(), 2027, 2)]) {
     assert.equal(result.status, 'not-calculable');
     assert.equal(result.value, null);
-    assert.equal(planningGmroiCell(result).emptyLabel, 'No calculable');
+    assert.equal(planningGmroiCell(result).emptyLabel, '—');
   }
   // An individual zero closing stock is valid when the accumulated average is nonzero.
   rows[0].closing = 0;
   assert.equal(calculatePlanningGmroi(rows, source(), 2027, 2).value, 2.4);
+});
+
+test('confirmed zero sales and zero accounting margin contribute zero without blocking later GMROI', () => {
+  const rows = yearRows(), margins = source();
+  rows[0].sales = 0; margins.months[0].value = 0;
+  const first = calculatePlanningGmroi(rows, margins, 2027, 1);
+  assert.equal(first.status, 'available'); assert.equal(first.value, 0);
+  const next = calculatePlanningGmroi(rows, margins, 2027, 2);
+  assert.equal(next.status, 'available'); assert.equal(next.cumulativeMargin, 100); near(next.value, 0.6);
+  margins.months[0].value = null;
+  assert.equal(calculatePlanningGmroi(rows, margins, 2027, 2).status, 'pending');
+  margins.months[0].value = -10;
+  const loss = calculatePlanningGmroi(rows, margins, 2027, 2);
+  assert.equal(loss.status, 'available'); assert.equal(loss.cumulativeMargin, 90); near(loss.value, 0.54);
+  assert.match(loss.description, /ajustes con signo/);
+  near(calculatePlanningGmroi(rows.map(row => ({ ...row, sales: 0 })), source(2027, 100), 2027, 2).value, 1.2);
 });
 
 test('original amounts and percentages retain their precision and period cells use closing YTD ratios', () => {

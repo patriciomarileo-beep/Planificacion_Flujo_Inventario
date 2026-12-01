@@ -18,7 +18,7 @@ export function accountingMarginRow(response: AccountingMarginResponse | null, y
     const ratio = accountingMarginPercent(amount, sale);
     const invalid = sale === 0 || (finite(amount) && finite(sale) && ratio === null);
     return { kind: 'value', value: invalid ? null : ratio, unit: 'margin',
-      emptyLabel: finite(amount) && invalid ? 'No calculable' : missingLabel,
+      emptyLabel: finite(amount) && invalid ? '—' : missingLabel,
       provenance: `${description}. ${period}. ${origin} ${details} Margen contable: ${finite(amount) ? amount : 'Pendiente'} MM CLP. Venta neta proyectada: ${finite(sale) ? sale : 'Pendiente'} MM CLP. `
         + (sale === 0 ? 'No calculable: venta neta proyectada cero.' : 'Importes sin redondeo previo; se recalcula al editar la venta.') };
   };

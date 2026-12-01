@@ -14,11 +14,14 @@ import { buildProjectionContext, simulateInventory } from './projection-model';
 import { scenarioYearMonths } from './scenario-year';
 import { PlanificacionFlujoInventario } from '../planificacion/flujo-inventario-planificacion';
 import { DashboardFlujoInventario } from '../reporteria/flujo-inventario-dashboard';
+import { collectionPurchasesFromMonthlyPlan } from '../reporteria/collection-purchases-plan';
 import { ToolboxMarginControls } from './toolbox-margin-controls';
 import { useInventoryBudget } from './use-inventory-budget';
 import { useAnnualInventoryPlan } from './use-annual-inventory-plan';
 import { useBrandAnnualPlans } from './use-brand-annual-plans';
 import { brandCommercialPlan } from './brand-commercial-plan';
+import { brandMonthlyCalendars } from './brand-monthly-calendars';
+import type { ClassHistoryCalendar } from './brand-monthly-calendars';
 import { useToolboxSales } from './use-toolbox-sales';
 import { useAccountingMargin } from './use-accounting-margin';
 import { useInventoryReceipts } from './use-inventory-receipts';
@@ -43,6 +46,7 @@ interface Props {
 interface HistoryResponse {
   source: 'bigquery';
   rows: Array<Omit<InventoryMonth, 'source' | 'margin'>>;
+  classes?: Array<{ className: string; rows: HistoryResponse['rows'] }>;
   warnings: string[];
 }
 const parse = (raw: string, min: number, max: number): number | null => {
@@ -59,6 +63,7 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   const currentYear = new Date().getFullYear();
   const budgetYear = currentYear + 1;
   const [history, setHistory] = useState<InventoryMonth[]>([]);
+  const [classHistory, setClassHistory] = useState<ClassHistoryCalendar[]>([]);
   const [loadedKey, setLoadedKey] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,12 +84,14 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   const [missingMarginChoice, setMissingMarginChoice] = useState<MissingMarginChoice>('pending');
   const [missingManualMargin, setMissingManualMargin] = useState('');
   const toolbox = useInventoryBudget(active && !catalogLoading && !catalogError, brand, className);
-  const sourcedReceipts = useInventoryReceipts(active && !catalogLoading && !catalogError, brand, className);
   const collectionPurchases = useCollectionPurchases(active && view === 'dashboard' && !catalogLoading && !catalogError, brand, className, selectedYear);
   const nextYearBudget = toolbox.budget?.year === budgetYear ? toolbox.budget : null;
   const priorPlanYears = Array.from({ length: Math.max(0, selectedYear - 2026) }, (_, index) => 2026 + index);
   const comparisonSourceYears = [...new Set([...historicalYears, ...priorPlanYears, selectedYear - 1, selectedYear - 2])]
-    .filter(year => year >= 2024 && year < selectedYear);
+    .filter(year => year >= 2024 && year < selectedYear).sort((a, b) => a - b).slice(-9);
+  const receiptYears = [...new Set([...comparisonSourceYears, selectedYear, selectedYear + 1])].filter(year => year >= 2026 && year <= 2100)
+    .sort((a, b) => a - b).slice(-10);
+  const sourcedReceipts = useInventoryReceipts(active && !catalogLoading && !catalogError, brand, className, receiptYears);
   const sourcedSales = useToolboxSales(active && !catalogLoading && !catalogError, brand, className, selectedYear, priorPlanYears);
   const accountingMargin = useAccountingMargin(active && !catalogLoading && !catalogError, brand, className, selectedYear);
   const sales2024 = useToolboxSales(active && !catalogLoading && !catalogError, brand, className, 2024);
@@ -120,15 +127,20 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
     setError(null);
     Promise.all(yearsKey.split(',').map(async (year) => {
       const params = new URLSearchParams({ marca: brand, clase: allClasses ? ALL_CLASSES_VALUE : className, anio: year });
+      if (allClasses) params.set('desglose', 'clases');
       const response = await planningFetch(`/api/inventory-history?${params}`);
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || `No se pudo consultar el año ${year}.`);
       if (body.source !== 'bigquery' || !Array.isArray(body.rows)) throw new Error('Respuesta histórica inválida.');
+      if (allClasses && !Array.isArray(body.classes)) throw new Error('El histórico no contiene el desglose por clase. Vuelve a consultar los filtros.');
       return { year, body: body as HistoryResponse };
     }))
       .then((results) => {
         if (controller.signal.aborted) return;
         setHistory(results.flatMap(({ body }) => body.rows.map((row) => ({ ...row, sales: row.sales ?? 0, margin: 0, source: 'bigquery' as const }))));
+        setClassHistory(results.flatMap(({ body }) => (body.classes ?? []).map(group => ({ className: group.className,
+          rows: group.rows.map(row => ({ ...row, sales: row.sales ?? 0, margin: 0, source: 'bigquery' as const })),
+        }))));
         setLoadedKey(queryKey);
         setLoading(false);
       })
@@ -141,6 +153,7 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
 
   const context = useMemo(() => buildProjectionContext(history), [history]);
   const inputs = useMemo(() => ({
+    throughYear: Math.min(selectedYear + 1, 2100),
     growth: parse(growth, -100, 200),
     margin: marginOverride === null ? context.suggestedMargin : parse(marginOverride, 0, 100),
     manualMargin: marginOverride !== null,
@@ -163,17 +176,31 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
       choice: missingMarginChoice, historical: context.suggestedMargin, manual: parse(missingManualMargin, 0, 100),
       generalOverride: marginOverride === null ? undefined : parse(marginOverride, 0, 100),
     }), year: budgetYear } : undefined,
-  }), [growth, marginOverride, manualOpening, salesBases, receipts, monthlySales, monthlyMargins, monthlyCosts, salesMarginBases, allSourcedSales, allSourcedCosts, allSourcedMargins, sourcedReceipts.values, context, marginSource, toolbox.budget, nextYearBudget, currentYear, budgetYear, missingMarginChoice, missingManualMargin, annualPlan.savedMonths, effectiveBusinessMonths]);
-  const simulation = useMemo(() => simulateInventory(context, inputs), [context, inputs]);
+  }), [selectedYear, growth, marginOverride, manualOpening, salesBases, receipts, monthlySales, monthlyMargins, monthlyCosts, salesMarginBases, allSourcedSales, allSourcedCosts, allSourcedMargins, sourcedReceipts.values, context, marginSource, toolbox.budget, nextYearBudget, currentYear, budgetYear, missingMarginChoice, missingManualMargin, annualPlan.savedMonths, effectiveBusinessMonths]);
+  const baseSimulation = useMemo(() => simulateInventory(context, inputs), [context, inputs]);
+  const classCalendars = allClasses ? brandMonthlyCalendars({ brand, years: [...comparisonSourceYears, selectedYear, Math.min(selectedYear + 1, 2100)],
+    history: classHistory, plans: brandPlans.plans, receipts: sourcedReceipts.response, boundary: sourcedSales.boundary,
+    sources: [...sales2024.responses, ...sales2025.responses, ...previousSales.responses, ...olderSales.responses, ...sourcedSales.responses],
+  }) : { classes: [], months: [] };
+  const simulation = allClasses ? { ...baseSimulation, months: classCalendars.months } : baseSimulation;
   const selectedMonths = scenarioYearMonths(simulation.months, history, selectedYear, allSourcedSales, allSourcedCosts, allSourcedMargins, sourcedReceipts.values)
     .map(row => allClasses ? { ...row, readOnly: true, sourceLabel: `${ALL_CLASSES_LABEL} de ${brand} · Consolidado de consulta` } : row);
+  const reportingPurchases = { ...collectionPurchases,
+    loading: collectionPurchases.loading || sourcedReceipts.loading,
+    error: collectionPurchases.error ?? sourcedReceipts.error,
+    retry: () => { if (sourcedReceipts.error) sourcedReceipts.retry(); else collectionPurchases.retry(); },
+    response: collectionPurchasesFromMonthlyPlan(collectionPurchases.response, {
+      brand, className, year: selectedYear, months: selectedMonths, sourcedReceipts: sourcedReceipts.response,
+      classMonths: classCalendars.classes,
+      plans: allClasses ? brandPlans.plans : annualPlan.plan ? [annualPlan.plan] : [],
+    }) };
+  const comparisonUnavailableYears = [...annualPlan.comparisonPendingYears, ...Object.keys(annualPlan.comparisonErrors).map(Number),
+    ...(previousSales.loading || previousSales.error ? [selectedYear - 1] : []),
+    ...(olderSales.loading || olderSales.error ? [selectedYear - 2] : [])];
   const commercialData = monthlySheetCommercialData({ year: selectedYear, rows: selectedMonths, scenarioMonths: simulation.months,
     history, sourcedSales: allSourcedSales, sourcedCosts: allSourcedCosts, sourcedMargins: allSourcedMargins, budgetSource: sourcedSales.response,
-    unavailableYears: [...annualPlan.comparisonPendingYears, ...Object.keys(annualPlan.comparisonErrors).map(Number),
-      ...(previousSales.loading || previousSales.error ? [selectedYear - 1] : []),
-      ...(olderSales.loading || olderSales.error ? [selectedYear - 2] : [])] });
+    unavailableYears: comparisonUnavailableYears });
   const incompleteCount = simulation.months.filter((row) => row.closing === null).length;
-  const negativeCount = simulation.completed.filter((row) => row.closing < 0).length;
   const hasEdits = [monthlySales, monthlyMargins, monthlyCosts, salesMarginBases, businessMonths, receipts, salesBases].some((values) => Object.keys(values).length > 0)
     || growth !== '0' || marginOverride !== null || manualOpening !== '' || missingMarginChoice !== 'pending' || missingManualMargin !== '';
 
@@ -248,7 +275,7 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   const salesStatus = <>
     {annualPlan.readError && annualPlan.hasLoaded && <p role="status">No se pudo actualizar el plan guardado. Se conserva la última lectura. <button type="button" className={styles.targetButton} onClick={annualPlan.retry}>Reintentar</button></p>}
     {error && hasHistory && <p role="status">No se pudo actualizar el histórico. Se conserva la última lectura disponible.</p>}
-    {sourcedReceipts.loading && <p role="status">Consultando ingresos y compras de 2026–2027...</p>}
+    {sourcedReceipts.loading && <p role="status">Consultando ingresos y compras de los años planificados...</p>}
     {sourcedReceipts.error && <p role="alert">{sourcedReceipts.error}{' '}<button type="button" className={styles.targetButton} onClick={sourcedReceipts.retry}>Reintentar ingresos</button></p>}
     {sourcedSales.loading && <p role="status">Cargando ventas y costos de Toolbox...</p>}
     {sourcedSales.error && <p role="alert">{sourcedSales.error} <button type="button" className={styles.targetButton} onClick={sourcedSales.retry}>Reintentar ventas</button></p>}
@@ -265,11 +292,12 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
     {accountingMarginStatus}
     {salesStatus}
     <DashboardFlujoInventario brand={brand} className={className} commercialData={commercialData} year={selectedYear} rows={selectedMonths} scenarioMonths={simulation.months}
+      unavailableYears={comparisonUnavailableYears}
       accountingMargin={accountingMargin.response}
       loading={loading || accountingMargin.loading || sourcedSales.loading || sourcedReceipts.loading || sales2024.loading || sales2025.loading || previousSales.loading || olderSales.loading || annualPlan.comparisonPendingYears.length > 0}
       warnings={[error, accountingMargin.error, sourcedSales.error, sourcedReceipts.error, sales2024.error, sales2025.error, previousSales.error, olderSales.error, annualPlan.readError,
         ...Object.values(annualPlan.comparisonErrors)].filter((message): message is string => Boolean(message))}
-      history={history} sourcedSales={allSourcedSales} sourcedCosts={allSourcedCosts} sourcedMargins={allSourcedMargins} budgetSource={sourcedSales.response} collectionPurchases={collectionPurchases} />
+      history={history} sourcedSales={allSourcedSales} sourcedCosts={allSourcedCosts} sourcedMargins={allSourcedMargins} budgetSource={sourcedSales.response} collectionPurchases={reportingPurchases} />
   </div>;
 
   return <div className={styles.panelStack}>
@@ -284,7 +312,6 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
 
 
     {incompleteCount > 0 && <div className={styles.warning} role="status">{incompleteCount} meses sin cierre calculable. Completa las referencias o supuestos pendientes; no se muestran KPI anuales incompletos.</div>}
-    {negativeCount > 0 && <div className={styles.warning} role="status">Stock negativo en {negativeCount} meses simulados. No se aplicó corrección automática.</div>}
 
 
     {view === 'planning' && <>
@@ -295,6 +322,8 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
       variationReferences={allClasses ? consolidated.references : undefined}
       accountingMargin={accountingMargin.response}
       persistence={allClasses ? undefined : { plan: annualPlan.plan, pristine: annualPlan.pristine, dirty: annualPlan.dirty, saving: annualPlan.saving,
+        confirmation: annualPlan.confirmation,
+        onReload: annualPlan.retry,
         error: annualPlan.saveError, onSave: annualPlan.save }}
       salesSourceResponse={sourcedSales.response} salesScenario={sourcedSales.scenario}
       businessMonths={effectiveBusinessMonths} editedBusinessMonths={Object.keys(businessMonths)} onBusinessChange={updateBusiness}

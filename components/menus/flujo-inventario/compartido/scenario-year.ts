@@ -28,7 +28,7 @@ export function scenarioYearMonths(months: ScenarioMonth[], history: InventoryMo
     const sales = sourced ? sourced.value : observed && (observed.salesEvidence ?? 0) > 0 ? finite(observed.sales) : null;
     const sourcedCost = sourcedCosts[`${year}-${month}`];
     const sourcedMargin = sourcedMargins[`${year}-${month}`];
-    const sourcedReceipt = year === 2026 || year === 2027 ? sourcedReceipts[`${year}-${month}`] : undefined;
+    const sourcedReceipt = year >= 2026 ? sourcedReceipts[`${year}-${month}`] : undefined;
     const cost = sourcedCost ? finite(sourcedCost.value ?? undefined) : finite(observed?.cost);
     const observedReceipts = observed && (observed.receiptsEvidence ?? 0) > 0 ? finite(observed.receipts) : null;
     const sourceLabel = observed ? 'Histórico BigQuery · Solo lectura' : 'Sin datos disponibles';
@@ -39,7 +39,7 @@ export function scenarioYearMonths(months: ScenarioMonth[], history: InventoryMo
       year, month, phase: 'bridge', readOnly: true, sourceLabel,
       opening, closing, sales, cost, costOrigin: sourcedCost?.origin ?? sourceLabel,
       adjustments: calculateInventoryAdjustment(closing, opening, receipts, cost), receipts,
-      margin: sourcedMargin ? finite(sourcedMargin.value ?? undefined) : sales !== null && sales > 0 && cost !== null && cost >= 0 && cost <= sales ? (1 - cost / sales) * 100 : null,
+      margin: sourcedMargin ? finite(sourcedMargin.value ?? undefined) : sales !== null && sales !== 0 && cost !== null ? finite((1 - cost / sales) * 100) : null,
       marginOrigin: sourcedMargin?.origin ?? sourceLabel, salesOrigin: sourced?.origin ?? sourceLabel,
       receiptsOrigin: sourcedReceipt ? sourcedReceipt.origin : observedReceipts === null ? 'Sin datos de ingresos: 0' : sourceLabel,
       missing: observed ? [] : ['sin registro histórico utilizable'],

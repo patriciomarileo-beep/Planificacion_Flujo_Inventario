@@ -126,12 +126,12 @@ test('financial-days chart replaces movements, uses sheet calculations for each 
   assert.equal((html.match(/data-comparison-year="2027"/g) ?? []).length, 12);
 });
 
-test('financial-days chart keeps negative and zero days and leaves missing accumulated costs unavailable', () => {
+test('financial-days chart keeps signed days and defaults missing accumulated costs to zero', () => {
   const rows = points(2027, Array(12).fill(1000)).map(row => ({ ...row, cost: 100 }));
   rows[0].closing = -1000; rows[1].closing = 0; rows[3].cost = null;
   const days = PlanningCharts({ rows, year: 2027 }).props.children[1];
   assert.equal(days.props.rows[0].value, -300);
   assert.equal(days.props.rows[1].value, 0);
-  assert.ok(days.props.rows.slice(3).every(row => row.value === null));
-  assert.ok(days.props.previousRows.every(row => row.value === null));
+  assert.ok(days.props.rows.slice(3).every(row => row.value === 0));
+  assert.ok(days.props.previousRows.every(row => row.value === 0));
 });

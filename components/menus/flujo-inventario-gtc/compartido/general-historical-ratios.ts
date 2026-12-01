@@ -8,6 +8,18 @@ import type { CalendarScenarioMonth } from './scenario-year';
 
 export const HISTORICAL_RATIO_YEAR = 2026;
 export const HISTORICAL_RATIO_LAST_MONTH = 9;
+/** Keep V2's validated zero-sale availability policy while reusing V1's accounting calculation. */
+export function generalAccountingGmroi(...args: Parameters<typeof calculatePlanningGmroi>) {
+  const [rows, , year, month] = args;
+  const result = calculatePlanningGmroi(...args);
+  const zeroSales = rows.filter(row => row.year === year && row.month >= 1 && row.month <= month && row.sales === 0);
+  if (!zeroSales.length) return result;
+  return { ...result, value: null, cumulativeMargin: null, annualizedMargin: null,
+    status: result.status === 'available' ? 'not-calculable' as const : result.status,
+    description: `GMROI contable V2 ${result.status === 'pending' ? 'pendiente' : 'no calculable'} con venta neta cero en los meses: ${zeroSales.map(row => row.month).join(', ')}. `
+      + 'Se conserva el criterio de disponibilidad validado en V2; no se sustituyen importes ni se aplica la política de ceros de V1. '
+      + result.description };
+}
 const TABLE = 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_CONSOLIDADA_TOOLBOX_CL';
 const STOCK_TABLE = 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO';
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -80,7 +92,7 @@ export function generalHistoricalRatios(input: HistoricalRatioInputs) {
   const provenance = 'Indicador histórico Marca/Clase ' + scope.brand + ' / ' + scope.className + '. '
     + 'Costos y ventas de la hoja sin modificar; stocks originales. Revisión Toolbox ' + (key ?? 'pendiente') + '. ';
   return Array.from({ length: HISTORICAL_RATIO_LAST_MONTH }, (_, i) => {
-    const month = i + 1, coverage = calculatePlanningCoverageDays(costs, scope.year, month), gmroi = calculatePlanningGmroi(gmroiRows, accountingReady ? a! : null, scope.year, month);
+    const month = i + 1, coverage = calculatePlanningCoverageDays(costs, scope.year, month), gmroi = generalAccountingGmroi(gmroiRows, accountingReady ? a! : null, scope.year, month);
     return { month, coverage: { ...coverage, description: provenance + coverage.description + ' ' + coverageReason
       + ' Los costos posteriores al cierre incluyen los importes disponibles de 2026 y el costo publicado de PPTO 2027_E (VENTAS_PRESUPUESTO), ya cargado; ejecución '
       + (b?.executionDate ?? 'pendiente') + '. No usa un margen histórico para inventar costos 2027. Estimación provisional; no es el objetivo de reposición de 30 días.' },

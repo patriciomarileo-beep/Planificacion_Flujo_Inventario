@@ -75,7 +75,7 @@ test('missing saved sales or references remain pending; true zero and negative g
   assert.equal(variationFromSales(result.references['2027-1'].value, result.sales['2027-1'].value), -100);
   assert.equal(result.sales['2027-2'].value, null);
   assert.equal(result.references['2027-3'].value, null);
-  assert.equal(variationFromSales(result.references['2027-4'].value, result.sales['2027-4'].value), null);
+  assert.equal(variationFromSales(result.references['2027-4'].value, result.sales['2027-4'].value), 0);
 });
 
 test('precision is retained, foreign brands are ignored and no saved plans leave the current source untouched', () => {

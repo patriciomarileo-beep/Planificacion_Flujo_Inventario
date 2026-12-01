@@ -834,10 +834,13 @@
 .planTable .planHistoryRow td.planBreakdownNote { text-align: left; white-space: normal; }
 .planTable .planClosing th, .planTable .planClosing td { border-top: 1px solid #b5cce3; border-bottom: 1px solid #b5cce3; background: #eaf2fc; color: #164a7b; font-weight: 700; }
 .planTable .planDays th, .planTable .planDays td { background: #f8fafc; }
-.planDaysValue { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 1px 2px; cursor: help; }
+.planDaysValue { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; min-width: 0; max-width: 100%; gap: 1px 2px; cursor: help; }
 .planDaysValue:hover, .planDaysValue:focus-visible { text-decoration: underline dotted; text-underline-offset: 3px; }
 .planDaysUnit { color: var(--muted); font-size: 9px; }
 .planCellNumber, .planCalculatedValue, .planHistoryValue { display: block; min-width: 0; max-width: 100%; white-space: nowrap; }
+.planDaysValue > span { white-space: normal; overflow-wrap: anywhere; }
+.planDaysValue > .planFittedNumber { display: block; width: 100%; min-width: 0; white-space: nowrap; overflow-wrap: normal; }
+.planFittedNumber > span { max-width: none; white-space: nowrap; overflow-wrap: normal; }
 .planHistoryUnavailable { display: block; overflow-wrap: anywhere; white-space: normal; }
 .planDaysValue:focus-visible { outline: 2px solid var(--info); outline-offset: 3px; }
 .planTable .planNegative { color: var(--danger); background: var(--danger-soft) !important; }
@@ -855,6 +858,19 @@
 .monthlySheet > .sectionHeading p { color: #61758a; font-size: 11px; }
 .planYearBadge { padding: 4px 7px; border-radius: 6px; background: #edf4fc; color: #0055a4; font-size: 12px; font-weight: 600; letter-spacing: 0; }
 .planSaveStatus > p { margin: 0 0 6px; }
+.planSaveDialog { box-sizing: border-box; width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 28px; overflow: auto; border: 1px solid #dce5ef; border-radius: 16px; background: #fff; color: #18324f; box-shadow: 0 24px 80px rgb(15 35 55 / 25%); font-family: Arial, sans-serif; }
+.planSaveDialog::backdrop { background: rgb(15 35 55 / 45%); }
+.planSaveDialog > svg { color: #28705a; }
+.planSaveDialog h4 { margin: 16px 0 10px; font-size: 20px; line-height: 1.3; }
+.planSaveDialog p { margin: 10px 0; color: #526479; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.planSaveDialog .planSaveDialogScope { padding: 10px 12px; border-radius: 8px; background: #f1f8f5; color: #204c3e; font-weight: 600; }
+.planSaveDialog form { display: flex; justify-content: flex-end; margin-top: 22px; }
+.planSaveConfirmation { display: flex; align-items: flex-start; gap: 10px; margin: 8px 0; padding: 12px 14px; border: 1px solid #bddbd1; border-left: 4px solid #28705a; border-radius: 9px; background: #f1f8f5; color: #204c3e; font-family: Arial, sans-serif; line-height: 1.45; }
+.planSaveConfirmation > svg { flex-shrink: 0; margin-top: 1px; color: #28705a; }
+.planSaveConfirmation > div { min-width: 0; overflow-wrap: anywhere; }
+.planSaveConfirmation strong { display: block; font-size: 14px; }
+.planSaveConfirmation p { margin: 3px 0; font-size: 13px; }
+.planSaveConfirmation small { display: block; margin-top: 5px; color: #526e63; font-size: 12px; }
 .monthlySheet > .planComparisons { margin: 6px 0; padding: 5px 8px 7px; border-color: #e2e9f1; border-radius: 8px; background: #f8fafc; }
 .monthlySheet > .planLegend { gap: 5px 12px; align-items: center; margin: 9px 0; font-size: 10px; }
 .monthlySheet > .planFootnote { margin: 6px 0 0; font-size: 11px; line-height: 1.35; }

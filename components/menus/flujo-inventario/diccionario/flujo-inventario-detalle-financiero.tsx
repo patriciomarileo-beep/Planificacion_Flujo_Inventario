@@ -30,7 +30,7 @@ const groups: Array<{ id: string; title: string; description: string; concepts: 
         interpretation: 'Un porcentaje positivo indica crecimiento; uno negativo, contracción. Editar esta variación modifica el monto de venta del plan. Cuando la referencia es cero o falta, se debe ingresar la venta por monto.',
         example: 'Una venta de 1.200 frente a 1.000 MM CLP del año anterior representa un crecimiento de 20%.',
         totals: 'Se recalcula con las ventas acumuladas del período comparado. Los porcentajes mensuales no se suman ni se promedian.',
-        source: 'Venta visible en Hoja Mensual y referencia del mismo mes del año anterior.',
+        source: 'Venta visible en Hoja Mensual y referencia del mismo mes del año anterior. Si faltan datos de venta o referencia, o la referencia es cero, la variación mensual, semestral y anual se considera 0 por criterio de la hoja.',
       },
       {
         id: 'margen-estimado', name: 'Margen estimado (%)', unit: '%',
@@ -114,7 +114,7 @@ const groups: Array<{ id: string; title: string; description: string; concepts: 
         interpretation: 'Relaciona el capital de inventario de cierre con el ritmo de salidas acumulado del año. En los meses habilitados puedes editar los días: Ingresos previstos = días objetivo × costo diario acumulado − stock inicial − ajustes + salidas a costo. La edición actualiza el cierre y los saldos posteriores; si exige ingresos negativos se informa el mínimo de días alcanzable con ingresos cero. Este indicador se concentra en inventario; el ciclo de caja completo también requiere los plazos de cobro y pago.',
         example: 'En junio: stock 600 MM CLP y costo enero–junio 1.800 MM CLP. Costo diario = 1.800 / 180 = 10; Días Financieros = 600 / 10 = 60 días. Con apertura 700, costo del mes 300 y ajustes cero, editar el objetivo a 80 días recalcula los ingresos a 400 MM CLP y el cierre a 800 MM CLP.',
         totals: 'H1 muestra el indicador de junio; H2 y año, el de diciembre. En Hoja Mensual no se suman ni se promedian los días de los meses.',
-        source: 'Stock de cierre y salidas a costo de Hoja Mensual. Usa 30 días por mes; requiere los costos de todos los meses desde enero y un costo diario distinto de cero.',
+        source: 'Stock de cierre y salidas a costo de Hoja Mensual. Usa 30 días por mes. Si faltan datos de stock o costos, o el costo diario es cero, el indicador se considera 0 por criterio de la hoja, incluidos los cierres semestrales y anual.',
       },
       {
         id: 'dias-cobertura', name: 'Días Cobertura', unit: 'Días',
@@ -123,7 +123,7 @@ const groups: Array<{ id: string; title: string; description: string; concepts: 
         interpretation: 'Aporta una lectura hacia adelante del abastecimiento. La ventana excluye el mes analizado y puede cruzar al año siguiente; por eso puede quedar pendiente aunque el año seleccionado tenga sus doce meses completos.',
         example: 'Al cierre de junio: stock 600 MM CLP y costo de julio a junio siguiente de 3.600 MM CLP. Costo diario = 3.600 / 360 = 10; cobertura = 60 días.',
         totals: 'H1 toma la cobertura calculada al cierre de junio; H2 y año, la de diciembre, cada una con sus propios doce meses futuros.',
-        source: 'Stock final y costos futuros de Hoja Mensual. Si faltan costos futuros se muestra 0 solo como presentación: el indicador sigue pendiente. Una base de consumo cero se informa como No calculable.',
+        source: 'Stock final y costos futuros de Hoja Mensual. Si faltan costos futuros se muestra 0 solo como presentación: el indicador sigue pendiente. Una base de consumo cero se presenta como —, con la causa en el detalle de la celda.',
       },
       {
         id: 'gmroi', name: 'GMROI', unit: 'Veces',
@@ -132,7 +132,7 @@ const groups: Array<{ id: string; title: string; description: string; concepts: 
         interpretation: 'Un GMROI de 1,2 indica 1,2 pesos de margen contable anualizado por cada peso de stock promedio, según esta metodología. Debe leerse junto con el margen y el nivel de inventario; el indicador no incorpora por sí mismo la caja ni la rentabilidad neta del negocio.',
         example: 'En febrero: enero vende 100 al 20% y cierra en 500; febrero vende 200 al 30% y cierra en 700. Margen acumulado = 80; anualizado = (80 / 2) × 12 = 480; stock promedio = 600. GMROI = 0,8 veces.',
         totals: 'H1 muestra el GMROI acumulado a junio; H2 y año, el acumulado a diciembre. H2 mantiene la acumulación desde enero. Los ratios mensuales no se suman ni se promedian.',
-        source: 'Venta neta proyectada, Margen Contable % y stock final de cada mes del año seleccionado. Se requiere la secuencia completa enero–mes y un stock promedio distinto de cero. Se muestra con un decimal.',
+        source: 'Importe de margen contable y stock final de cada mes del año seleccionado. Se acumula el importe contable directamente, conservando los ajustes de meses con venta cero. Se requiere la secuencia completa enero–mes, ventas conocidas y un stock promedio distinto de cero. Se muestra con un decimal.',
       },
     ],
   },
@@ -143,7 +143,7 @@ const readingRules = [
   ['Semestres y año', 'H1 corresponde a enero–junio y H2 a julio–diciembre. Los movimientos se suman; las aperturas y cierres toman el saldo del extremo del período; los porcentajes se recalculan con sus importes y los indicadores de días y GMROI toman el cierre de junio o diciembre.'],
   ['REAL, FR y PPTO', 'REAL identifica registros de origen real. FR es el escenario de forecast, por ejemplo 2027FR. El escenario año_E, por ejemplo 2027_E, es la referencia estimada utilizada para PPTO. La existencia de un valor de respaldo debe revisarse junto con su procedencia; un cero válido conserva su valor.'],
   ['Marca, clase y TODAS', 'Los conceptos aplican al alcance seleccionado. TODAS consolida las clases de la marca; los importes se agregan y los ratios se calculan con los importes consolidados. Cada usuario consulta las marcas que tiene autorizadas.'],
-  ['Pendiente, cero y No calculable', 'Pendiente o Sin dato señala un insumo ausente. No calculable identifica una razón que no puede obtenerse, por ejemplo por denominador cero. Días Cobertura puede mostrar 0 cuando está pendiente; revisa el detalle de la celda antes de interpretar ese cero como cobertura efectiva.'],
+  ['Valores sin datos', 'Para todas las marcas, clases y años, las celdas sin importe o sin resultado calculable de Hoja mensual muestran 0 con el formato de su unidad. El criterio incluye meses, referencias históricas, PPTO, desgloses y totales semestrales y anuales. El detalle de cada celda conserva el origen y explica cuándo el cero corresponde a información ausente. Las ediciones manuales inválidas conservan su validación.'],
   ['Ediciones y procedencia', 'Los meses históricos de solo lectura conservan sus saldos. En meses editables, cambiar venta, margen, costo o ingresos puede afectar los cierres siguientes. Al pasar el cursor o consultar el detalle de una celda se puede revisar su fórmula y origen; Guardar plan anual persiste los cambios.'],
 ] as const;
 

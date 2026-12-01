@@ -13,11 +13,11 @@ test('Rockford summary averages semester/year days, uses June/December closings 
  near(annual.values[2],300);near(annual.values[5],400);near(annual.values[0],200);near(annual.values[1],100);
  near(rotation.values[2],365/300);near(rotation.values[5],365/400);assert.deepEqual(input,before);
 });
-test('partial averages follow Excel AVERAGE and expose month counts; a missing closing is never replaced by a prior month',()=>{
+test('financial averages include default zero days for missing data and retain zero closings',()=>{
  const input=fixture();input.current[8].cost=null;const s=buildDashboardFinancialSummary(input);
- near(s.rows[1].values[2],310);assert.deepEqual(s.rows[1].completeness[2],{count:2,expected:6});
- assert.deepEqual(s.rows[2].completeness[2],{count:8,expected:12});assert.equal(s.rows[2].values[5],null);assert.equal(s.rows[3].values[5],null);
- input.current=[];assert.equal(buildDashboardFinancialSummary(input).rows[2].values[2],null);
+ near(s.rows[1].values[2],(300+320)/6);assert.deepEqual(s.rows[1].completeness[2],{count:6,expected:6});
+ assert.deepEqual(s.rows[2].completeness[2],{count:12,expected:12});assert.equal(s.rows[2].values[5],0);assert.equal(s.rows[3].values[5],null);
+ input.current=[];assert.equal(buildDashboardFinancialSummary(input).rows[2].values[2],0);
 });
 test('zero days stay zero, rotation with zero denominator stays unavailable, and monthly edits recalculate without altering other years',()=>{
  const input=fixture();input.current=months(2026,0);let s=buildDashboardFinancialSummary(input);assert.equal(s.rows[2].values[2],0);assert.equal(s.rows[3].values[2],null);

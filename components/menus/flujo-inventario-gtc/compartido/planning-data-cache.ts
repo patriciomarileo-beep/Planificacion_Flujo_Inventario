@@ -7,7 +7,8 @@ interface Entry { value?: CachedBody; pending?: Promise<CachedBody>; used: numbe
 export const PLANNING_REVALIDATE_MS = 30_000;
 
 export function planningSources(url: string): Source[] {
-  return url.startsWith('/api/inventory-brand-plan') ? ['history', 'toolbox']
+  return url.startsWith('/api/inventory-history/options') ? ['history', 'toolbox']
+    : url.startsWith('/api/inventory-brand-plan') ? ['history', 'toolbox']
     : url.startsWith('/api/inventory-history') ? ['history'] : ['toolbox'];
 }
 

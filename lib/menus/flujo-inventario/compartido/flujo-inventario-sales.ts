@@ -7,7 +7,7 @@ export interface ToolboxSalesResponse extends ToolboxSalesFilters {
   source: 'bigquery'; table: string; scenarios: ToolboxSalesScenario[];
   classes?: Array<{ className: string; scenarios: ToolboxSalesScenario[] }>;
 }
-export interface SourcedSales { value: number | null; origin: string }
+export interface SourcedSales { value: number | null; origin: string; noMovements?: boolean }
 export type SourcedSalesValues = Record<string, SourcedSales>;
 export type SalesMarginBases = Record<string, { sales: number | null; cost: number | null; manualSales?: boolean }>;
 
@@ -230,6 +230,7 @@ export function toolboxScenarioCosts(response: ToolboxSalesResponse | null, scen
     // Toolbox stores expenses as negative movements; the stock engine subtracts an outflow.
     value: row.value === null ? null : row.value === 0 ? 0 : -row.value,
     origin: `${row.origin} · -SUM(VENTA_COSTO)`,
+    ...(row.noMovements ? { noMovements: true } : {}),
   }]));
 }
 
@@ -294,9 +295,19 @@ function toolboxScenarioValues(response: ToolboxSalesResponse | null, scenario: 
       const realOrigin = monthScenario === `${year}E` ? ` · ORIGEN_DATO = REAL${recoveredReal ? ' · Sin venta FR utilizable' : ''}` : noRealCost ? ' · Sin registros REAL' : '';
       const selected = response?.year === year ? response.scenarios.find(item => item.scenario === monthScenario) : undefined;
       const row = selected?.months.find(item => item.month === month);
+      const amount = metric === 'cost' && monthScenario === `${year}E` ? row?.realCost : row?.[metric];
+      // Only a successful, counted source can establish an empty month. Null
+      // amounts in existing movements, missing scenarios and failed reads stay pending.
+      const noMovements = response?.source === 'bigquery' && row !== undefined
+        && Number.isInteger(row.records) && row.records >= 0 && row.salesRecords === 0 && row.realRecords === 0 && row.nullRecords === 0
+        && (amount === null || amount === undefined || amount === 0)
+        && (monthScenario === `${year}E` || row.records === 0 && row.nullCostRecords === 0 && !(forecast?.scenario === monthScenario
+            && (actual?.months.find(item => item.month === month)?.realRecords ?? 0) > 0));
       return [`${year}-${month}`, {
-        value: (metric === 'cost' && monthScenario === `${year}E` ? row?.realCost : row?.[metric]) ?? null,
+        value: noMovements ? 0 : amount ?? null,
+        ...(noMovements ? { noMovements: true } : {}),
         origin: selected ? `Toolbox (${response!.table}) · ANO_2 ${monthScenario}${realOrigin} · ${month}/${year} · Ejecución ${selected.executionDate ?? 'no disponible'}`
+          + (noMovements ? ' · Sin movimientos en el alcance consultado: se considera 0 según criterio de Hoja mensual.' : '')
           : `Toolbox · ANO_2 ${monthScenario || 'sin seleccionar'}${realOrigin} · ${month}/${year}: pendiente de datos`,
       }];
     }));
