@@ -36,6 +36,7 @@ La habilitacion inicial de APIs y la creacion de identidades requieren permisos 
 | --- | --- |
 | `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO` | Lectura y escritura (`roles/bigquery.dataEditor` sobre esta tabla) para guardar proyecciones y cambios del tablero. |
 | `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_FLUJO_INVENTARIO_ANUAL` | Lectura y escritura (`roles/bigquery.dataEditor` sobre esta tabla) para Hoja mensual. Crear una vez con `node scripts/menus/flujo-inventario/planificacion/create-inventory-annual-table.mjs` desde Node.js 24 y una identidad con permiso de creación en `silver`. |
+| `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_FLUJO_INVENTARIO_ANUAL_VERSION` | Lectura y escritura para las versiones anuales de Hoja mensual. Crear con `node scripts/menus/flujo-inventario/planificacion/create-inventory-annual-version-table.mjs`. Conserva 12 meses por versión con autor, fecha y descripción. |
 | `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_CONSOLIDADA_TOOLBOX_CL` | Lectura de presupuestos y ventas. |
 | `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_INGRESOS_COMPRAS_F_INV` | Lectura de compras por coleccion e ingresos previstos. Esta tabla externa requiere tambien acceso al archivo de Google Sheets. |
 | `forus-analitica-prod-datalake.silver.ft_cl_planificacion_erp_otb_registros` | Lectura de OTB. |

@@ -67,10 +67,27 @@ export function planningFinancialDaysCell(indicator: ReturnType<typeof calculate
 }
 
 export function planningFinancialPeriodCells(read: (month: number) => ReturnType<typeof calculatePlanningFinancialDays>) {
-  const june = planningFinancialDaysCell(read(6)), december = planningFinancialDaysCell(read(12));
+  const months = Array.from({ length: 12 }, (_, index) => read(index + 1));
+  const averageCell = (start: number, end: number, label: string) => {
+    const selected = months.slice(start - 1, end);
+    const unavailable = selected.filter(indicator => !finite(indicator.value));
+    const average = unavailable.length === 0
+      ? selected.reduce((sum, indicator) => sum + indicator.value!, 0) / selected.length : null;
+    const value = finite(average) ? average : null;
+    const notCalculable = selected.some(indicator => indicator.status === 'not-calculable')
+      || (unavailable.length === 0 && value === null);
+    const details = selected.filter(indicator => indicator.status !== 'available').map(indicator => indicator.description);
+    return { kind: 'value' as const, value, unit: 'days' as const, dayDecimals: 0 as const,
+      emptyLabel: notCalculable ? 'No calculable' : 'Pendiente',
+      provenance: `${label}. Promedio aritmético de Días Financieros: suma de los ${selected.length} valores mensuales / ${selected.length}, sin redondeo previo. `
+        + 'Los valores mensuales considerados 0 por criterio de la hoja se incluyen en el promedio. '
+        + (unavailable.length ? `Se requieren todos los meses del período. Meses pendientes o no calculables: ${unavailable.map(indicator => indicator.month).join(', ')}. ` : '')
+        + details.join(' '),
+      negative: value !== null && value < 0, focusable: true };
+  };
   return {
-    1: { ...june, provenance: 'Cierre de junio; acumulado enero–junio. ' + june.provenance },
-    2: { ...december, provenance: 'Cierre de diciembre; acumulado enero–diciembre. ' + december.provenance },
-    year: { ...december, provenance: 'Cierre anual de diciembre; acumulado enero–diciembre. ' + december.provenance },
+    1: averageCell(1, 6, 'H1: enero–junio'),
+    2: averageCell(7, 12, 'H2: julio–diciembre'),
+    year: averageCell(1, 12, 'Total anual: enero–diciembre'),
   };
 }
