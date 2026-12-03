@@ -29,7 +29,7 @@ export function FlujoInventario() {
   const projectionYears = Array.from({ length: 4 }, (_, index) => currentYear + index);
   const [tab, setTab] = useState<InventoryTab>('planning');
   const moduleRef = useRef<HTMLDivElement>(null);
-  const filtersRef = useRef<HTMLDivElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
   const [hasSelectedPlanningBrand, setHasSelectedPlanningBrand] = useState(false);
   const isPlanningView = tab === 'planning' || tab === 'dashboard';
   const requiresPlanningBrand = isPlanningView && !hasSelectedPlanningBrand;
@@ -58,19 +58,19 @@ export function FlujoInventario() {
 
   useEffect(() => {
     const moduleElement = moduleRef.current;
-    const filtersElement = filtersRef.current;
-    if (!isPlanningView || !moduleElement || !filtersElement) return;
+    const controlsElement = controlsRef.current;
+    if (!moduleElement || !controlsElement) return;
     const updateOffset = () => {
-      moduleElement.style.setProperty('--planning-filters-offset', `${Math.ceil(filtersElement.getBoundingClientRect().height) + 16}px`);
+      moduleElement.style.setProperty('--inventory-controls-offset', `${Math.ceil(controlsElement.getBoundingClientRect().height) + 16}px`);
     };
     updateOffset();
     const observer = new ResizeObserver(updateOffset);
-    observer.observe(filtersElement);
+    observer.observe(controlsElement);
     return () => {
       observer.disconnect();
-      moduleElement.style.removeProperty('--planning-filters-offset');
+      moduleElement.style.removeProperty('--inventory-controls-offset');
     };
-  }, [tab, isPlanningView]);
+  }, [tab]);
   useEffect(() => {
     if (!catalog || catalog.length === 0) return;
     if (brand !== selectedIndividualBrand) setBrand(selectedIndividualBrand);
@@ -82,6 +82,7 @@ export function FlujoInventario() {
   return <PlanningDisplayProvider><div ref={moduleRef} data-inventory-module="flujo-inventario" className={`${styles.module} ${tab === 'planning' ? styles.planningModule : ''}`}>
     <h1 className={styles.srOnly}>Flujo de Inventario</h1>
 
+    <div ref={controlsRef} className={styles.stickyControls}>
     <div className={styles.tabs} role="tablist" aria-label="Formularios de Flujo de Inventario">
       {TABS.map(({ key, label, icon: Icon }) => <button key={key} id={`inventory-tab-${key}`} type="button" role="tab" aria-selected={tab === key} aria-controls={`inventory-panel-${key}`} className={tab === key ? styles.activeTab : ''} onClick={() => setTab(key)}><Icon size={16} aria-hidden="true" />{label}</button>)}
     </div>
@@ -91,7 +92,7 @@ export function FlujoInventario() {
       {catalogError && <div className={styles.warning} role={'alert'}><p>{catalogError}</p><button className="secondary-button" type="button" onClick={retryCatalog}>Reintentar marcas</button></div>}
       {catalogRefreshError && <p role="status">No se pudo actualizar el catálogo. Se conservan las opciones disponibles. <button className="secondary-button" type="button" onClick={retryCatalog}>Reintentar</button></p>}
       {!catalogLoading && !catalogError && catalog?.length === 0 && <p className={styles.warning} role="status">No hay marcas disponibles para tu usuario. Revisa las marcas asignadas con un administrador.</p>}
-      <div ref={filtersRef} className={`${styles.filters} ${isPlanningView ? styles.stickyFilters : ''}`} aria-label={'Filtros de BigQuery y simulación'}>
+      <div className={`${styles.filters} ${isPlanningView ? styles.stickyFilters : ''}`} aria-label={'Filtros de BigQuery y simulación'}>
         <BrandCombobox brands={brands} value={requiresPlanningBrand ? '' : selectedIndividualBrand}
           disabled={catalogLoading || Boolean(catalogError) || brands.length === 0}
           placeholder={catalogLoading ? 'Cargando marcas...' : catalogError ? 'Error de conexion' : brands.length === 0 ? 'Sin marcas disponibles' : 'Selecciona una marca'}
@@ -120,6 +121,7 @@ export function FlujoInventario() {
         </p>}
       </div>
     </>}
+    </div>
 
     {tab === 'detail' && <div id="inventory-panel-detail" role="tabpanel" aria-labelledby="inventory-tab-detail">
       <DiccionarioFlujoInventario />

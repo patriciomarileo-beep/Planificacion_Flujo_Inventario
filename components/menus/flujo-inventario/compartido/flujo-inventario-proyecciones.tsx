@@ -12,7 +12,7 @@ import type { BusinessField, BusinessMonthPlans, BusinessPlanEntry } from '@/lib
 import type { InventoryMonth } from './demo-data';
 import { buildProjectionContext, simulateInventory } from './projection-model';
 import { scenarioYearMonths } from './scenario-year';
-import { PlanificacionFlujoInventario } from '../planificacion/flujo-inventario-planificacion';
+import { VersionedPlanificacionFlujoInventario as PlanificacionFlujoInventario } from '../planificacion/flujo-inventario-planificacion';
 import { DashboardFlujoInventario } from '../reporteria/flujo-inventario-dashboard';
 import { collectionPurchasesFromMonthlyPlan } from '../reporteria/collection-purchases-plan';
 import { ToolboxMarginControls } from './toolbox-margin-controls';
@@ -319,6 +319,7 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
       {salesStatus}
     </>}
     <PlanificacionFlujoInventario commercialData={commercialData} year={selectedYear} rows={selectedMonths} scenarioMonths={simulation.months}
+      versionScope={{ brand, className }}
       variationReferences={allClasses ? consolidated.references : undefined}
       accountingMargin={accountingMargin.response}
       persistence={allClasses ? undefined : { plan: annualPlan.plan, pristine: annualPlan.pristine, dirty: annualPlan.dirty, saving: annualPlan.saving,

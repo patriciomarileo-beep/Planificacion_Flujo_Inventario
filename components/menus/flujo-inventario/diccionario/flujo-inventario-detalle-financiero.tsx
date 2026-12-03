@@ -113,8 +113,8 @@ const groups: Array<{ id: string; title: string; description: string; concepts: 
         formula: PLANNING_FINANCIAL_DAYS_FORMULA,
         interpretation: 'Relaciona el capital de inventario de cierre con el ritmo de salidas acumulado del año. En los meses habilitados puedes editar los días: Ingresos previstos = días objetivo × costo diario acumulado − stock inicial − ajustes + salidas a costo. La edición actualiza el cierre y los saldos posteriores; si exige ingresos negativos se informa el mínimo de días alcanzable con ingresos cero. Este indicador se concentra en inventario; el ciclo de caja completo también requiere los plazos de cobro y pago.',
         example: 'En junio: stock 600 MM CLP y costo enero–junio 1.800 MM CLP. Costo diario = 1.800 / 180 = 10; Días Financieros = 600 / 10 = 60 días. Con apertura 700, costo del mes 300 y ajustes cero, editar el objetivo a 80 días recalcula los ingresos a 400 MM CLP y el cierre a 800 MM CLP.',
-        totals: 'H1 muestra el indicador de junio; H2 y año, el de diciembre. En Hoja Mensual no se suman ni se promedian los días de los meses.',
-        source: 'Stock de cierre y salidas a costo de Hoja Mensual. Usa 30 días por mes. Si faltan datos de stock o costos, o el costo diario es cero, el indicador se considera 0 por criterio de la hoja, incluidos los cierres semestrales y anual.',
+        totals: 'H1 es el promedio aritmético de enero a junio (suma de los 6 meses / 6); H2, de julio a diciembre (suma de los 6 meses / 6); Total anual, de enero a diciembre (suma de los 12 meses / 12). Se usan los valores mensuales sin redondeo previo, también en las referencias de otros años.',
+        source: 'Stock de cierre y salidas a costo de Hoja Mensual. Usa 30 días por mes. Si faltan datos de stock o costos, o el costo diario es cero, el indicador mensual se considera 0 por criterio de la hoja y ese cero se incluye en los promedios semestrales y anual. Los meses pendientes por duplicados o no calculables impiden calcular el promedio del período.',
       },
       {
         id: 'dias-cobertura', name: 'Días Cobertura', unit: 'Días',

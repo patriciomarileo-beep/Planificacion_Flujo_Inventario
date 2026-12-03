@@ -37,7 +37,9 @@ components/
 - `planning-data-cache.ts`, `planning-preload.ts` y `use-planning-filters-ready.ts`: reutilización de datos y espera de cambios de filtros.
 - `use-*.ts`: lecturas y estado de las fuentes de datos comunes.
 - `brand-commercial-plan.ts` y `use-brand-annual-plans.ts`: consolidan las ventas y referencias de los planes guardados por clase para la opción TODAS; las clases sin plan conservan sus importes de Toolbox. La variación se calcula sobre las sumas monetarias, sin promediar porcentajes.
-- `planning-financial-days.ts`: calcula Días Financieros y despeja Ingresos previstos al editar los días de un mes habilitado. Los objetivos que requieren ingresos negativos se rechazan; el guardado conserva los ingresos y el indicador recalculados.
+- `planning-financial-days.ts`: calcula Días Financieros y despeja Ingresos previstos al editar los días de un mes habilitado. H1 promedia enero–junio, H2 julio–diciembre y Total anual los doce meses, sin redondeo previo, también en las referencias de otros años. Los objetivos que requieren ingresos negativos se rechazan; el guardado conserva los ingresos y el indicador recalculados.
+- `monthly-plan-versions.tsx` en Planificación guarda copias de los 12 meses de la hoja en la tabla anual de versiones, con descripción, autor autenticado y fecha. Consulta las últimas 50 versiones por año, marca y clase; utiliza el mismo cálculo y validación que el guardado de la hoja.
+- `monthly-plan-version-browser.tsx`, `use-monthly-plan-version-selection.ts` y `monthly-plan-version-grid.ts` permiten seleccionar versiones desde Hoja mensual. La consulta se limita al año, marca y clase activos y muestra los valores guardados en modo de solo lectura. La hoja actual conserva sus ediciones al consultar una versión y volver.
 - `projection-model.ts`, `scenario-year.ts`, `monthly-sheet-commercial-data.ts` y los modelos de indicadores: cálculos reutilizados por las vistas.
 - `planning-charts.tsx`, `stock-comparison-chart.tsx` y `planning-display.tsx`: gráficos y formato compartido de valores.
 

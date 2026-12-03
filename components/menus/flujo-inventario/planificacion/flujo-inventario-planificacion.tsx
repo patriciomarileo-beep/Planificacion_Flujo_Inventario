@@ -34,8 +34,17 @@ import { useSalesBusinessDetails } from './use-sales-business-details';
 import { planningActualOrigin } from '../compartido/planning-actuals';
 import styles from '../compartido/flujo-inventario.module.css';
 import { MonthlyPlanSaveStatus } from './monthly-plan-save-status';
+import { MonthlyPlanVersions } from './monthly-plan-versions';
+import type { AnnualPlanVersionMonth } from '@/lib/menus/flujo-inventario/compartido/inventory-annual-plan-version';
+import { accountingMarginPercent } from '@/lib/menus/flujo-inventario/planificacion/inventory-accounting-margin';
+import { useMonthlyPlanVersionSelection } from './use-monthly-plan-version-selection';
+import type { MonthlyPlanVersionSelection } from './use-monthly-plan-version-selection';
+import { MonthlyPlanVersionBrowser } from './monthly-plan-version-browser';
+import { monthlyPlanVersionGrid, versionAccountingSource } from './monthly-plan-version-grid';
 
 interface PlanningSheetProps {
+  versionScope?: { brand: string; className: string };
+  versions?: MonthlyPlanVersionSelection;
   variationReferences?: SourcedSalesValues;
   commercialData?: MonthlySheetCommercialData;
   accountingMargin?: AccountingMarginResponse | null;
@@ -85,8 +94,15 @@ const format = (value: number | null | undefined) => value === null || value ===
   ? 'Pendiente' : new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(value);
 const inputSuggestion = (value: number | null) => value === null ? '' : Number(value.toFixed(2));
 
+export function VersionedPlanificacionFlujoInventario(props: PlanningSheetProps) {
+  const versions = useMonthlyPlanVersionSelection(props.versionScope, props.year);
+  return <PlanificacionFlujoInventario {...props} versions={versions} />;
+}
+
 export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   const { persistence } = props;
+  const selectedVersion = props.versions?.version ?? null;
+  const viewingVersion = Boolean(props.versions?.selectedId);
   const [validationError, setValidationError] = useState<string | null>(null);
   const { year, rows, scenarioMonths, history, monthlySales, monthlyMargins, monthlyCosts, salesMarginBases, receipts,
     comparisonYears, onComparisonYearsChange, budget, showToolboxReference, onToolboxReferenceChange,
@@ -123,9 +139,10 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     return { name, sales: fromSource(adjustedBusinessDetails), cost: fromSource(costDetails),
       margin: marginDetails.find(detail => detail.businessDetail === name)?.months[key]?.value ?? null };
   });
-  const summary = summarizePlan(rows, year);
-  const annualAccountingMargin = accountingMarginPeriod(props.accountingMargin, year,
-    rows.filter(row => row.year === year).map(row => ({ month: row.month, value: row.sales })));
+  const displayedMonths = viewingVersion ? selectedVersion?.months ?? [] : rows;
+  const summary = summarizePlan(displayedMonths, year);
+  const annualAccountingMargin = accountingMarginPeriod(selectedVersion ? versionAccountingSource(selectedVersion) : viewingVersion ? null : props.accountingMargin, year,
+    displayedMonths.filter(row => row.year === year).map(row => ({ month: row.month, value: row.sales })));
   const availableYears = availableComparisonYears(history, scenarioMonths, year);
   const visibleYears = availableYears.filter((historicalYear) => comparisonYears.includes(historicalYear));
   const historicalRows = (indicator: 'sales' | 'margin' | 'receipts' | 'cost' | 'closing' | 'days', concept: string) => (
@@ -397,30 +414,41 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     periodCells: planningGmroiPeriodCells(gmroi),
   };
 
-  const saveSheet = () => {
-    if (financialDaysErrors.length) { setValidationError('Corrige los objetivos de Días Financieros antes de guardar.'); return; }
+  const snapshotSheet = (): AnnualPlanVersionMonth[] | null => {
+    if (financialDaysErrors.length) { setValidationError('Corrige los objetivos de Días Financieros antes de guardar.'); return null; }
     try {
       Object.entries(props.businessMonths).filter(([key]) => key.startsWith(year + '-')).forEach(([, entries]) => validateBusinessPlan(entries));
-    } catch (error) { setValidationError(error instanceof Error ? error.message : 'Corrige el detalle por negocio antes de guardar.'); return; }
+    } catch (error) { setValidationError(error instanceof Error ? error.message : 'Corrige el detalle por negocio antes de guardar.'); return null; }
     const invalid = [
       { values: monthlySales, min: 0, max: Number.MAX_VALUE }, { values: monthlyMargins, min: 0, max: 100 },
       { values: receipts, min: 0, max: Number.MAX_VALUE }, { values: monthlyCosts, min: 0, max: Number.MAX_VALUE },
     ].some(({ values, min, max }) => Object.entries(values).some(([key, raw]) => key.startsWith(year + '-')
       && raw.trim() !== '' && (!Number.isFinite(Number(raw)) || Number(raw) < min || Number(raw) > max)));
-    if (invalid) { setValidationError('Corrige los valores inválidos antes de guardar. Ventas e ingresos deben ser no negativos y el margen debe estar entre 0% y 100%.'); return; }
+    if (invalid) { setValidationError('Corrige los valores inválidos antes de guardar. Ventas e ingresos deben ser no negativos y el margen debe estar entre 0% y 100%.'); return null; }
     setValidationError(null);
-    void persistence?.onSave(rows.map((row) => ({ ...row,
+    const accountingSource = props.accountingMargin?.year === year && props.accountingMargin.scenario === `${year}E` ? props.accountingMargin : null;
+    return rows.map((row) => ({ ...row,
       businessDetails: props.businessMonths[`${row.year}-${row.month}`],
       previousYearSales: variationReferenceFor(row.month)?.value ?? null,
       variation: variationFromSales(variationReferenceFor(row.month)?.value, row.sales),
       inventoryDays: financialDays(row.month).value,
       coverageDays: coverageDays(row.month).value,
       gmroi: gmroi(row.month).value,
-    })));
+      accountingMarginAmount: accountingSource?.months.find(point => point.month === row.month)?.value ?? null,
+      accountingMarginPct: accountingMarginPercent(accountingSource?.months.find(point => point.month === row.month)?.value, row.sales),
+    }));
   };
+  const saveSheet = () => {
+    const months = snapshotSheet();
+    if (months) void persistence?.onSave(months);
+  };
+  const saveAction = persistence && <button type="button" className={styles.planSaveButton} disabled={persistence.saving} aria-busy={persistence.saving} onClick={saveSheet}>
+    {persistence.saving ? <LoaderCircle size={19} className={styles.planSaveSpinner} aria-hidden="true" /> : <Save size={19} aria-hidden="true" />}
+    {persistence.saving ? 'Guardando...' : 'GUARDAR'}
+  </button>;
 
   return <div className={styles.panelStack}>
-    <section aria-label={`Resumen de planificacion ${year}`} className={`${styles.kpiGrid} ${styles.planningKpis}`}>
+    {(!viewingVersion || selectedVersion) && <section aria-label={`Resumen de planificacion ${year}`} className={`${styles.kpiGrid} ${styles.planningKpis}`}>
       {kpis.map((kpi) => <div key={kpi.label} className={styles.kpi}
         data-accounting-margin-kpi={kpi.unit === '%' ? 'planning' : undefined}
         data-accounting-margin-value={kpi.unit === '%' ? kpi.value ?? undefined : undefined}>
@@ -429,28 +457,33 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
           <span>{kpi.unit === '%' ? formatPlanningMargin(kpi.value !== null && Number.isFinite(kpi.value) ? kpi.value : 0) : formatPlanningMoney(kpi.value !== null && Number.isFinite(kpi.value) ? kpi.value : 0, 0)}</span>
           {kpi.value !== null && <small>{kpi.unit}</small>}
         </strong>
-        <span className={styles.kpiDetail}>{kpi.value === null ? 'Sin datos suficientes: se muestra 0' : kpi.detail ?? `Simulación ${year}`}</span>
+        <span className={styles.kpiDetail}>{kpi.value === null ? 'Sin datos suficientes: se muestra 0' : kpi.detail ?? (viewingVersion ? `Versión guardada ${year}` : `Simulación ${year}`)}</span>
       </div>)}
-    </section>
+    </section>}
 
-    {financialDaysErrors.length > 0 && <div className={styles.scenarioMissing} role="alert">
+    {!viewingVersion && financialDaysErrors.length > 0 && <div className={styles.scenarioMissing} role="alert">
       {financialDaysErrors.map(error => <p key={error}>{error}</p>)}
     </div>}
-    <MonthlyPlanningGrid mode="class" year={year} rows={[...semesterRows, financialDaysRow, coverageDaysRow, gmroiRow]}
-      actions={persistence && <button type="button" className={styles.planSaveButton} disabled={persistence.saving} aria-busy={persistence.saving} onClick={saveSheet}>
-        {persistence.saving ? <LoaderCircle size={19} className={styles.planSaveSpinner} aria-hidden="true" /> : <Save size={19} aria-hidden="true" />}
-        {persistence.saving ? 'Guardando...' : 'GUARDAR'}
-      </button>}
-      status={persistence && <MonthlyPlanSaveStatus year={year} {...persistence} error={validationError || persistence.error}
+    {!viewingVersion && !persistence && validationError && <p className={styles.scenarioMissing} role="alert">{validationError}</p>}
+    <MonthlyPlanningGrid mode="class" year={year} readOnly={viewingVersion}
+      rows={viewingVersion ? selectedVersion ? monthlyPlanVersionGrid(selectedVersion) : [] : [...semesterRows, financialDaysRow, coverageDaysRow, gmroiRow]}
+      controls={props.versionScope && props.versions && <MonthlyPlanVersionBrowser filters={{ ...props.versionScope, year }} selection={props.versions} />}
+      bodyStatus={viewingVersion && !selectedVersion && <p role="status">{props.versions?.loadingVersion ? 'Cargando los 12 meses de la versión seleccionada…' : 'Selecciona otra versión, reintenta la consulta o vuelve a la hoja actual.'}</p>}
+      actions={!viewingVersion && (props.versionScope ? <>
+      {saveAction}
+      <MonthlyPlanVersions key={`${props.versionScope.brand}|${props.versionScope.className}|${year}`}
+        filters={{ ...props.versionScope, year }} readSnapshot={snapshotSheet} disabled={persistence?.saving} onSaved={props.versions?.saved} />
+      </> : saveAction)}
+      status={!viewingVersion && persistence && <MonthlyPlanSaveStatus year={year} {...persistence} error={validationError || persistence.error}
         onReload={persistence.error ? persistence.onReload : undefined} />}
-      months={rows.map((row) => {
+      months={(selectedVersion?.months ?? rows).map((row) => {
         const key = row.year + '-' + row.month;
         const actual = [props.sourcedSales, props.sourcedCosts, props.sourcedMargins].some(source =>
           source?.[key] && planningActualOrigin(source[key].value, source[key].origin) === 'REAL');
-        return { month: row.month, originData: actual ? 'REAL' as const : undefined,
-          edited: props.editedBusinessMonths.includes(key) || [monthlySales, monthlyMargins, monthlyCosts, receipts].some(values => values[key] !== undefined) };
+        return { month: row.month, originData: !viewingVersion && actual ? 'REAL' as const : undefined,
+          edited: !viewingVersion && (props.editedBusinessMonths.includes(key) || [monthlySales, monthlyMargins, monthlyCosts, receipts].some(values => values[key] !== undefined)) };
       })}
-      regionLabel={(rows.every(row => row.readOnly) ? 'Hoja mensual de consulta ' : 'Hoja mensual editable ') + year}
+      regionLabel={(viewingVersion ? 'Hoja mensual de versión guardada ' : rows.every(row => row.readOnly) ? 'Hoja mensual de consulta ' : 'Hoja mensual editable ') + year}
       onRestoreMonth={(month) => { const key = year + '-' + month; onResetMonth(key); forgetDraft(key); forgetFinancialDaysDraft(key); setValidationError(null); }}
       comparisons={{ availableYears, selectedYears: visibleYears, onYearsChange: onComparisonYearsChange,
         budgetYear: props.commercialData?.year,

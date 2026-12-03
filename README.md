@@ -126,6 +126,18 @@ node scripts/menus/flujo-inventario/planificacion/create-inventory-annual-table.
 
 El script crea la tabla particionada por `ANIO` y agrupada por `MARCA`, `CLASE`; si ya existe, verifica su esquema sin sustituirla. La cuenta que ejecuta la aplicación necesita lectura y escritura sobre esta tabla y permiso para ejecutar consultas BigQuery. Las API de lectura y guardado requieren una sesión corporativa autorizada.
 
+**Guardar versión**, junto a **GUARDAR** en Hoja mensual, abre un formulario con una descripción obligatoria de hasta 2.000 caracteres. Conserva una copia de los 12 meses visibles del año, marca y clase seleccionados (también TODAS), con sus indicadores, margen contable, valores pendientes y detalle por negocio. Puede guardar los cambios actuales sin reemplazar el plan compartido. Cada versión recibe un UUID, fecha del servidor y correo del usuario autenticado; el navegador no puede elegir el autor. El formulario muestra las últimas 50 versiones de esos filtros, con fecha, autor y descripción. Las versiones anteriores se conservan.
+
+Los registros se guardan en `forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_FLUJO_INVENTARIO_ANUAL_VERSION`: 12 filas por `ID_VERSION`, con `ANIO`, `MES`, `MARCA`, `CLASE`, valores mensuales, `DETALLE_JSON`, `CREADO_EN`, `CREADO_POR` y `DESCRIPCION`. La API `/api/inventory-annual-plan-versions` comprueba sesión y permisos por marca tanto al consultar como al guardar. Para preparar la tabla en otro entorno:
+
+```bash
+node scripts/menus/flujo-inventario/planificacion/create-inventory-annual-version-table.mjs
+```
+
+La tabla se particiona por `ANIO` y se agrupa por `MARCA`, `CLASE`, `ID_VERSION`. El script verifica una tabla existente sin modificar su esquema ni sus registros. La cuenta de datos de la aplicación necesita lectura y escritura sobre esta nueva tabla. Las pruebas de versiones se ejecutan con `node --test lib/menus/flujo-inventario/compartido/inventory-annual-plan-version.test.mjs components/menus/flujo-inventario/planificacion/monthly-plan-versions.test.mjs`. La prueba `inventory-annual-plan-version.integration.test.mjs`, habilitada con `RUN_BIGQUERY_INTEGRATION=1`, ejecuta el SQL real sobre una tabla temporal y comprueba acceso a la tabla de destino sin persistir datos de prueba.
+
+La sección **Versiones guardadas**, dentro de Hoja mensual, consulta todas las versiones del año, marca y clase seleccionados en los filtros. Al elegir una, la misma hoja presenta sus doce meses, detalle por negocio, indicadores y resúmenes en modo de solo lectura, con fecha, usuario y descripción. Los valores mensuales se leen directamente de la versión: Días Cobertura y GMROI conservan los resultados guardados; H1/H2 y el total de Días Financieros promedian los meses guardados correspondientes. Los demás totales se calculan exclusivamente con los importes de la versión. **Volver a hoja actual** recupera el escenario y sus ediciones pendientes. Cambiar marca, clase o año limpia la selección y descarta respuestas pendientes de otros filtros. Un guardado de versión actualiza inmediatamente el selector; **Actualizar versiones** consulta los guardados de otros usuarios. La API con `version=<ID_VERSION>` exige que el identificador coincida con el año, marca y clase solicitados; una versión ausente responde 404.
+
 Verificación del guardado y del motor:
 
 ```powershell

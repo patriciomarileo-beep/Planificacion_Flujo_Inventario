@@ -80,6 +80,9 @@ export interface MonthlyComparisons {
 }
 interface BaseProps {
   actions?: ReactNode;
+  controls?: ReactNode;
+  bodyStatus?: ReactNode;
+  readOnly?: boolean;
   status?: ReactNode;
   year: number;
   months: Array<{ month: number; edited?: boolean; originData?: 'REAL' }>;
@@ -154,7 +157,7 @@ export function MonthlyPlanningGrid(props: Props) {
   })).map(item => item.month));
   const headingId = useId();
   const regionId = useId();
-  return <section className={`${styles.band} ${styles.monthlySheet}`} aria-labelledby={headingId} data-planning-mode={props.mode}>
+  return <section className={`${styles.band} ${styles.monthlySheet}`} aria-labelledby={headingId} data-planning-mode={props.mode} data-planning-readonly={props.readOnly || undefined}>
     <div className={styles.sectionHeading}><div><h3 id={headingId}>Hoja mensual <span className={styles.planYearBadge}>{year}</span></h3>
       <p>Plan comercial e inventario · Importes en MM CLP</p>
       </div>
@@ -164,8 +167,10 @@ export function MonthlyPlanningGrid(props: Props) {
         aria-controls={props.id ?? regionId} onClick={disclosure.onToggle}>Ver desglose por clase</button>}
       </div>
     </div>
+    {props.controls}
+    {props.bodyStatus ? props.bodyStatus : <>
     {props.status}
-    <fieldset className={styles.planComparisons}>
+    {!props.readOnly && <fieldset className={styles.planComparisons}>
       <legend>Comparar con históricos</legend>
       <div>{comparisons.availableYears.map((historicalYear) => <label key={historicalYear}>
         <input type="checkbox" checked={comparisons.selectedYears.includes(historicalYear)}
@@ -178,19 +183,21 @@ export function MonthlyPlanningGrid(props: Props) {
         <label title={budgetDescription}><input type="checkbox" checked={comparisons.toolboxMargin.visible} disabled={!comparisons.toolboxMargin.enabled}
           onChange={(event) => comparisons.toolboxMargin.onChange(event.target.checked)} />{marginReferenceLabel}</label>
       </div>
-    </fieldset>
+    </fieldset>}
     <div className={styles.planLegend} aria-label="Estados de la hoja">
+      {props.readOnly ? <span><LockKeyhole size={14} />Versión guardada · Solo lectura</span> : <>
       <span className={styles.planActualLegend} title="El gris claro y la etiqueta REAL identifican los meses con datos ORIGEN_DATO = REAL."><BadgeCheck size={14} aria-hidden="true" />Mes con datos REAL · Gris claro</span>
       <span><LockKeyhole size={14} />Histórico o plan de referencia</span><span><Pencil size={14} />{props.mode === 'class' ? 'Supuesto editable' : 'Supuestos de clase · Total de solo lectura'}</span>
       <span><Calculator size={14} />Valor calculado</span><span><TriangleAlert size={14} />Pendiente de validar</span>
       {props.mode === 'class' && <span>• Modificación manual</span>}
+      </>}
     </div>
     {warnings.map((warning) => <p className={styles.scenarioMissing} role="status" key={warning}>{warning}</p>)}
     <div id={props.id ?? regionId} className={styles.planScroll} tabIndex={0} role="region" aria-label={props.regionLabel}
       onFocus={event => { if (event.target === event.currentTarget) focusPlanningGrid(event.currentTarget); }}
       onKeyDownCapture={navigatePlanningGrid}>
       <table className={styles.planTable} role="table">
-        <caption className={styles.srOnly}>Plan comercial y flujo de inventario. {props.mode === 'brand-total' ? 'Consolidado de referencia de solo lectura.' : 'Escenario individual editable.'} Importes en MM CLP; porcentajes y días según la fila.</caption>
+        <caption className={styles.srOnly}>Plan comercial y flujo de inventario. {props.readOnly ? 'Versión guardada de solo lectura.' : props.mode === 'brand-total' ? 'Consolidado de referencia de solo lectura.' : 'Escenario individual editable.'} Importes en MM CLP; porcentajes y días según la fila.</caption>
         <colgroup><col className={styles.planConceptColumn} />{columns.map((column) => <col key={column.kind === 'month' ? column.month : column.kind === 'year' ? 'year' : 'H' + column.semester}
           className={column.kind === 'year' ? styles.planAnnualColumn : undefined}
           data-month-origin={column.kind === 'month' && actualMonths.has(column.month) ? 'REAL' : undefined} />)}</colgroup>
@@ -213,7 +220,7 @@ export function MonthlyPlanningGrid(props: Props) {
             aria-label={monthLabel + (actual ? ' · Mes con datos REAL' : '')}
             title={actual ? monthLabel + ' · Mes con datos ORIGEN_DATO = REAL. Cada importe conserva su procedencia.' : monthLabel}>
             <div className={styles.planMonthHeading}><span title={MONTHS[month - 1] + ' ' + year}>{MONTHS[month - 1]}</span>
-              {props.mode === 'class' && <button type="button" title={'Restaurar sugerencias ' + MONTHS[month - 1] + ' ' + year}
+              {props.mode === 'class' && !props.readOnly && <button type="button" title={'Restaurar sugerencias ' + MONTHS[month - 1] + ' ' + year}
                 aria-label={'Restaurar mes ' + MONTHS[month - 1] + ' ' + year} disabled={!edited} onClick={() => props.onRestoreMonth(month)}><RotateCcw size={12} /></button>}
             </div>{actual && <span className={styles.planActualMonthLabel}>REAL</span>}</th>;
         })}</tr></thead>
@@ -252,5 +259,6 @@ export function MonthlyPlanningGrid(props: Props) {
         </Fragment>)}</tbody>
       </table>
     </div>
+    </>}
   </section>;
 }
