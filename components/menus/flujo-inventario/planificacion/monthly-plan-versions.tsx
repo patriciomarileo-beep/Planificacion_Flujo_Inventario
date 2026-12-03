@@ -7,6 +7,7 @@ import { confirmedAnnualVersion, confirmedVersionSummary, validateVersionMonths,
 import type { AnnualPlanVersion, AnnualPlanVersionMonth, AnnualPlanVersionSummary } from '@/lib/menus/flujo-inventario/compartido/inventory-annual-plan-version';
 import { TOTAL_BRAND_VALUE } from '@/lib/menus/flujo-inventario/compartido/inventory-brand-plan';
 import { planningDataCache } from '../compartido/planning-data-cache';
+import { fetchMonthlyPlanVersions } from './monthly-plan-version-request';
 import styles from '../compartido/flujo-inventario.module.css';
 
 const date = (value: string) => new Date(value).toLocaleString('es-CL', { timeZone: 'America/Santiago', hourCycle: 'h23' });
@@ -36,9 +37,8 @@ function VersionDialog({ filters, months, onClose, onSaved }: {
   }, []);
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ marca: filters.brand, clase: filters.className, anio: String(filters.year) });
     setLoading(true); setHistoryError(null);
-    fetch(`/api/inventory-annual-plan-versions?${params}`, { cache: 'no-store', signal: controller.signal })
+    fetchMonthlyPlanVersions(filters, controller.signal)
       .then(async response => {
         if (response.status === 401 || response.status === 403) planningDataCache.denyAccess();
         const body = await response.json();

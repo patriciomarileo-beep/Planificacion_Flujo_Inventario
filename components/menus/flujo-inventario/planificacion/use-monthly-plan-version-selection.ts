@@ -5,6 +5,7 @@ import type { AnnualPlanFilters } from '@/lib/menus/flujo-inventario/compartido/
 import { confirmedAnnualVersion, confirmedVersionSummary } from '@/lib/menus/flujo-inventario/compartido/inventory-annual-plan-version';
 import type { AnnualPlanVersion, AnnualPlanVersionSummary } from '@/lib/menus/flujo-inventario/compartido/inventory-annual-plan-version';
 import { planningDataCache } from '../compartido/planning-data-cache';
+import { fetchMonthlyPlanVersions } from './monthly-plan-version-request';
 
 const message = (reason: unknown) => reason instanceof Error && !(reason instanceof TypeError) && !(reason instanceof SyntaxError)
   ? reason.message : 'No se pudieron consultar las versiones. Revisa la conexión e intenta nuevamente.';
@@ -26,8 +27,7 @@ export function useMonthlyPlanVersionSelection(scope: { brand: string; className
     const startedRevision = savedRevision.current;
     const filters: AnnualPlanFilters = { brand, className, year };
     setHistory(current => ({ key, versions: current?.key === key ? current.versions : [], loading: true, error: null }));
-    const params = new URLSearchParams({ marca: brand, clase: className, anio: String(year) });
-    fetch(`/api/inventory-annual-plan-versions?${params}`, { signal: controller.signal, cache: 'no-store' })
+    fetchMonthlyPlanVersions(filters, controller.signal)
       .then(async response => {
         if (response.status === 401 || response.status === 403) planningDataCache.denyAccess();
         const body = await response.json();
@@ -44,8 +44,7 @@ export function useMonthlyPlanVersionSelection(scope: { brand: string; className
     const controller = new AbortController();
     const filters = { brand, className, year };
     setLoaded({ key: requestKey, version: null, loading: true, error: null });
-    const params = new URLSearchParams({ marca: brand, clase: className, anio: String(year), version: selectedId });
-    fetch(`/api/inventory-annual-plan-versions?${params}`, { signal: controller.signal, cache: 'no-store' })
+    fetchMonthlyPlanVersions(filters, controller.signal, selectedId)
       .then(async response => {
         if (response.status === 401 || response.status === 403) planningDataCache.denyAccess();
         const body = await response.json();

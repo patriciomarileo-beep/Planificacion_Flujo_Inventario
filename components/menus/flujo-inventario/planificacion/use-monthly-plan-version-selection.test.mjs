@@ -40,15 +40,21 @@ const version = (id = 'f8319b85-283e-4329-8da1-f60cb9d3d30c', scope = {}) => ({
 });
 function harness(t) {
   const previousFetch = globalThis.fetch;
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { location: { origin: 'http://localhost' } } });
   const h = { index: 0, slots: [], effects: [], requests: [], props: { scope: { brand: 'KEDS', className: 'CALZADO' }, year: 2027 } };
-  globalThis.fetch = (url, options) => new Promise(resolve => h.requests.push({ url, options, finish: (body, status = 200) => resolve(Response.json(body, { status })) }));
+  globalThis.fetch = (url, options) => new Promise(resolve => h.requests.push({ url: String(url), options, finish: (body, status = 200) => resolve(Response.json(body, { status })) }));
   h.render = (props = {}) => {
     Object.assign(h.props, props); current = h; h.index = 0;
     h.value = useMonthlyPlanVersionSelection(h.props.scope, h.props.year);
     for (const effect of h.effects.splice(0)) effect();
     return h.value;
   };
-  t.after(() => { for (const slot of h.slots) slot?.cleanup?.(); globalThis.fetch = previousFetch; });
+  t.after(() => {
+    for (const slot of h.slots) slot?.cleanup?.();
+    globalThis.fetch = previousFetch;
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow); else delete globalThis.window;
+  });
   return h;
 }
 

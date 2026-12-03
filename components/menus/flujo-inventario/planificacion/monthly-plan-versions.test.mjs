@@ -53,7 +53,9 @@ function nodes(tree, predicate) {
 }
 function harness(t) {
   const original = globalThis.fetch, requests = [];
-  globalThis.fetch = (url, options) => new Promise(resolve => requests.push({ url, options, finish: (body, status = 200) => resolve(Response.json(body, { status })) }));
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { location: { origin: 'http://localhost' } } });
+  globalThis.fetch = (url, options) => new Promise(resolve => requests.push({ url: String(url), options, finish: (body, status = 200) => resolve(Response.json(body, { status })) }));
   const root = { slots: [], effects: [], index: 0 }, dialog = { slots: [], effects: [], index: 0 };
   const render = (h, component, props) => {
     current = h; h.index = 0; const tree = component(props);
@@ -71,7 +73,11 @@ function harness(t) {
     const element = render(root, MonthlyPlanVersions, rootProps).props.children[2];
     return () => render(dialog, element.type, element.props);
   };
-  t.after(() => { for (const h of [root, dialog]) for (const slot of h.slots) slot?.cleanup?.(); globalThis.fetch = original; });
+  t.after(() => {
+    for (const h of [root, dialog]) for (const slot of h.slots) slot?.cleanup?.();
+    globalThis.fetch = original;
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow); else delete globalThis.window;
+  });
   return { requests, open, dialog };
 }
 
