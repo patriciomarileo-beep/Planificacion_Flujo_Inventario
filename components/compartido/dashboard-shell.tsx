@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { LayoutDashboard, LogOut, ShieldCheck, UserRound, Warehouse } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { CompanyRole } from '@/lib/compartido/company-policy';
+import { canEditCompanyData } from '@/lib/compartido/company-policy';
 import { UserAdministration } from '@/components/menus/usuarios-y-permisos/user-administration';
 import { FlujoInventario } from '@/components/menus/flujo-inventario/flujo-inventario';
 import { preloadInventoryEntry } from '@/components/menus/flujo-inventario/compartido/planning-preload';
@@ -20,11 +21,12 @@ interface DashboardShellProps {
 
 const MENU_ITEMS: Array<{ id: ActiveMenu; label: string; icon: LucideIcon }> = [
   { id: 'administracion', label: 'Usuarios y permisos', icon: ShieldCheck },
-  //{ id: 'resumen', label: 'Resumen ejecutivo', icon: LayoutDashboard },
+  { id: 'resumen', label: 'Resumen ejecutivo', icon: LayoutDashboard },
   { id: 'flujo-inventario', label: 'Flujo Inventario', icon: Warehouse },
 ];
 export function DashboardShell({ email, role, permissionScope }: DashboardShellProps) {
   const [activeMenu, setActiveMenu] = useState<ActiveMenu>('flujo-inventario');
+  const readOnly = !canEditCompanyData({ role });
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -88,7 +90,8 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
         </div>
 
         <nav className="menu" aria-label="Menú principal">
-          {MENU_ITEMS.filter(item => item.id !== 'administracion' || role === 'ADMINISTRADOR').map((item) => {
+          {MENU_ITEMS.filter(item => (item.id !== 'administracion' || role === 'ADMINISTRADOR')
+            && (item.id !== 'resumen' || role === 'EJECUTIVO COMERCIAL')).map((item) => {
             const Icon = item.icon;
             return (
               <button
@@ -111,11 +114,11 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
       </header>
 
       <main className="main">
-        <ResumenEjecutivo active={activeMenu === 'resumen'} />
+        <ResumenEjecutivo active={activeMenu === 'resumen'} readOnly={readOnly} />
         {activeMenu !== 'resumen' && <div className="content">
           {activeMenu === 'administracion' && role === 'ADMINISTRADOR'
             ? <UserAdministration currentEmail={email} />
-            : <FlujoInventario />}
+            : <FlujoInventario readOnly={readOnly} />}
         </div>}
       </main>
     </div>

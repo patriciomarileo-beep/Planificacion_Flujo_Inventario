@@ -32,6 +32,7 @@ import { createReceiptPlan, receiptPlanReducer } from './inventory-target-model'
 import styles from './flujo-inventario.module.css';
 
 interface Props {
+  readOnly?: boolean;
   active: boolean;
   brand: string;
   className: string;
@@ -58,7 +59,7 @@ const numericOverrides = (raw: Record<string, string>): Record<string, number> =
   Object.entries(raw).map(([key, value]) => [key, value.trim() === '' ? Number.NaN : Number(value)]),
 );
 
-export function ProyeccionesFlujoInventario({ active, brand, className, historicalYears, selectedYear, catalogLoading, catalogError, view, onEditsChange }: Props) {
+export function ProyeccionesFlujoInventario({ active, brand, className, historicalYears, selectedYear, catalogLoading, catalogError, view, onEditsChange, readOnly = false }: Props) {
   const allClasses = className === TOTAL_BRAND_VALUE;
   const currentYear = new Date().getFullYear();
   const budgetYear = currentYear + 1;
@@ -303,7 +304,7 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   return <div className={styles.panelStack}>
     {annualPlan.plan && error && <div className={styles.warning} role="status">{error} Se muestra la hoja guardada; las referencias históricas no están disponibles.</div>}
 
-    {view === 'planning' && marginSource === 'toolbox' && <ToolboxMarginControls budget={nextYearBudget} choice={missingMarginChoice} manual={missingManualMargin}
+    {!readOnly && view === 'planning' && marginSource === 'toolbox' && <ToolboxMarginControls budget={nextYearBudget} choice={missingMarginChoice} manual={missingManualMargin}
       historical={context.suggestedMargin} generalOverride={marginOverride !== null} onChoice={setMissingMarginChoice}
       onManual={setMissingManualMargin} onResetGeneral={() => setMarginOverride(null)} />}
 
@@ -318,7 +319,7 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
       {accountingMarginStatus}
       {salesStatus}
     </>}
-    <PlanificacionFlujoInventario commercialData={commercialData} year={selectedYear} rows={selectedMonths} scenarioMonths={simulation.months}
+    <PlanificacionFlujoInventario readOnly={readOnly} commercialData={commercialData} year={selectedYear} rows={selectedMonths} scenarioMonths={simulation.months}
       versionScope={{ brand, className }}
       variationReferences={allClasses ? consolidated.references : undefined}
       accountingMargin={accountingMargin.response}

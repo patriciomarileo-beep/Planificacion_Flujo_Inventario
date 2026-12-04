@@ -24,7 +24,7 @@ const TABS = [
   { key: 'detail' as const, label: 'Diccionario', icon: BookOpenText },
 ];
 
-export function FlujoInventario() {
+export function FlujoInventario({ readOnly = false }: { readOnly?: boolean } = {}) {
   const currentYear = new Date().getFullYear();
   const projectionYears = Array.from({ length: 4 }, (_, index) => currentYear + index);
   const [tab, setTab] = useState<InventoryTab>('planning');
@@ -131,12 +131,12 @@ export function FlujoInventario() {
       {waitingForFilters && <div className={styles.emptyState} role="status">Aplicando filtros...</div>}
       {missingHistoricalClasses && <div className={styles.emptyState} role="status">No hay clases históricas disponibles para {selectedIndividualBrand}.</div>}
       <div hidden={isPlanningAllClasses || requiresPlanningBrand || waitingForFilters || missingHistoricalClasses}>
-      <ProyeccionesFlujoInventario key={`${selectedIndividualBrand}|${projectionClass}`} active={filtersReady && !isPlanningAllClasses} onEditsChange={setIndividualHasEdits} view={tab === 'dashboard' ? 'dashboard' : 'planning'} brand={selectedIndividualBrand} className={projectionClass}
+      <ProyeccionesFlujoInventario key={`${selectedIndividualBrand}|${projectionClass}`} readOnly={readOnly} active={filtersReady && !isPlanningAllClasses} onEditsChange={setIndividualHasEdits} view={tab === 'dashboard' ? 'dashboard' : 'planning'} brand={selectedIndividualBrand} className={projectionClass}
         historicalYears={projectionHistoricalYears} selectedYear={projectionYear}
         catalogLoading={catalogLoading} catalogError={catalogError} />
       </div>
       {planningAllClasses && <div hidden={!isPlanningAllClasses || requiresPlanningBrand || waitingForFilters || missingHistoricalClasses}>
-        <ProyeccionesFlujoInventario key={`${selectedIndividualBrand}|${TOTAL_BRAND_VALUE}`} active={filtersReady && isPlanningAllClasses}
+        <ProyeccionesFlujoInventario key={`${selectedIndividualBrand}|${TOTAL_BRAND_VALUE}`} readOnly={readOnly} active={filtersReady && isPlanningAllClasses}
           view={tab === 'dashboard' ? 'dashboard' : 'planning'} brand={selectedIndividualBrand} className={TOTAL_BRAND_VALUE}
           historicalYears={allClassesHistoricalYears} selectedYear={projectionYear}
           catalogLoading={catalogLoading} catalogError={catalogError} />

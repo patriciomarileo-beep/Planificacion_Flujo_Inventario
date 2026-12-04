@@ -83,6 +83,8 @@ interface BaseProps {
   controls?: ReactNode;
   bodyStatus?: ReactNode;
   readOnly?: boolean;
+  showComparisons?: boolean;
+  readOnlyLabel?: string;
   status?: ReactNode;
   year: number;
   months: Array<{ month: number; edited?: boolean; originData?: 'REAL' }>;
@@ -170,7 +172,7 @@ export function MonthlyPlanningGrid(props: Props) {
     {props.controls}
     {props.bodyStatus ? props.bodyStatus : <>
     {props.status}
-    {!props.readOnly && <fieldset className={styles.planComparisons}>
+    {(props.showComparisons ?? !props.readOnly) && <fieldset className={styles.planComparisons}>
       <legend>Comparar con históricos</legend>
       <div>{comparisons.availableYears.map((historicalYear) => <label key={historicalYear}>
         <input type="checkbox" checked={comparisons.selectedYears.includes(historicalYear)}
@@ -185,7 +187,7 @@ export function MonthlyPlanningGrid(props: Props) {
       </div>
     </fieldset>}
     <div className={styles.planLegend} aria-label="Estados de la hoja">
-      {props.readOnly ? <span><LockKeyhole size={14} />Versión guardada · Solo lectura</span> : <>
+      {props.readOnly ? <span><LockKeyhole size={14} />{props.readOnlyLabel ?? 'Versión guardada · Solo lectura'}</span> : <>
       <span className={styles.planActualLegend} title="El gris claro y la etiqueta REAL identifican los meses con datos ORIGEN_DATO = REAL."><BadgeCheck size={14} aria-hidden="true" />Mes con datos REAL · Gris claro</span>
       <span><LockKeyhole size={14} />Histórico o plan de referencia</span><span><Pencil size={14} />{props.mode === 'class' ? 'Supuesto editable' : 'Supuestos de clase · Total de solo lectura'}</span>
       <span><Calculator size={14} />Valor calculado</span><span><TriangleAlert size={14} />Pendiente de validar</span>
@@ -197,7 +199,7 @@ export function MonthlyPlanningGrid(props: Props) {
       onFocus={event => { if (event.target === event.currentTarget) focusPlanningGrid(event.currentTarget); }}
       onKeyDownCapture={navigatePlanningGrid}>
       <table className={styles.planTable} role="table">
-        <caption className={styles.srOnly}>Plan comercial y flujo de inventario. {props.readOnly ? 'Versión guardada de solo lectura.' : props.mode === 'brand-total' ? 'Consolidado de referencia de solo lectura.' : 'Escenario individual editable.'} Importes en MM CLP; porcentajes y días según la fila.</caption>
+        <caption className={styles.srOnly}>Plan comercial y flujo de inventario. {props.readOnly ? props.readOnlyLabel ?? 'Versión guardada de solo lectura.' : props.mode === 'brand-total' ? 'Consolidado de referencia de solo lectura.' : 'Escenario individual editable.'} Importes en MM CLP; porcentajes y días según la fila.</caption>
         <colgroup><col className={styles.planConceptColumn} />{columns.map((column) => <col key={column.kind === 'month' ? column.month : column.kind === 'year' ? 'year' : 'H' + column.semester}
           className={column.kind === 'year' ? styles.planAnnualColumn : undefined}
           data-month-origin={column.kind === 'month' && actualMonths.has(column.month) ? 'REAL' : undefined} />)}</colgroup>

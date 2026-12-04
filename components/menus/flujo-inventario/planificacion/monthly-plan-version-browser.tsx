@@ -15,7 +15,7 @@ export function MonthlyPlanVersionBrowser({ filters, selection }: { filters: Ann
     <div className={styles.planVersionSelection}>
       <label htmlFor={id}>Versión de la hoja</label>
       <select id={id} value={selection.selectedId} onChange={event => selection.select(event.target.value)}>
-        <option value="">Hoja actual</option>
+        <option value="">Forescast</option>
         {selection.selectedId && !selection.versions.some(version => version.id === selection.selectedId)
           && <option value={selection.selectedId}>Versión seleccionada</option>}
         {selection.versions.map(version => <option key={version.id} value={version.id}>

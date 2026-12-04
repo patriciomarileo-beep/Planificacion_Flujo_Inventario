@@ -44,14 +44,14 @@ const fixture = {
   executiveSummary: [{ key: 'winter-2026', title: 'Invierno 2026', collection: 'INVIERNO', year: 2026,
     rows: [{ key: 'otb_total', label: 'OTB Total', amountMmClp: 1000, units: 20 }] }],
 };
-function harness(t) {
+function harness(t, readOnly = false) {
   const h = { slots: [], effects: [], index: 0, active: false, requests: [] };
   t.mock.method(globalThis, 'fetch', (url, options) => new Promise(resolve => {
     h.requests.push({ url, options, finish: (body = fixture, status = 200) => resolve(Response.json(body, { status })) });
   }));
   h.render = (active = h.active) => {
     h.active = active; current = h; h.index = 0;
-    h.view = ResumenEjecutivo({ active });
+    h.view = ResumenEjecutivo({ active, readOnly });
     h.effects.splice(0).forEach(effect => effect());
     return h.view;
   };
@@ -67,6 +67,22 @@ function find(element, predicate) {
   }
   return null;
 }
+
+test('read-only summary retains filters and values but exposes no OTB or exchange-rate editor', async t => {
+  const h = harness(t, true); h.render(true);
+  const data = structuredClone(fixture);
+  data.executiveSummary[0].rows.push({ key: 'otb_model_five', label: 'OTB MODELO', amountMmClp: 50, pctOtb: 5, units: null },
+    { key: 'tc', label: 'TC', amountMmClp: null, tc: 950, units: null });
+  h.requests[0].finish(data); await settle(); h.render();
+  const html = renderToStaticMarkup(h.view);
+  assert.match(html, /OTB MODELO/); assert.match(html, /5,00%/); assert.match(html, /950/);
+  assert.doesNotMatch(html, /type="number"|Calcular OTB|Calcular TC/);
+  const brand = find(h.view, element => element.type === 'select');
+  brand.props.onChange({ target: { value: 'ROCKFORD' } });
+  assert.equal(h.requests.length, 2);
+  assert.ok(h.requests.every(item => item.options?.method !== 'POST'));
+  h.requests[1].finish(data); await settle();
+});
 
 test('other menus do not query the executive summary and returning preserves loaded results and filters', async t => {
   const h = harness(t);
