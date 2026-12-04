@@ -79,7 +79,7 @@ function getDashboardCacheKey(filters: DashboardFilters): string {
   ].join('|');
 }
 
-export function ResumenEjecutivo({ active }: { active: boolean }) {
+export function ResumenEjecutivo({ active, readOnly = false }: { active: boolean; readOnly?: boolean }) {
   const dataCacheRef = useRef(new Map<string, FlujoInventarioResponse>());
   const loadRequestIdRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
@@ -216,6 +216,7 @@ export function ResumenEjecutivo({ active }: { active: boolean }) {
   }
 
   function handleOtbPctInputChange(seasonKey: string, value: string) {
+    if (readOnly) return;
     setOtbPctInputs((current) => ({
       ...current,
       [seasonKey]: value,
@@ -223,6 +224,7 @@ export function ResumenEjecutivo({ active }: { active: boolean }) {
   }
 
   function handleTcInputChange(seasonKey: string, value: string) {
+    if (readOnly) return;
     setTcInputs((current) => ({
       ...current,
       [seasonKey]: value,
@@ -230,6 +232,7 @@ export function ResumenEjecutivo({ active }: { active: boolean }) {
   }
 
   async function handleCalculateOtbPct(season: ExecutiveSeasonSummary) {
+    if (readOnly) return;
     if (!filters.marca || !filters.clase || !filters.anio) {
       setError('Selecciona Marca, Clase y Año antes de calcular OTB MODELO.');
       return;
@@ -269,6 +272,7 @@ export function ResumenEjecutivo({ active }: { active: boolean }) {
   }
 
   async function handleCalculateTc(season: ExecutiveSeasonSummary) {
+    if (readOnly) return;
     if (!filters.marca || !filters.clase || !filters.anio) {
       setError('Selecciona Marca, Clase y Año antes de calcular TC.');
       return;
@@ -524,7 +528,7 @@ export function ResumenEjecutivo({ active }: { active: boolean }) {
                           return (
                             <div className={`executive-values is-${variant}`} key={`${season.key}-${baseRow.key}`}>
                               <span>
-                                {isOtbModelRow ? (
+                                {isOtbModelRow && !readOnly ? (
                                   <div className="executive-otb-editor">
                                     <div className="executive-otb-controls">
                                       <input
@@ -552,7 +556,12 @@ export function ResumenEjecutivo({ active }: { active: boolean }) {
                                     </div>
                                     <strong>{formatExecutiveValue(row?.amountMmClp ?? null)}</strong>
                                   </div>
-                                ) : isTcRow ? (
+                                ) : isOtbModelRow ? (
+                                  <div className="executive-otb-editor">
+                                    <span>{formatExecutivePercent(row?.pctOtb ?? DEFAULT_OTB_MODEL_PCT)}</span>
+                                    <strong>{formatExecutiveValue(row?.amountMmClp ?? null)}</strong>
+                                  </div>
+                                ) : isTcRow && !readOnly ? (
                                   <input
                                     aria-label={`TC ${season.title}`}
                                     className="executive-otb-input is-tc"
@@ -562,10 +571,10 @@ export function ResumenEjecutivo({ active }: { active: boolean }) {
                                     value={tcInputs[season.key] ?? (row?.tc === null || row?.tc === undefined ? '' : String(row.tc))}
                                     onChange={(event) => handleTcInputChange(season.key, event.target.value)}
                                   />
-                                ) : isPercentRow ? formatExecutivePercent(row?.amountMmClp ?? null) : formatExecutiveValue(row?.amountMmClp ?? null)}
+                                ) : isTcRow ? formatExecutiveValue(row?.tc ?? null) : isPercentRow ? formatExecutivePercent(row?.amountMmClp ?? null) : formatExecutiveValue(row?.amountMmClp ?? null)}
                               </span>
                               <span>
-                                {isTcRow ? (
+                                {isTcRow && !readOnly ? (
                                   <button
                                     aria-label={`Calcular TC ${season.title}`}
                                     className="executive-otb-button"

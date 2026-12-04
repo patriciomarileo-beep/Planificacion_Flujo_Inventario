@@ -99,7 +99,8 @@ export function UserAdministration({ currentEmail }: { currentEmail: string }) {
         <div className={styles.roleField}><label htmlFor="project-role">Rol en el portal</label>
           <select id="project-role" value={role} onChange={event => { setRole(event.target.value as CompanyRole); setSuccess(''); }} required disabled={saving}>
             <option value="" disabled>Selecciona un rol</option>{COMPANY_ROLES.map(item => <option key={item} value={item}>{item}</option>)}</select>
-          <p>El rol guardado se aplicará a este portal. La persona debe permanecer activa en Talana.</p></div></div>
+          <p>El rol guardado se aplicará a este portal. La persona debe permanecer activa en Talana.</p>
+          {role === 'EJECUTIVO COMERCIAL' && <p>Acceso a todas las marcas y menús de consulta, sin acceso a Usuarios y permisos. No puede editar datos, guardar planes ni crear versiones.</p>}</div></div>
       <div className={styles.card}><div className={styles.listHeader}><div><h3>Marcas asignadas <span className={styles.count}>{selectedCount}</span></h3>
         <p>{role === 'ANALISTA COMERCIAL' ? 'El usuario solo podrá consultar y seleccionar estas marcas.' : 'La restricción por marcas se aplica al rol ANALISTA COMERCIAL. Los otros roles tienen acceso a todas las marcas.'}</p></div></div>
         <div className={styles.brandToolbar}><label className={styles.search}><Search size={17} aria-hidden="true" /><span className={styles.srOnly}>Buscar marcas</span>

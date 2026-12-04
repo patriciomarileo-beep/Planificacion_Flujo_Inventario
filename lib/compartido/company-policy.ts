@@ -1,4 +1,4 @@
-export const COMPANY_ROLES = ['ADMINISTRADOR', 'PLANIFICADOR FINANCIERO', 'ANALISTA COMERCIAL'] as const;
+export const COMPANY_ROLES = ['ADMINISTRADOR', 'PLANIFICADOR FINANCIERO', 'ANALISTA COMERCIAL', 'EJECUTIVO COMERCIAL'] as const;
 export type CompanyRole = typeof COMPANY_ROLES[number];
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 export const companyDomains = () => (process.env.ALLOWED_EMAIL_DOMAIN || 'forus.cl').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
@@ -10,6 +10,9 @@ export function isCompanyRole(role: unknown): role is CompanyRole {
   return typeof role === 'string' && (COMPANY_ROLES as readonly string[]).includes(role);
 }
 export interface CompanyUser { email: string; personId: string; role: CompanyRole; allowedBrands: string[] | null }
+export function canEditCompanyData(user: Pick<CompanyUser, 'role'>): boolean {
+  return user.role === 'ADMINISTRADOR' || user.role === 'PLANIFICADOR FINANCIERO' || user.role === 'ANALISTA COMERCIAL';
+}
 export interface CompanyAccessRow { personId: unknown; active: unknown; role: unknown; assignedRole?: unknown; brands?: unknown }
 export const normalizeBrand = (brand: string) => brand.trim().toUpperCase();
 export function normalizeBrands(value: unknown): string[] | null {

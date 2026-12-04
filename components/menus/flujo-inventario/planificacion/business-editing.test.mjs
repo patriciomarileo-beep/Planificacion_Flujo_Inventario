@@ -66,6 +66,28 @@ function props() {
 }
 const gridFor = value => PlanificacionFlujoInventario(value).props.children.find(child => child?.type === MonthlyPlanningGrid);
 
+test('read-only access shows current plans, comparisons and versions without editable totals or business details', () => {
+  const value = props(); value.readOnly = true;
+  value.versionScope = { brand: 'KEDS', className: 'CALZADO' };
+  value.versions = { selectedId: '', version: null, versions: [], loadingHistory: false, select: noop, refresh: noop };
+  value.persistence = { plan: null, saving: false, dirty: false, onSave: () => { throw new Error('Cannot save'); } };
+  const before = structuredClone(value.rows);
+  const grid = gridFor(value);
+  assert.equal(grid.props.readOnly, true);
+  assert.equal(grid.props.actions, false);
+  assert.ok(grid.props.controls, 'Saved versions remain available for reading');
+  assert.equal(grid.props.showComparisons, true);
+  assert.ok(grid.props.rows.every(row => row.cells.every(cell => cell.kind === 'value')));
+  assert.ok(grid.props.rows.flatMap(row => row.breakdown ?? []).every(row => row.cells.every(cell => cell.kind === 'value')));
+  const html = renderToStaticMarkup(createElement(PlanningDisplayProvider, null, createElement(PlanificacionFlujoInventario, value)));
+  assert.match(html, /Acceso de solo lectura/);
+  assert.match(html, /Comparar con hist/);
+  assert.match(html, /Versiones guardadas/);
+  assert.match(html, /ONLINE/);
+  assert.doesNotMatch(html, /type="number"|Restaurar mes|GUARDAR|Guardar versión|Supuesto editable|Editable por mes/);
+  assert.deepEqual(value.rows, before);
+});
+
 test('version action snapshots the displayed year with calculated indicators, accounting amounts and business detail', () => {
   const value = props(), saves = [];
   value.versionScope = { brand: 'KEDS', className: 'CALZADO' };
