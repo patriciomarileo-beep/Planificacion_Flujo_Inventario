@@ -6,8 +6,8 @@ import type { ObservedPlanningSnapshot } from './observed-inventory-planning';
 import type { ObservedPlanningCache } from './observed-inventory-client';
 import type { GtcHistoryFilters } from './gtc-history-model';
 
-export function useObservedInventoryPlanning(scope:GtcHistoryFilters,cache:ObservedPlanningCache,revision:string|number=0) {
-  const active=observedPlanningScope(scope),key=observedPlanningKey(scope,revision);
+export function useObservedInventoryPlanning(scope:GtcHistoryFilters,cache:ObservedPlanningCache,revision:string|number=0,allowParent=false) {
+  const active=observedPlanningScope(scope)||(allowParent&&scope.year===2026&&!!scope.brand&&!!scope.className&&!scope.brand.startsWith('__')&&!scope.className.startsWith('__')),key=observedPlanningKey(scope,revision);
   const [result,setResult]=useState<{key:string;snapshot:ObservedPlanningSnapshot}|null>(null);
   const [failure,setFailure]=useState<{key:string;message:string}|null>(null);
   const [attempt,setAttempt]=useState(0);

@@ -1070,3 +1070,7 @@
 /* The host portal uses white text on dark global table headers. V2 keeps its
    own light header background, so set its inherited foreground locally. */
 .planTable thead { color: var(--ink); }
+
+/* Local source selector: selected state uses existing theme tokens. */
+.dataModelSelector { grid-column: 1 / -1; }
+.dataModelSelector button[aria-pressed=true] { border-color: var(--accent-strong); box-shadow: inset 0 -3px 0 var(--accent-strong); }

@@ -1,6 +1,8 @@
 'use client';
 
 import { Fragment, useId } from 'react';
+import { periodValueCell } from './planning-period-cell';
+export { periodValueCell } from './planning-period-cell';
 import type { MonthlyColumnProvenance } from './planning-month-provenance';
 import type { ReactNode } from 'react';
 import { Calculator, ChartNoAxesCombined, ChevronDown, LockKeyhole, Package, Pencil, RotateCcw, TrendingUp, TriangleAlert } from 'lucide-react';
@@ -26,6 +28,8 @@ export interface MonthlyValueCell {
   context?: 'segment';
   value: number | null | undefined;
   unit?: 'money' | 'percent' | 'margin' | 'days' | 'ratio';
+  /** Source-specific display label only; never changes amounts or financial units. */
+  valueUnitLabel?:string;
   dayDecimals?: 0 | 2;
   provenance: string;
   /** Optional presentation text for attributed business cells; existing financial explanations keep their default behavior. */
@@ -68,7 +72,7 @@ export interface MonthlyGridRow {
   periodCells?: Partial<Record<PlanningPeriod, MonthlyValueCell>>;
   references?: ReactNode;
   breakdown?: MonthlyReferenceRow[];
-  disclosure?: { expanded: boolean; onToggle: () => void; label: string };
+  disclosure?: { expanded: boolean; onToggle: () => void; label: string; text?:string };
   breakdownNote?: ReactNode;
   attributes?: DataAttributes;
 }
@@ -92,6 +96,7 @@ interface BaseProps {
   context?: ReactNode;
   readOnlyScenario?: boolean;
   readOnlyLabel?: string;
+  canRestoreMonth?: (month:number)=>boolean;
   caption?: string;
   groupDescriptions?: Partial<Record<'commercial' | 'inventory',string>>;
   footnote?: ReactNode;
@@ -118,7 +123,7 @@ export function MonthlyReadonlyCell({ historicalAppearance = false, financialApp
   const tooltip = usePlanningCellTooltip(), tooltipKey = useId();
   const valid = cell.value !== null && cell.value !== undefined && Number.isFinite(cell.value);
   const text = valid ? (cell.unit === 'margin' || cell.unit === 'ratio' ? formatPlanningMargin(cell.value!) : cell.unit === 'percent' ? formatPlanningPercent(cell.value!) : cell.unit === 'days' && cell.dayDecimals === 2 ? formatPlanningMoney(cell.value!, financialDaysDisplay ? moneyDecimals : 2) : cell.unit === 'days' && cell.dayDecimals === 0 ? new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 }).format(cell.value!) : cell.unit === 'days' ? format(cell.value!) : formatPlanningMoney(cell.value!, moneyDecimals)) : cell.emptyLabel ?? 'Pendiente';
-  const unit = cell.unit === 'percent' || cell.unit === 'margin' ? '%' : cell.unit === 'days' ? 'días' : cell.unit === 'ratio' ? 'veces' : 'MM CLP';
+  const unit = cell.valueUnitLabel ?? (cell.unit === 'percent' || cell.unit === 'margin' ? '%' : cell.unit === 'days' ? 'días' : cell.unit === 'ratio' ? 'veces' : 'MM CLP');
   const display = text + (valid && cell.unit === 'percent' ? '%' : '');
   const help = (period === 'year' ? 'TOTAL ANUAL. ' : period ? 'TOTAL H' + period + '. ' : '') + display + (valid && (unit !== '%' || cell.unit === 'margin') ? ' ' + unit : '') + '. ' + cell.provenance;
   const valueClass = !valid ? styles.planHistoryUnavailable : reference ? styles.planHistoryValue : styles.planCalculatedValue;
@@ -149,13 +154,6 @@ export function MonthlyReadonlyCell({ historicalAppearance = false, financialApp
     {cell.status && <small data-cell-status>{cell.status}</small>}
     {cell.warning && <small>{cell.warning}</small>}
   </td>;
-}
-export function periodValueCell(spec: SemesterRule | undefined, period: PlanningPeriod): MonthlyValueCell {
-  const result = period === 'year' ? calculateAnnual(spec) : calculateSemester(spec, period);
-  return { kind: 'value', value: result.value, provenance: result.description,
-    unit: spec?.rule === 'margin' ? 'margin' : spec?.rule === 'variation' ? 'percent' : spec?.rule === 'days' ? 'days' : 'money',
-    emptyLabel: result.status === 'not-calculable' ? 'No calculable' : result.status === 'partial' ? 'Parcial' : 'Sin dato',
-    negative: spec?.rule === 'closing' && result.value !== null && result.value < 0 };
 }
 export function MonthlyPlanningReferenceRow({ financialAppearance = false, row, tooltipContext, year }: { financialAppearance?: boolean; row: MonthlyReferenceRow; tooltipContext?: string; year?: number }) {
   const editable = row.cells.some(cell => cell.kind === 'editable');
@@ -278,7 +276,7 @@ export function MonthlyPlanningGrid(props: Props) {
           return <th scope="col" key={month} data-month-provenance={origin?.kind}
             aria-label={MONTHS[month - 1] + ' ' + year + (origin ? ' · ' + origin.label : '')}>
             <div className={[styles.planMonthHeading, styled && visual.monthHeading].filter(Boolean).join(' ')}><span title={MONTHS[month - 1] + ' ' + year}>{MONTHS[month - 1]}</span>
-              {props.mode === 'class' && !props.readOnlyScenario && <button type="button" title={'Restaurar sugerencias ' + MONTHS[month - 1] + ' ' + year}
+              {props.mode === 'class' && !props.readOnlyScenario && (props.canRestoreMonth?.(month)??true) && <button type="button" title={'Restaurar sugerencias ' + MONTHS[month - 1] + ' ' + year}
                 aria-label={'Restaurar mes ' + MONTHS[month - 1] + ' ' + year} disabled={!edited} onClick={() => props.onRestoreMonth(month)}><RotateCcw size={12} /></button>}
             </div>{origin && <span className={visual.monthProvenanceLabel}>{origin.label}</span>}
             {origin && <span className={styles.srOnly}>{origin.description}</span>}</th>;
@@ -293,7 +291,7 @@ export function MonthlyPlanningGrid(props: Props) {
             <th scope="row" title={row.description}>{styled && row.id === 'receipts' ? 'Ingresos' : styled && row.id === 'adjustments' ? 'Ajustes' : row.label}
               {row.disclosure && <button type="button" className={styles.planRowDisclosure} aria-expanded={row.disclosure.expanded}
                 aria-label={row.disclosure.label} onClick={row.disclosure.onToggle}>
-                <ChevronDown size={13} aria-hidden="true" />Por negocio
+                <ChevronDown size={13} aria-hidden="true" />{row.disclosure.text??'Por negocio'}
               </button>}{!row.hideUnit && <small>
               {row.kind === 'editable' && props.mode === 'class' ? <Pencil size={12} /> : <Calculator size={12} />} {row.unit}
             </small>}</th>
@@ -304,7 +302,7 @@ export function MonthlyPlanningGrid(props: Props) {
               return cell.kind === 'editable' ? <PlanningCell key={column.month} {...cell.props} financialAppearance={styled} historicalAppearance={styled && !!months[column.index]?.provenance?.historicalConcepts.includes(row.id)} /> : <MonthlyReadonlyCell financialAppearance={styled} historicalAppearance={styled && !!months[column.index]?.provenance?.historicalConcepts.includes(row.id)} key={column.month} cell={cell} detailLabel={props.cellTooltipContext ? props.cellTooltipContext + ' · ' + row.label + ' · ' + MONTHS[column.month - 1] + ' ' + year : undefined} concept={row.id} totalTypes={props.cellTooltipTotalTypes} year={year} />;
             })}
           </tr>
-          {row.breakdown?.map((item) => <MonthlyPlanningReferenceRow financialAppearance={styled} key={item.id} row={item} tooltipContext={props.cellTooltipContext} year={year} />)}
+          {(!row.disclosure || row.disclosure.expanded) && row.breakdown?.map((item) => <MonthlyPlanningReferenceRow financialAppearance={styled} key={item.id} row={item} tooltipContext={props.cellTooltipContext} year={year} />)}
           {row.disclosure?.expanded && row.breakdownNote && <tr className={styles.planHistoryRow}>
             <td colSpan={columns.length + 1} className={styles.planBreakdownNote}>{row.breakdownNote}</td>
           </tr>}

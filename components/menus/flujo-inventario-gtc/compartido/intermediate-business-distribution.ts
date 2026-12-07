@@ -1,3 +1,4 @@
+import { attributeBusinessProportions } from './intermediate-business-proportions';
 import { selectV2CommercialMonths, v2CommercialBusinessValues } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
 import { marginBusinessBreakdown } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
@@ -73,7 +74,7 @@ function distributeComponent(field: 'sales' | 'cost', parent: V2CommercialMonth,
     const zero = original === 0;
     if (zero && businessAmounts.some(v => v !== 0)) throw Error('Denominador cero con movimientos compensados: participaciones no calculables.');
     const shares = businessAmounts.map(value => zero ? null : value / original);
-    const values = groups.map(g => businessAmounts.map((_, j) => g[field] === null ? null : zero ? 0 : Number(g[field]) * shares[j]!));
+    const values = groups.map(g => attributeBusinessProportions(g[field] === null ? null : Number(g[field]), original, shares));
     if (values.some(row => row.some(value => value !== null && !finite(value)))) throw Error('Atribución no finita; no se publica un importe inválido.');
     const rows = groups.map((g, i) => g[field] === null ? pendingBusinessReconciliation('Importe GT pendiente; no se sustituye por cero.')
       : reconcileBusinessAmount(Number(g[field]), sum(values[i] as number[]), businessAmounts.length));

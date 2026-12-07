@@ -26,6 +26,31 @@ export function observedPlanningKey(scope:Pick<GtcHistoryFilters,'brand'|'classN
 export function observedPlanningRevision(sources:Record<string,SegmentSource>):string {
   return JSON.stringify([OBSERVED_PLANNING_METHOD,...OBSERVED_PLANNING_SOURCES.map(key=>[key,sources[key]?.table,sources[key]?.version])]);
 }
+// Content proofs never authorize a reader or replace its context/revision/freshness checks.
+// Only frozen plain data can retain a proof: a frozen root with mutable children is insufficient.
+const validatedImmutableSnapshots = new WeakSet<object>();
+function immutableObservedData(value: object, freeze: boolean): boolean {
+  const visited = new WeakSet<object>(), nodes: object[] = [], pending: unknown[] = [value];
+  while (pending.length) {
+    const current = pending.pop();
+    if (typeof current === 'function') return false;
+    if (current === null || typeof current !== 'object' || visited.has(current)) continue;
+    visited.add(current);
+    if (![Object.prototype, Array.prototype, null].includes(Object.getPrototypeOf(current))
+      || !freeze && !Object.isFrozen(current)) return false;
+    const descriptors = Object.getOwnPropertyDescriptors(current);
+    for (const key of Reflect.ownKeys(descriptors)) {
+      if (typeof key !== 'string') return false;
+      const descriptor = descriptors[key];
+      if (!('value' in descriptor)) return false;
+      pending.push(descriptor.value);
+    }
+    nodes.push(current);
+  }
+  // Preflight the whole graph before freezing; accessors, Dates, Maps and Sets get no proof.
+  if (freeze) for (let i = nodes.length - 1; i >= 0; i--) Object.freeze(nodes[i]);
+  return true;
+}
 /** Reject foreign/stale/mixed payloads and any numerical result that violates the joint model. */
 export function validateObservedPlanningSnapshot(value:unknown,scope:Pick<GtcHistoryFilters,'brand'|'className'|'year'>,now=Date.now()):ObservedPlanningSnapshot {
   if(!value||typeof value!=='object')throw Error('Respuesta de inventario no disponible.');
@@ -38,6 +63,20 @@ export function validateObservedPlanningSnapshot(value:unknown,scope:Pick<GtcHis
   const names={financial:'TB_PLAN_FLUJO_INVENTARIO',original:'TB_INVENTARIO_HISTORICO',commercial:'TB_TBX_VENTA_TRX_INV_ERP_CL',commercialBusiness:'TB_TBX_VENTA_TRX_INV_ERP_CL'};
   if(!s.sources||OBSERVED_PLANNING_SOURCES.some(key=>s.sources[key]?.table!=='forus-analitica-test-datalake.silver.ft_cl_planificacion_'+names[key]||!Number.isFinite(Date.parse(s.sources[key].version)))
     ||s.sources.commercial.version!==s.sources.commercialBusiness.version||s.revision!==observedPlanningRevision(s.sources))throw Error('Identidad o versiones de fuentes incompatibles.');
+  if (validatedImmutableSnapshots.has(s)) return s;
+  validateObservedPlanningContent(s);
+  if (Object.isFrozen(s) && immutableObservedData(s, false)) validatedImmutableSnapshots.add(s);
+  return s;
+}
+/** Bind a validated original to immutable data without changing any amount or provenance. */
+export function validateImmutableObservedPlanningSnapshot(value:unknown,scope:Pick<GtcHistoryFilters,'brand'|'className'|'year'>,now=Date.now()):ObservedPlanningSnapshot {
+  const snapshot = validateObservedPlanningSnapshot(value, scope, now);
+  if (!validatedImmutableSnapshots.has(snapshot) && immutableObservedData(snapshot, true))
+    validatedImmutableSnapshots.add(snapshot);
+  return snapshot;
+}
+/** Full financial validation. Cached only after the complete plain-data graph is immutable. */
+function validateObservedPlanningContent(s:ObservedPlanningSnapshot):void {
   const x=s.study?.input,r=s.study?.reconstruction;
   if(!x||!r||x.context.brand!==s.brand||x.context.className!==s.className||x.context.year!==2026||x.context.unit!=='MMCLP'||x.amountDecimals!==9
     ||x.context.financialRevision!==s.sources.financial.version||x.context.commercialRevision!==s.sources.commercial.version
@@ -73,7 +112,6 @@ export function validateObservedPlanningSnapshot(value:unknown,scope:Pick<GtcHis
       if(q(control.receipts)!==q(m.receipts)||q(control.adjustments)!==q(m.adjustments)||q(control.observedCost)!==q(m.parentObservedCost)||(t===0&&q(control.opening)!==q(x.opening)))throw Error('Los totales financieros originales cambiaron.');
     }
   } else if(!['incomplete-data','infeasible','invalid-input'].includes(r.status))throw Error('Estado financiero no reconocido.');
-  return s;
 }
 /** Same historical aggregation contract and original source amounts; never allocate or forecast commercial sales. */
 export function observedPlanningHistory(s:ObservedPlanningSnapshot,scope:GtcHistoryFilters,business?:string|null):GtcHistoryResponse {

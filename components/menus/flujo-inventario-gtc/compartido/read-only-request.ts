@@ -1,4 +1,5 @@
 const ALLOWED_PATHS = new Set([
+  '/api/flujo-inventario-gtc/tbx',
   '/api/inventory-history/options', '/api/inventory-history', '/api/inventory-budget',
   '/api/inventory-accounting-margin', '/api/inventory-brand-plan', '/api/flujo-inventario-sales', '/api/flujo-inventario-version',
   '/api/flujo-inventario-gtc/options', '/api/flujo-inventario-gtc/history', '/api/flujo-inventario-gtc/receipts', '/api/flujo-inventario-gtc/stock-composition',

@@ -11,7 +11,7 @@ import { observedBusinessRows } from './observed-inventory-presentation';
 import { presentPlanningBusinessRows } from './planning-business-presentation';
 import { intermediateBusinessRows } from './intermediate-business-presentation';
 import type { IntermediateBusinessPresentation } from './intermediate-business-session';
-import { observedPlanningHistory, validateObservedPlanningSnapshot } from './observed-inventory-planning';
+import { observedPlanningHistory, validateObservedPlanningSnapshot, validateImmutableObservedPlanningSnapshot } from './observed-inventory-planning';
 import { selectedIntermediateCommercial } from './intermediate-commercial-distribution';
 import { intermediateInventoryTargets } from './intermediate-inventory-target';
 import { presentIntermediateInventoryNeeds } from './intermediate-planning-needs';
@@ -100,6 +100,8 @@ export interface IntermediateAdapterInput extends Omit<IntermediateAssemblyInput
   context: Pick<GtcHistoryFilters, 'brand' | 'className' | 'year'>;
   catalog: GtcCatalog;
   now?: () => number;
+  /** Keep lossless child cells in the shared read contract, independent of visual disclosure state. */
+  includeBusinessDetails?: boolean;
 }
 
 /** Typed presentation failures; never change financial values or source validation rules. */
@@ -121,13 +123,13 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
   const comparisonReference = s?.commercialReference, comparisonReferenceRows = comparisonReference?.rows;
   const comparisonReferenceRevision = JSON.stringify([comparisonReference?.table, comparisonReference?.version, comparisonReference?.scope, comparisonReference?.auditedPeriods]);
   const revisions = JSON.stringify([s?.revision, s?.fetchedAt, c?.revision, d?.revision, h?.revision, receipts?.revision, catalog.sourceModifiedAt]);
-  const assertCurrent = () => {
+  const assertCurrent = (captureImmutable = false) => {
     if (context.year !== 2026 || catalog.source !== 'bigquery' || catalog.brand !== context.brand || !Number.isFinite(Date.parse(catalog.expiresAt)))
       throw new IntermediatePlanningAdapterError('incompatible', 'Catálogo o contexto incompatible para el adaptador GT.');
     if (Date.parse(catalog.expiresAt) <= clock() || s && Date.parse(s.expiresAt) <= clock())
       throw new IntermediatePlanningAdapterError('expired', 'La revisión disponible venció; se requieren fuentes actualizadas compatibles.');
     if (s) {
-      try { validateObservedPlanningSnapshot(s, context, clock()); }
+      try { (captureImmutable ? validateImmutableObservedPlanningSnapshot : validateObservedPlanningSnapshot)(s, context, clock()); }
       catch (error) { throw new IntermediatePlanningAdapterError('incompatible', error instanceof Error ? error.message : 'Reconstrucción incompatible.'); }
     }
     if (c && (!s || c.brand !== context.brand || c.className !== context.className || c.year !== context.year
@@ -153,7 +155,8 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
     const key = JSON.stringify(scope), held = cache.get(key);
     if (held) return held;
     const data = s ? observedPlanningHistory(s, scope) : null;
-    const rows = assembleIntermediatePlanningRows({ ...input, scope, data, now: clock() });
+    const rows = assembleIntermediatePlanningRows({ ...input, scope, data, now: clock(),
+      ...(input.includeBusinessDetails?{disclosures:{sales:true,margin:true,cost:true,toggle:()=>{}}}: {}) });
     // Metadata is lazy: the sheet pipeline above remains the only source of cell values.
     let detail: ReturnType<typeof describe> | undefined;
     let targets: ReturnType<typeof intermediateInventoryTargets> | undefined;
@@ -266,7 +269,10 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
     cache.set(key, result);
     return result;
   };
-  return { revisions, read, types(gender: string) {
+  return { revisions, read,
+    // Explicit session boundary only. Ordinary adapters preserve their mutable-source checks.
+    captureImmutableOriginal: () => assertCurrent(true),
+    types(gender: string) {
     assertCurrent();
     return hierarchyOptions(catalogRows, 'type', { collection: GTC_ALL, gender, type: GTC_ALL })
       .map(type => read({ ...context, collection: GTC_ALL, gender, type }));

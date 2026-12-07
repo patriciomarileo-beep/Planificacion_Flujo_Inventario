@@ -1,16 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import ts from 'typescript';
 import { capturedIntermediateContext } from './intermediate-planning-adapter.fixtures.mjs';
 const {planningFinancialSummary:summary,PLANNING_FINANCIAL_SUMMARY_IDS:ids}=await import('./planning-financial-summary-model.ts');
 const {createIntermediatePlanningAdapter}=await import('./intermediate-planning-adapter.ts');
-// Execute the grid's exact exported helper, transpiled in memory. No TSX/CSS runtime dependency or copied formula.
-const gridSource=readFileSync(new URL('./monthly-planning-grid.tsx',import.meta.url),'utf8');
-const helperSource=gridSource.slice(gridSource.indexOf('export function periodValueCell('),gridSource.indexOf('export function MonthlyPlanningReferenceRow('));
-const helperJs=ts.transpileModule(helperSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const deps='const {calculateAnnual,calculateSemester}=await import('+JSON.stringify(new URL('./semester-totals.ts',import.meta.url).href)+');\n';
-const {periodValueCell}=await import('data:text/javascript;base64,'+Buffer.from(deps+helperJs).toString('base64'));
+// The grid re-exports this same pure helper; no TSX/CSS dependency or copied formula.
+const {periodValueCell}=await import('./planning-period-cell.ts');
+assert.match(readFileSync(new URL('./monthly-planning-grid.tsx',import.meta.url),'utf8'),/export \{ periodValueCell \} from '.\/planning-period-cell'/);
 const {automaticFinancialContext}=await import('./automatic-financial-context.ts');
 const {simulateInventory}=await import('./projection-model.ts');
 const {scenarioYearMonths}=await import('./scenario-year.ts');

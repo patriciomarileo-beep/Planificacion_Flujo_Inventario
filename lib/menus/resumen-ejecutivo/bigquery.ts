@@ -1,4 +1,5 @@
 import { BigQuery } from '@google-cloud/bigquery';
+import { inventoryValidationClient } from '../../compartido/inventory-validation-budget';
 import { bigQueryOptions } from '../../compartido/bigquery-auth';
 
 import type {
@@ -24,7 +25,7 @@ const NUMERIC_TYPES = new Set(['INT64', 'INTEGER', 'FLOAT64', 'FLOAT', 'NUMERIC'
 const DATE_TYPES = new Set(['DATE', 'DATETIME', 'TIMESTAMP']);
 const DIMENSION_TYPES = new Set(['STRING', 'BOOL', 'BOOLEAN']);
 
-const bigquery = new BigQuery(bigQueryOptions());
+const bigquery = inventoryValidationClient(new BigQuery(bigQueryOptions()));
 
 interface TableParts {
   project: string;

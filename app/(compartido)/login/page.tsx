@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { SESSION_COOKIE_NAME } from '@/lib/compartido/auth';
 import { getSessionAccess } from '@/lib/compartido/auth-service';
+import { experimentalReturnPath } from '@/lib/compartido/experimental-return';
 
 const messages: Record<string, string> = {
   configuration: 'No se pudo iniciar el acceso corporativo. Contacta al administrador.',
@@ -18,7 +19,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (params.signed_out !== '1' && (await getSessionAccess(token)).user) redirect('/');
+  const destination=experimentalReturnPath(params.returnTo);
+  if (params.signed_out !== '1' && (await getSessionAccess(token)).user) redirect(destination??'/');
   const error = typeof params.error === 'string' ? messages[params.error] : undefined;
   return (
     <main className="login-page">
@@ -34,6 +36,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </div>
         </div>
         <form className="login-form" action="/api/auth/google" method="get">
+          {destination&&<input type="hidden" name="returnTo" value={destination} />}
           <p className="eyebrow">Acceso corporativo</p>
           <h1>Ingresa con Google de Forus</h1>
           <p>Utiliza tu cuenta corporativa de Google. Validaremos que tu usuario esté activo y tenga acceso habilitado.</p>

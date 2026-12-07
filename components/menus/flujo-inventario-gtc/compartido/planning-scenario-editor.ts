@@ -1,0 +1,99 @@
+import { parsePlanningScenarioInput } from './planning-scenario-edit';
+import { freezeScenario } from './planning-scenario-model';
+import { planningEditorText } from './planning-scenario-editor-input';
+import type { PlanningRuntimeEntry } from './planning-scenario-runtime';
+import type { PlanningEditorCell, PlanningEditorMessage, PlanningEditorReply } from './planning-scenario-editor-engine';
+import type { ScenarioPlanningPolicies } from './planning-scenario-policies';
+
+export interface PlanningEditorWorker {
+  postMessage:(message:unknown)=>void;
+  onmessage:((event:MessageEvent<{id:number;result?:PlanningEditorReply;error?:string;binding?:string}>)=>void)|null;
+  onerror:((event:ErrorEvent)=>void)|null;
+  terminate:()=>void;
+}
+/** Transport and text buffer only; financial state stays in the existing session inside the worker. */
+export function createPlanningRuntimeEditor(entry:PlanningRuntimeEntry,policies:ScenarioPlanningPolicies,notify:()=>void,
+  makeWorker:()=>PlanningEditorWorker=()=>new Worker(new URL('./planning-scenario-editor.worker.ts',import.meta.url),{type:'module'}),isCurrent:()=>boolean=()=>true) {
+  const binding=entry.binding?JSON.stringify(entry.binding):undefined;
+  const worker=makeWorker();let sequence=0,latest=0,timer:ReturnType<typeof setTimeout>|null=null;
+  let buffer:{cell:PlanningEditorCell;text:string;initial:string}|null=null;
+  let candidate=entry.session.applied.financial?.scenario??entry.session.applied.commercial;
+  let accounting=entry.session.applied.financial?.accounting??[];
+  let busy=false,canApply=false,error:string|null=null,phase='Sin cambios pendientes',disposed=false,quarantined=false;
+  const sourceError='Los originales vencieron o cambiaron. Se conservan el aplicado y el borrador; actualiza las fuentes compatibles antes de continuar.';
+  const waiting=new Map<number,(ok:boolean)=>void>();
+  const metrics:Array<{kind:string;workerMs:number;elapsedMs:number;accepted:boolean}>=[];
+  const sent=new Map<number,{start:number;kind:string}>();
+  const cancelTimer=()=>{if(timer)clearTimeout(timer);timer=null;};
+  const pending=()=>busy||!!entry.session.draft?.operations.length||!!entry.session.draft?.edit||!!buffer&&buffer.text!==buffer.initial;
+  worker.postMessage({id:0,binding,init:{original:entry.session.original,sources:entry.session.sources,policies}});
+  worker.onmessage=e=>{
+    const {id,result}=e.data,current=id===latest&&!disposed,accepted=current&&isCurrent()&&e.data.binding===binding,request=sent.get(id);
+    if(request)metrics.push({kind:request.kind,workerMs:result?.evaluationMs??0,elapsedMs:performance.now()-request.start,accepted});
+    sent.delete(id);
+    if(current&&!accepted){
+      // An untrusted late result must never replace the retained applied/draft checkpoint.
+      busy=false;canApply=false;error=sourceError+' Una evaluación quedó obsoleta; recarga explícitamente la sesión.';
+      phase='Candidato obsoleto';quarantined=true;worker.terminate();notify();
+      waiting.forEach(resolve=>resolve(false));waiting.clear();return;
+    }
+    if(accepted){
+      busy=false;error=e.data.error??result?.error??null;
+      if(result){entry.session=freezeScenario(result.session);candidate=freezeScenario(result.candidate);accounting=result.accounting;canApply=result.canApply;
+        if(!result.session.draft?.edit)buffer=null;}
+      phase=error?'Operación incompatible':entry.session.draft?.edit?'Previsualización; confirma al salir de la celda':entry.session.draft?.operations.length?'Candidato preparado':'Sin cambios pendientes';notify();
+    }
+    waiting.get(id)?.(accepted&&!error);waiting.delete(id);
+  };
+  worker.onerror=e=>{busy=false;error='No se pudo evaluar el escenario: '+e.message;canApply=false;phase='Evaluación no disponible';notify();
+    waiting.forEach(resolve=>resolve(false));waiting.clear();};
+  const send=(message:PlanningEditorMessage)=>{
+    if(disposed||quarantined)return Promise.resolve(false);
+    if(!isCurrent()&&!['discard','cancel'].includes(message.kind)){
+      error=sourceError;canApply=false;phase='Candidato obsoleto';notify();return Promise.resolve(false);
+    }
+    cancelTimer();const id=++sequence;latest=id;busy=true;canApply=false;error=null;
+    phase=message.kind==='apply'?'Aplicando escenario…':'Evaluando escenario…';sent.set(id,{start:performance.now(),kind:message.kind});notify();
+    const promise=new Promise<boolean>(resolve=>waiting.set(id,resolve));worker.postMessage({id,binding,message});return promise;
+  };
+  let committing:{key:string;text:string;promise:Promise<boolean>}|null=null;
+  const commit=(cell:PlanningEditorCell)=>{
+    if(!buffer||buffer.cell.key!==cell.key)return Promise.resolve(!error);
+    if(committing?.key===cell.key&&committing.text===buffer.text)return committing.promise;
+    const request={key:cell.key,text:buffer.text,promise:send({kind:'commit',cell,text:buffer.text})};
+    committing=request;void request.promise.finally(()=>{if(committing===request)committing=null;});return request.promise;
+  };
+  return {
+    metrics,
+    snapshot:()=>({buffer,candidate,accounting,busy,canApply:canApply&&!busy&&!buffer&&!quarantined&&isCurrent(),pending:pending(),error,phase,
+      operations:entry.session.draft?.operations.length??0}),
+    text(cell:PlanningEditorCell,text:string,initial:string){
+      if(phase==='Aplicando escenario…'||quarantined)return;
+      if(!isCurrent()){error=sourceError;canApply=false;phase='Candidato obsoleto';notify();return;}
+      buffer=buffer?.cell.key===cell.key?{...buffer,text}:{cell,text,initial};canApply=false;error=null;cancelTimer();
+      const parsed=parsePlanningScenarioInput(planningEditorText(cell,text),cell.field,!!cell.businessId);
+      if(parsed.value===null)candidate=entry.session.draft?.candidate??entry.session.applied.financial?.scenario??entry.session.applied.commercial;
+      phase=parsed.kind==='empty'?'Campo temporalmente vacío':parsed.kind==='incomplete'?'Entrada incompleta':parsed.kind==='invalid'?'Entrada inválida':'Cambio pendiente de evaluación';
+      // Invalidate even an evaluation already running: an older prefix never replaces the newest text.
+      latest=++sequence;busy=false;notify();
+      if(parsed.value!==null)timer=setTimeout(()=>{void send({kind:'text',cell,text});},250);
+    },
+    commit,
+    async apply(){
+      if(!isCurrent()){error='Las fuentes o revisiones cambiaron. Conserva o descarta el borrador antes de actualizar el escenario.';canApply=false;phase='Candidato obsoleto';notify();return false;}
+      if(buffer&&!await commit(buffer.cell))return false;
+      if(!canApply||busy)return false;
+      return send({kind:'apply',sources:entry.session.sources});
+    },
+    discard:()=>send({kind:'discard'}),cancel:()=>send({kind:'cancel'}),restore:(cell:PlanningEditorCell)=>send({kind:'restore',cell}),
+    protect:(cell:PlanningEditorCell,target:PlanningEditorCell['scope'],field:'sales'|'cost'|'margin',value:boolean)=>send({kind:'protect',cell,target,field,value}),
+    restoreMonth:(cell:PlanningEditorCell)=>send({kind:'restore-month',cell}),
+    dispose(){disposed=true;cancelTimer();worker.terminate();waiting.forEach(r=>r(false));waiting.clear();},
+  };
+}
+export type PlanningRuntimeEditor=ReturnType<typeof createPlanningRuntimeEditor>;
+
+/** Shared decision gate for navigation and a future source selector. */
+export async function resolvePlanningEditorNavigation(editor:Pick<PlanningRuntimeEditor,'apply'|'discard'>,decision:'apply'|'discard'|'stay'):Promise<boolean> {
+  return decision==='apply'?editor.apply():decision==='discard'?editor.discard():false;
+}

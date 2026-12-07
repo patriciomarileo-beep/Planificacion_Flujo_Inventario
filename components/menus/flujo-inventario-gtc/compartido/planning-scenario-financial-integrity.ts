@@ -1,0 +1,26 @@
+/** Exact graph comparison for immutable scenario data. Shared objects are visited once, not serialized repeatedly. */
+export function financialGraphEqual(left:unknown,right:unknown):boolean {
+  const visited=new WeakMap<object,WeakSet<object>>();
+  function same(a:unknown,b:unknown):boolean {
+    if(Object.is(a,b))return true;
+    if(a===null||b===null||typeof a!=='object'||typeof b!=='object')return false;
+    if(Array.isArray(a)!==Array.isArray(b)||Object.getPrototypeOf(a)!==Object.getPrototypeOf(b))return false;
+    let paired=visited.get(a);if(paired?.has(b))return true;
+    if(!paired){paired=new WeakSet();visited.set(a,paired);}paired.add(b);
+    const ak=Object.keys(a),bk=Object.keys(b);
+    return ak.length===bk.length&&ak.every(k=>Object.prototype.hasOwnProperty.call(b,k)
+      &&same((a as Record<string,unknown>)[k],(b as Record<string,unknown>)[k]));
+  }
+  return same(left,right);
+}
+/** Frozen plain data cannot mutate after registration. Frozen Dates/Maps/accessors are not accepted as source proof. */
+export function deeplyImmutableFinancialData(value:unknown):boolean {
+  const visited=new WeakSet<object>();
+  function check(v:unknown):boolean {
+    if(v===null||typeof v!=='object')return typeof v!=='function';
+    if(visited.has(v))return true;visited.add(v);
+    if(!Object.isFrozen(v)||![Object.prototype,Array.prototype,null].includes(Object.getPrototypeOf(v)))return false;
+    return Object.values(Object.getOwnPropertyDescriptors(v)).every(d=>'value'in d&&check(d.value));
+  }
+  return check(value);
+}

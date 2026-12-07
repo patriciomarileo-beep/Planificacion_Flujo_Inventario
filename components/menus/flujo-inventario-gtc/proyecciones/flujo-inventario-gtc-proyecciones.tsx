@@ -1,5 +1,10 @@
 'use client';
 
+import { usePlanningScenarioRuntime } from '../compartido/planning-scenario-runtime-provider';
+import { usePlanningScenarioRuntimeSources } from '../compartido/use-planning-scenario-runtime';
+import { createObservedPlanningCache } from '../compartido/observed-inventory-client';
+import type { ObservedPlanningCache } from '../compartido/observed-inventory-client';
+import type { GtcCatalog } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { generalReceiptAnchor, connectEstimatedReceiptAnchor } from '../compartido/intermediate-receipt-anchor';
 import type { ReceiptScenarioAnchor } from '../compartido/intermediate-receipt-anchor';
@@ -47,6 +52,8 @@ import { createReceiptPlan, receiptPlanReducer } from '../compartido/inventory-t
 import styles from '../compartido/flujo-inventario-gtc.module.css';
 
 interface Props {
+  scenarioCatalog?: GtcCatalog|null;
+  scenarioObservedCache?: ObservedPlanningCache;
   active: boolean;
   navigation?: ReactNode;
   showPlanningSheet?: boolean;
@@ -80,7 +87,10 @@ const numericOverrides = (raw: Record<string, string>): Record<string, number> =
   Object.entries(raw).map(([key, value]) => [key, value.trim() === '' ? Number.NaN : Number(value)]),
 );
 
-export function ProyeccionesFlujoInventario({ active, navigation, navigationAdvanced, showPlanningSheet = true, brand, className, historicalYears, selectedYear, catalogLoading, catalogError, view, onEditsChange, onReceiptScenarioChange, collection }: Props) {
+export function ProyeccionesFlujoInventario({ active, navigation, navigationAdvanced, showPlanningSheet = true, brand, className, historicalYears, selectedYear, catalogLoading, catalogError, view, onEditsChange, onReceiptScenarioChange, collection, scenarioCatalog, scenarioObservedCache }: Props) {
+  const scenarioRuntime=usePlanningScenarioRuntime();
+  const experimental=!!scenarioRuntime?.enabled&&selectedYear===2026&&!collection;
+  const ownScenarioCache=useMemo(()=>createObservedPlanningCache(),[]);
   const reconstruction = useSegmentPlanningPresentation();
   const currentYear = new Date().getFullYear();
   const budgetYear = currentYear + 1;
@@ -120,7 +130,7 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
   const receipts = receiptPlan.values;
   // Automatic V2 never loads or merges annual saved plans (including business details).
   const effectiveBusinessMonths = businessMonths;
-  const showHistoricalRatios = active && view === 'planning' && showPlanningSheet && !collection && !reconstruction && selectedYear === 2026;
+  const showHistoricalRatios = active && view === 'planning' && (showPlanningSheet||experimental) && !collection && !reconstruction && selectedYear === 2026;
   const historicalAccounting = useHistoricalAccountingMargin(showHistoricalRatios, brand, className, selectedYear);
 
   const yearsKey = historicalYears.join(',');
@@ -229,6 +239,14 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
     ?connectEstimatedReceiptAnchor(generalReceiptAnchor({...aggregateReference, rows: receiptAnchorRows},!catalogLoading&&!catalogError,receipts,undefined,history), sharedReceiptForecast):null;
   const receiptAnchorId=receiptAnchor?.id??'';
   useEffect(()=>{onReceiptScenarioChange?.(receiptAnchor);},[receiptAnchorId,onReceiptScenarioChange]);
+  usePlanningScenarioRuntimeSources({
+    context:{brand,className,year:selectedYear},catalog:scenarioCatalog??null,cache:scenarioObservedCache??ownScenarioCache,
+    ready:active&&!loading&&loadedKey===queryKey&&!catalogLoading&&!sourcedSales.loading&&!toolbox.loading
+      &&!!historicalAccounting.response&&!sales2025.loading,
+    error:error||catalogError||sourcedSales.error||toolbox.error||historicalAccounting.error||sales2025.error,
+    history,historyVersion:receiptHistoryVersion,sourceModifiedAt:receiptSourceModifiedAt,generalMonths:selectedMonths,
+    anchor:receiptAnchor,sourceRevision:historyRevision,budget:toolbox.budget,accounting:historicalAccounting.response,reference:sales2025.response,
+  });
   const effectiveOpening = selectedMonths.find(month => month.month === 1)?.opening;
   const stockSource = collection && aggregateReference.ready && !loading && !error
     && effectiveOpening !== null && effectiveOpening !== undefined ? aggregateStockSource({
@@ -599,14 +617,15 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
       </details>
     </> : <>{collectionIntro}{stockOpeningControl}{collectionReferences}</>}
   </div>;
+  const advancedInputs=<>{!collection && view === 'planning' && marginSource === 'toolbox' && <ToolboxMarginControls budget={nextYearBudget} choice={missingMarginChoice} manual={missingManualMargin}
+      historical={context.suggestedMargin} generalOverride={marginOverride !== null} onChoice={setMissingMarginChoice}
+      onManual={setMissingManualMargin} onResetGeneral={() => setMarginOverride(null)} />}{generalAssumptions}{bridgeSection}</>;
   const planningAdvanced = !collection && (<details className={styles.advancedConfig} data-general-planning-advanced>
       <summary className={styles.advancedSummary}>
         <strong>Opciones avanzadas de planificación</strong>
         <small>Supuestos generales, meses puente y parámetros de proyección</small>
       </summary>
-      <div className={styles.advancedContent}>{!collection && view === 'planning' && marginSource === 'toolbox' && <ToolboxMarginControls budget={nextYearBudget} choice={missingMarginChoice} manual={missingManualMargin}
-      historical={context.suggestedMargin} generalOverride={marginOverride !== null} onChoice={setMissingMarginChoice}
-      onManual={setMissingManualMargin} onResetGeneral={() => setMarginOverride(null)} />}{generalAssumptions}{bridgeSection}{navigationAdvanced}</div>
+      <div className={styles.advancedContent}>{experimental?<fieldset disabled style={{border:0,padding:0,margin:0}}>{advancedInputs}</fieldset>:advancedInputs}{navigationAdvanced}</div>
     </details>);
   const planningSummary = <div className={styles.planningSummary}>
     <p>{collection ? [gtcLabel(collection.scope.collection),gtcLabel(collection.scope.gender),gtcLabel(collection.scope.type)].join(' · ') : brand+' · '+className}</p>

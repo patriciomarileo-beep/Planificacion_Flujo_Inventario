@@ -43,7 +43,7 @@ const emptyIndicators = () => Object.fromEntries(TYPE_ANALYSIS_METRICS.map(id =>
 /** Presentation only. Values, totals and universes are read from the shared adapter. */
 export function prepareTypeAnalysis(input: {
   scope: GtcHistoryFilters; catalog: GtcCatalog | null;
-  adapter: ReturnType<typeof createIntermediatePlanningAdapter> | null;
+  adapter: Pick<ReturnType<typeof createIntermediatePlanningAdapter>,'read'|'types'> | null;
   period: TypeAnalysisPeriod; sourceState?: TypeAnalysisSourceState;
 }): TypeAnalysisDashboard {
   const { scope, catalog, adapter, period, sourceState } = input;

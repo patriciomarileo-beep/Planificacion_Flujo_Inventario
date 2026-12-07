@@ -11,6 +11,7 @@ import { preloadInventoryEntry } from '@/components/menus/flujo-inventario/compa
 import { ResumenEjecutivo } from '@/components/menus/resumen-ejecutivo/resumen-ejecutivo';
 
 import { FlujoInventarioGtc } from '@/components/menus/flujo-inventario-gtc/flujo-inventario-gtc';
+import { PlanningScenarioRuntimeProvider } from '@/components/menus/flujo-inventario-gtc/compartido/planning-scenario-runtime-provider';
 import { InventoryModuleViews } from '@/components/menus/flujo-inventario-gtc/compartido/inventory-module-views';
 
 type ActiveMenu = 'resumen' | 'flujo-inventario' | 'flujo-inventario-gtc' | 'administracion';
@@ -18,6 +19,7 @@ type ActiveMenu = 'resumen' | 'flujo-inventario' | 'flujo-inventario-gtc' | 'adm
 interface DashboardShellProps {
   role: CompanyRole;
   permissionScope: string;
+  scenarioPermissionScope: string;
   email: string;
 }
 
@@ -27,7 +29,7 @@ const MENU_ITEMS: Array<{ id: ActiveMenu; label: string; icon: LucideIcon }> = [
   { id: 'flujo-inventario', label: 'Flujo Inventario', icon: Warehouse },
   { id: 'flujo-inventario-gtc', label: 'Flujo Inventario (Género, Tipo, Colección)', icon: Warehouse },
 ];
-export function DashboardShell({ email, role, permissionScope }: DashboardShellProps) {
+export function DashboardShell({ email, role, permissionScope, scenarioPermissionScope }: DashboardShellProps) {
   const [activeMenu, setActiveMenu] = useState<ActiveMenu>('flujo-inventario');
 
   async function handleLogout() {
@@ -114,7 +116,7 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
         </nav>
       </header>
 
-      <main className="main">
+      <PlanningScenarioRuntimeProvider key={permissionScope} permissionScope={scenarioPermissionScope}><main className="main">
         <ResumenEjecutivo active={activeMenu === 'resumen'} />
         {activeMenu !== 'resumen' && <div className="content">
           {activeMenu === 'administracion' && role === 'ADMINISTRADOR'
@@ -123,7 +125,7 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
           <InventoryModuleViews key={permissionScope} active={activeMenu === 'flujo-inventario' ? 'v1' : activeMenu === 'flujo-inventario-gtc' ? 'gtc' : null}
             original={<FlujoInventario />} second={<FlujoInventarioGtc allowAllBrands={role !== 'ANALISTA COMERCIAL'} />} />
         </div>}
-      </main>
+      </main></PlanningScenarioRuntimeProvider>
     </div>
   );
 }

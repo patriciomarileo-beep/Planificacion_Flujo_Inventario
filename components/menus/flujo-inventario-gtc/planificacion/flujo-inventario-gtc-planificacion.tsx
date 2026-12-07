@@ -1,5 +1,10 @@
 'use client';
 
+import { usePlanningScenarioRuntime } from '../compartido/planning-scenario-runtime-provider';
+import { usePlanningScopeEditor } from '../compartido/planning-scenario-type-editor';
+import { planningRuntimeChartMonths } from '../compartido/planning-scenario-runtime-presentation';
+import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
+import { planningRuntimeContextKey, planningRuntimeEntryCurrent, readOnlyPlanningRows, PLANNING_SCENARIO_READ_NOTICE } from '../compartido/planning-scenario-runtime';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { BusinessField, BusinessMonthPlans, BusinessPlanEntry } from '@/lib/menus/flujo-inventario/planificacion/inventory-business-plan';
@@ -105,6 +110,10 @@ const format = (value: number | null | undefined) => value === null || value ===
 const inputSuggestion = (value: number | null) => value === null ? '' : Number(value.toFixed(2));
 
 export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
+  const runtime=usePlanningScenarioRuntime();
+  const experimental=!!runtime?.enabled&&props.year===2026&&!!props.historicalRatioScope&&!props.local&&!props.preparedBusinessDetails;
+  const heldEntry=experimental&&runtime?.active.context===planningRuntimeContextKey(props.historicalRatioScope!,runtime?.identity)?runtime.active.entry:null;
+  const entry=planningRuntimeEntryCurrent(heldEntry)?heldEntry:null;
   const reconstruction = useSegmentPlanningPresentation();
   const { local } = props;
   const prepared = props.preparedBusinessDetails;
@@ -403,7 +412,13 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
 
   const annualSummary = props.financialSummaryBinding && year === 2026 && !reconstruction && !local && !prepared
     ? generalSummary(props.financialSummaryBinding, displayedRows, periodValueCell) : null;
-  const scenarioState=annualSummary?planningSheetState({summary:annualSummary,readOnly:false,
+  const originalRead=experimental&&entry?runtime!.registry.rememberGeneral(entry,displayedRows,annualSummary,!!runtime?.editing):null;
+  const sharedRows=originalRead?.rows??(experimental?readOnlyPlanningRows(displayedRows):displayedRows);
+  const sharedSummary=originalRead?.summary??annualSummary;
+  const scopeEditor=usePlanningScopeEditor(entry,{brand:props.historicalRatioScope?.brand??'',className:props.historicalRatioScope?.className??'',year,
+    collection:GTC_ALL,gender:GTC_ALL,type:GTC_ALL},sharedRows,experimental&&!!runtime?.editing,
+    month=>variationReferenceFor(month)?.value??null);
+  const scenarioState=annualSummary?planningSheetState({summary:sharedSummary!,readOnly:experimental&&!scopeEditor.actions,
     provisional:rows.some(row=>!row.readOnly&&(row.phase==='projection'||row.phase==='bridge'))}):null;
   const monthProvenance = generalMonthProvenance({scope:props.historicalRatioScope, rows, history, commercial:props.salesSourceResponse});
   const compact = year === 2026 || year === 2027;
@@ -418,11 +433,14 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
 
     {local?.references}
     </div>);
-  return <div className={styles.panelStack + (annualSummary ? ' ' + headerStyles.stack : '')}>
+  if(runtime?.editing&&year!==2026)return <div className={styles.emptyState} role="status">La edición experimental compartida está disponible solo para 2026. Regresa a ese año para continuar con el escenario aplicado.</div>;
+  if(experimental&&!entry)return <div className={styles.emptyState} role="status">{runtime?.active.error
+    ?'Escenario experimental no disponible: '+runtime.active.error:'Preparando el escenario financiero compartido compatible…'}</div>;
+  return <div data-scenario-key={entry?.key} data-scenario-version={entry?.session.applied.commercial.version} data-scenario-applied-version={entry?.session.applied.version} className={styles.panelStack + (annualSummary ? ' ' + headerStyles.stack : '')}>
     {!compact && summaryCards}
     {annualSummary && <PlanningSheetNavigation>{props.navigation}</PlanningSheetNavigation>}
-    {annualSummary && <PlanningFinancialSummary summary={annualSummary} />}
-    <MonthlyPlanningGrid mode="class" year={year} compact={compact}
+    {annualSummary && <PlanningFinancialSummary summary={sharedSummary!} />}
+    <MonthlyPlanningGrid mode="class" year={year} compact={compact} readOnlyScenario={experimental&&!scopeEditor.actions} actions={scopeEditor.actions} readOnlyLabel={experimental?PLANNING_SCENARIO_READ_NOTICE:undefined}
       scenarioHeader={annualSummary && scenarioState ? {summary:scenarioState.text,information:<>{props.scenarioInformation}
         <p>Identificación mensual: {rows.map(row=>MONTHS[row.month-1]+': '+(monthProvenance.get(row.month)?.label??'Procedencia pendiente')).join(' · ')}.</p>
         {props.salesSourceResponse && <p>Fuente comercial: {props.salesSourceResponse.table}. Escenario: {props.salesScenario}.</p>}
@@ -431,12 +449,13 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       </>} : undefined}
       appearance={year === 2026 && props.historicalRatioScope?.year === 2026 && !reconstruction && !local && !prepared ? 'patricio-2026' : undefined} navigation={annualSummary ? undefined : props.navigation}
       heading={compact ? 'Planificación financiera estimada — '+year : undefined}
-      context={compact ? reconstruction?.controls ?? props.planningSummary : undefined} localPlan={Boolean(local)} rows={displayedRows}
+      context={compact ? reconstruction?.controls ?? props.planningSummary : undefined} localPlan={Boolean(local)} rows={scopeEditor.rows}
       footnote={reconstruction ? 'Escenario estimado local: no modifica el plan agregado. Cierres y Días Financieros se calculan solo con componentes completos del escenario. Los ajustes modelados no son movimientos físicos; diferencias y supuestos en los detalles.' : undefined}
       months={reconstruction ? Array.from({ length: 12 }, (_, i) => ({ month: i + 1, edited:reconstruction.editedMonths.includes(i+1) })) : rows.map((row) => ({ month: row.month, provenance: monthProvenance.get(row.month), edited: props.editedBusinessMonths.includes(row.year + '-' + row.month)
         || [monthlySales, monthlyMargins, monthlyCosts, receipts, local?.adjustments ?? {}].some((values) => values[row.year + '-' + row.month] !== undefined) }))}
       regionLabel={reconstruction ? 'Hoja mensual de planificación ' + year : 'Hoja mensual editable ' + year}
-      onRestoreMonth={(month) => { if(reconstruction){reconstruction.onRestoreMonth(month);return;} const key = year + '-' + month; onResetMonth(key); forgetDraft(key); }}
+      canRestoreMonth={experimental?month=>[11,12].includes(month):undefined}
+      onRestoreMonth={(month) => { if(experimental){void scopeEditor.restoreMonth?.(month);return;} if(reconstruction){reconstruction.onRestoreMonth(month);return;} const key = year + '-' + month; onResetMonth(key); forgetDraft(key); }}
       comparisons={reconstruction?.comparisons ?? { availableYears, selectedYears: visibleYears, onYearsChange: onComparisonYearsChange,
         toolbox: { enabled: Boolean(budget && budget.availability !== 'missing'), visible: showToolboxReference, onChange: onToolboxReferenceChange },
         toolboxMargin: { enabled: Boolean(budget && budget.availability !== 'missing'), visible: showToolboxMarginReference, onChange: onToolboxMarginReferenceChange },
@@ -463,7 +482,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       })}</dl>
     </details>
 
-    <PlanningCharts rows={rows} year={year} />
+    <PlanningCharts rows={experimental?planningRuntimeChartMonths(rows,scopeEditor.rows):rows} year={year} />
     </div>
   </div>;
 }

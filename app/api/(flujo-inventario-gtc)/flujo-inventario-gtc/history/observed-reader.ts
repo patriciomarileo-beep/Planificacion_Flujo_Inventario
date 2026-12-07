@@ -9,6 +9,10 @@ import type { SegmentReconstructionData, SegmentCommercial, SegmentSource } from
 import type { GtcHistoryFilters } from '../../../../../components/menus/flujo-inventario-gtc/compartido/gtc-history-model';
 
 const TTL=300_000,RECHECK=30_000;
+/** Metadata verification renews availability only; financial revisions and content stay untouched. */
+export function renewObservedPlanningValidity(snapshot:ObservedPlanningSnapshot,now:number):ObservedPlanningSnapshot {
+  return {...snapshot,checkedAt:new Date(now).toISOString(),expiresAt:new Date(now+TTL).toISOString()};
+}
 export const OBSERVED_INVENTORY_READS=SEGMENT_READS.filter(s=>OBSERVED_PLANNING_SOURCES.some(k=>k===s.key));
 type Raw=Record<string,unknown>;
 const num=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:null;
@@ -70,7 +74,7 @@ export function createObservedInventoryReader(client:Pick<BigQuery,'dataset'|'cr
       if(!refresh&&held&&now()-held.checked<RECHECK)return structuredClone(held.snapshot);
       const before=await versions();
       if(!refresh&&held&&held.snapshot.revision===observedPlanningRevision(before)){
-        held.checked=now();held.snapshot={...held.snapshot,checkedAt:new Date(now()).toISOString(),expiresAt:new Date(now()+TTL).toISOString()};return structuredClone(held.snapshot);
+        held.checked=now();held.snapshot=renewObservedPlanningValidity(held.snapshot,held.checked);return structuredClone(held.snapshot);
       }
       const reused=!refresh?reuse?.(filters,before):null;
       let data:SegmentReconstructionData;

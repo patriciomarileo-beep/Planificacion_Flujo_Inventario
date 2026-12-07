@@ -1,17 +1,21 @@
+import { CURRENT_PLANNING_MODEL, planningModelIdentity, planningModelKey, assertCurrentPlanningReader } from './planning-data-model';
+import type { PlanningModelIdentity } from './planning-data-model';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import { readOnlyFetch } from './read-only-request';
 import { observedPlanningKey, validateObservedPlanningSnapshot } from './observed-inventory-planning';
 import type { ObservedPlanningSnapshot } from './observed-inventory-planning';
 import type { GtcHistoryFilters } from './gtc-history-model';
 
-export function createObservedPlanningCache(fetcher:typeof fetch=readOnlyFetch,now=Date.now) {
+export function createObservedPlanningCache(fetcher:typeof fetch=readOnlyFetch,now=Date.now,scopeIdentity:PlanningModelIdentity=CURRENT_PLANNING_MODEL) {
+  const identity=planningModelIdentity(scopeIdentity);
   const entries=new Map<string,{snapshot?:ObservedPlanningSnapshot;error?:Error;checked:number;pending?:Promise<ObservedPlanningSnapshot>}>();let generation=0;const revisions=new Map<string,string|number>(),contextGenerations=new Map<string,number>();
   const clear=()=>{generation++;entries.clear();revisions.clear();contextGenerations.clear();};
-  return {clear,async read(scope:GtcHistoryFilters,revision:string|number=0,force=false):Promise<ObservedPlanningSnapshot>{
-    const contextKey=observedPlanningKey(scope);
-    if(revisions.has(contextKey)&&revisions.get(contextKey)!==revision){force=true;contextGenerations.set(contextKey,(contextGenerations.get(contextKey)??0)+1);for(const key of entries.keys())if(key.startsWith(contextKey.slice(0,-2)))entries.delete(key);}
+  return {identity,clear,async read(scope:GtcHistoryFilters,revision:string|number=0,force=false):Promise<ObservedPlanningSnapshot>{
+    assertCurrentPlanningReader(identity);
+    const contextKey=planningModelKey(identity,observedPlanningKey(scope));
+    if(revisions.has(contextKey)&&revisions.get(contextKey)!==revision){force=true;contextGenerations.set(contextKey,(contextGenerations.get(contextKey)??0)+1);entries.delete(planningModelKey(identity,observedPlanningKey(scope,revisions.get(contextKey)!)));}
     revisions.set(contextKey,revision);const contextEpoch=contextGenerations.get(contextKey)??0;
-    const key=observedPlanningKey(scope,revision),held=entries.get(key);
+    const key=planningModelKey(identity,observedPlanningKey(scope,revision)),held=entries.get(key);
     if(held?.pending)return structuredClone(await held.pending);
     if(!force&&held?.error&&now()-held.checked<30_000)throw held.error;
     if(!force&&held?.snapshot&&Date.parse(held.snapshot.expiresAt)>now()&&now()-held.checked<30_000)return structuredClone(held.snapshot);

@@ -22,9 +22,9 @@ import styles from './intermediate-type-analysis.module.css';
 
 export interface IntermediateTypeAnalysisProps {
   scope: GtcHistoryFilters; catalog: GtcCatalog | null;
-  adapter: ReturnType<typeof createIntermediatePlanningAdapter> | null;
+  adapter: Pick<ReturnType<typeof createIntermediatePlanningAdapter>,'read'|'types'> | null;
   navigation: ReactNode; state: TypeAnalysisViewState;
-  sourceState?: TypeAnalysisSourceState;
+  sourceNotice?:string;sourceState?: TypeAnalysisSourceState;
   onChooseType: (type: string, state: TypeAnalysisViewState) => void;
   onReturnToGender: () => void;
 }
@@ -32,7 +32,7 @@ const months = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto
 const ratio = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const states = { loading: 'Cargando', error: 'Error del adaptador', incompatible: 'Contexto o revisión incompatible', expired: 'Revisión vencida', ready: '' };
 
-export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, state, sourceState, onChooseType, onReturnToGender }: IntermediateTypeAnalysisProps) {
+export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, state, sourceState, sourceNotice, onChooseType, onReturnToGender }: IntermediateTypeAnalysisProps) {
   const heading = useRef<HTMLHeadingElement>(null), area = useRef<HTMLElement>(null), tableArea = useRef<HTMLDivElement>(null);
   const [period, setPeriod] = useState<TypeAnalysisPeriod>(state.period ?? state.month ?? 12);
   const [filter, setFilter] = useState(state.filter ?? 'all');
@@ -138,6 +138,7 @@ export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, 
     </div>;
   return <PlanningCellTooltipProvider enabled={showCellTooltips} available={data.state === 'ready'}><section ref={area} className={styles.analysis} data-type-analysis data-analysis-period={period}
     data-analysis-state={data.state} data-analysis-context={JSON.stringify([scope.brand,scope.className,scope.year,scope.gender])}>
+    {sourceNotice&&<p role="status">{sourceNotice}</p>}
     <div className={styles.heading}>
       <div><h3 ref={heading} tabIndex={-1}><LayoutDashboard size={19} aria-hidden="true" />Análisis de tipos</h3>
         <p>{scope.brand} / {scope.className} / {gtcLabel(scope.gender)} / {scope.year}</p></div>

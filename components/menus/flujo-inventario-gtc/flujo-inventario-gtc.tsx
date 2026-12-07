@@ -1,5 +1,10 @@
 'use client';
 
+import { usePlanningTbx } from './compartido/use-planning-tbx';
+import { tbxCatalog } from './compartido/planning-tbx-presentation';
+import { PlanningTbxWorkspace } from './compartido/planning-tbx-workspace';
+import { PLANNING_DATA_MODELS } from './compartido/planning-data-model';
+import { usePlanningScenarioRuntime, PlanningScenarioStatus } from './compartido/planning-scenario-runtime-provider';
 import type { ReceiptScenarioAnchor } from './compartido/intermediate-receipt-anchor';
 import { createObservedPlanningCache } from './compartido/observed-inventory-client';
 import { commercialOverridesToken } from './compartido/commercial-distribution';
@@ -76,6 +81,8 @@ const TABS = [
 ];
 
 export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?: boolean }) {
+  const scenarioRuntime=usePlanningScenarioRuntime();
+  const tbxSelected=scenarioRuntime?.selectedModel==='tbx';
   const currentYear = new Date().getFullYear();
   const projectionYears = Array.from({ length: 4 }, (_, index) => currentYear + index);
   const [storedTab, setTab] = useState<InventoryTab>('planning');
@@ -109,11 +116,12 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   const receiptCache = useRef<ReceiptCache>(new Map());
   const receiptCompositionCache = useRef<ReceiptCompositionCache>(new Map());
   const stockCache = useRef(new Map<string, StockComposition>());
-  const versionError = usePlanningCacheUpdates(tab === 'planning');
+  const versionError = usePlanningCacheUpdates(tab === 'planning'&&!tbxSelected);
   const historyRevision = usePlanningRevision('history');
   const catalogSourceRevision = usePlanningRevision('all');
   const [receiptScenario,setReceiptScenario]=useState<ReceiptScenarioAnchor|null>(null);
-  const observedInventoryCache=useMemo(()=>createObservedPlanningCache(),[]);
+  const ownObservedInventoryCache=useMemo(()=>createObservedPlanningCache(),[]);
+  const observedInventoryCache=scenarioRuntime?.enabled?scenarioRuntime.observedCache:ownObservedInventoryCache;
   const intermediateHistoryCache = useMemo<GtcHistoryCache>(()=>new Map(),[historyRevision]);
   const [catalogRevision, setCatalogRevision] = useState('');
   const [totalBrand, setTotalBrand] = useState(false);
@@ -150,19 +158,23 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   const individualClasses = useMemo(() => [...new Set(catalog?.filter((item) => item.brand === selectedIndividualBrand).map((item) => item.className) ?? [])].sort(collator.compare), [catalog, selectedIndividualBrand]);
   const projectionClass = individualClasses.includes(className) ? className : individualClasses[0] ?? '';
   const projectionHistoricalYears = useMemo(() => [...new Set(catalog?.filter((item) => item.brand === selectedIndividualBrand && item.className === projectionClass && item.year >= 2024 && item.year <= 2026).map((item) => item.year) ?? [])].sort((a, b) => a - b), [catalog, selectedIndividualBrand, projectionClass]);
-  const commercial = useGtcCatalog(tab === 'planning' && !catalogLoading && !catalogError, selectedIndividualBrand);
+  const tbx=usePlanningTbx(tbxSelected&&!catalogLoading&&!catalogError&&!!selectedIndividualBrand&&!!projectionClass,
+    {brand:selectedIndividualBrand,className:projectionClass,year:projectionYear},scenarioRuntime?.registry??null,scenarioRuntime?.identity??null);
+  const directCatalog=useMemo(()=>tbx.bundle?tbxCatalog(tbx.bundle):null,[tbx.bundle]);
+  const currentCommercial=useGtcCatalog(tab === 'planning' && !tbxSelected && !catalogLoading && !catalogError, selectedIndividualBrand);
+  const commercial=tbxSelected?{catalog:directCatalog,loading:tbx.loading,error:tbx.error,retry:tbx.retry}:currentCommercial;
   const commercialRows = useMemo(() => commercial.catalog?.combinations.filter(row =>
     totalBrand || row.className === projectionClass) ?? [], [commercial.catalog, totalBrand, projectionClass]);
   const navigationKey = navigationScopeKey({ brand: selectedIndividualBrand,
     className: isBrandTotal ? TOTAL_BRAND_VALUE : projectionClass, year: projectionYear });
   const storedNavigation = navigationSessions[navigationKey];
   const navigation = visiblePlanningNavigation(storedNavigation ?? emptyNavigationSession());
-  const resolvedNavigation = commercial.catalog ? reconcileNavigation(commercialRows, navigation) : navigation;
+  const resolvedNavigation = commercial.catalog&&!scenarioRuntime?.tbxEnabled ? reconcileNavigation(commercialRows, navigation) : navigation;
   const resolvedCommercialSelection = activeNavigationSelection(resolvedNavigation);
   const updateNavigation = (update: (current:GtcNavigationSession)=>GtcNavigationSession) =>
     setNavigationSessions(all=>({...all,[navigationKey]:visiblePlanningNavigation(update(visiblePlanningNavigation(all[navigationKey]??emptyNavigationSession())))}));
   useEffect(() => {
-    if (commercial.catalog && storedNavigation && resolvedNavigation !== storedNavigation)
+    if (!scenarioRuntime?.tbxEnabled && commercial.catalog && storedNavigation && resolvedNavigation !== storedNavigation)
       setNavigationSessions(all=>({...all,[navigationKey]:resolvedNavigation}));
   }, [commercial.catalog, navigationKey, storedNavigation, resolvedNavigation]);
   const setCommercialSelection = (selection:GtcSelection) => {
@@ -211,11 +223,11 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   const historyKey = `${selectedBrand}|${selectedClass}|${selectedYear}|${historyRevision}`;
   const projectionHistoryKey = projectionHistoricalYears.join(',');
 
-  useEffect(() => { void preloadInventoryEntry(undefined, undefined, allowAllBrands); }, []);
+  useEffect(() => { if(!tbxSelected)void preloadInventoryEntry(undefined, undefined, allowAllBrands); }, [tbxSelected]);
   useEffect(() => {
-    if (!catalog || catalogLoading || catalogError || tab === 'detail') return;
+    if (tbxSelected || !catalog || catalogLoading || catalogError || tab === 'detail') return;
     void preloadPlanningData(selectedIndividualBrand, projectionClass, projectionYear, projectionHistoricalYears);
-  }, [catalog, catalogLoading, catalogError, selectedIndividualBrand, projectionClass, projectionYear, projectionHistoryKey, historyRevision, tab]);
+  }, [catalog, catalogLoading, catalogError, selectedIndividualBrand, projectionClass, projectionYear, projectionHistoryKey, historyRevision, tab, tbxSelected]);
 
   useEffect(() => {
     if (!catalog || catalog.length === 0) return;
@@ -226,7 +238,7 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   }, [catalog, brand, className, allClassName, historyYear, isAllBrands, isAllClasses, selectedIndividualBrand, selectedClass, selectedYear, tab]);
 
   useEffect(() => {
-    if (catalog !== null && catalogRevision === catalogSourceRevision) return;
+    if (tbxSelected&&catalog!==null||catalog !== null && catalogRevision === catalogSourceRevision) return;
     const controller = new AbortController();
     setCatalogLoading(catalog === null);
     setCatalogError(null);
@@ -243,7 +255,7 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
       })
       .finally(() => { if (!controller.signal.aborted) setCatalogLoading(false); });
     return () => controller.abort();
-  }, [catalog, catalogRevision, catalogSourceRevision]);
+  }, [catalog, catalogRevision, catalogSourceRevision, tbxSelected]);
 
   useEffect(() => {
     if (tab !== 'history' || !catalog || !selectedBrand || !selectedClass || !selectedYear) return;
@@ -303,12 +315,12 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   const planningWorkspaces = (
       <div data-gtc-aggregate hidden={isCommercialDetail && !reconstructSegment}>
       <div hidden={isBrandTotal}>
-      <GtcProjectionWorkspace showPlanningSheet={!unconnected} navigation={hierarchyBar} navigationAdvanced={!unconnected && !reconstructSegment ? compatibilityControls : undefined} key={`${selectedIndividualBrand}|${projectionClass}`} active={(tab === 'projection' || tab === 'planning') && !isBrandTotal} onEditsChange={setIndividualHasEdits} onReceiptScenarioChange={setReceiptScenario} view={tab === 'planning' ? 'planning' : 'projection'} brand={selectedIndividualBrand} className={projectionClass}
+      {scenarioRuntime?.editing&&projectionYear!==2026?<div className={styles.emptyState} role="status">La edición experimental compartida está disponible solo para 2026. Regresa a ese año para continuar con el escenario aplicado.</div>:<GtcProjectionWorkspace scenarioCatalog={commercial.catalog} scenarioObservedCache={observedInventoryCache} showPlanningSheet={!unconnected} navigation={hierarchyBar} navigationAdvanced={!unconnected && !reconstructSegment ? compatibilityControls : undefined} key={`${selectedIndividualBrand}|${projectionClass}`} active={(tab === 'projection' || tab === 'planning') && !isBrandTotal} onEditsChange={setIndividualHasEdits} onReceiptScenarioChange={setReceiptScenario} view={tab === 'planning' ? 'planning' : 'projection'} brand={selectedIndividualBrand} className={projectionClass}
         collection={isCollectionPlanning ? { scope: { brand: selectedIndividualBrand, className: projectionClass,
           year: projectionYear, ...resolvedCommercialSelection }, catalogRows: commercialRows, drafts: collectionDrafts,
           dispatch: dispatchCollection, cache: collectionCache.current, commercialCompositionCache:commercialCompositionCache.current, receiptCache: receiptCache.current, receiptCompositionCache: receiptCompositionCache.current, stockDistributions, setStockDistributions, stockCache: stockCache.current } : undefined}
         historicalYears={projectionHistoricalYears} selectedYear={projectionYear}
-        catalogLoading={catalogLoading} catalogError={catalogError} />
+        catalogLoading={catalogLoading} catalogError={catalogError} />}
       </div>
       <div hidden={!isBrandTotal}><GtcBrandWorkspace active={isBrandTotal} brand={selectedIndividualBrand} year={projectionYear} expectedClasses={individualClasses} /></div>
       </div>
@@ -316,17 +328,18 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   return <PlanningDisplayProvider><div className={styles.module} data-inventory-version="gtc">
     <header className={styles.moduleHeader}>
       <div><span className={styles.miniLabel}>Flujo Inventario · V2</span><h2>Flujo Inventario (Género, Tipo{GTC_COLLECTION_NAVIGATION_ENABLED ? ', Colección' : ''})</h2><p>Consulta histórica y simulación de inventario</p></div>
-      <span className={styles.demoBadge}><DatabaseZap size={15} aria-hidden={'true'} />{reconstructSegment ? 'RECONSTRUCCIÓN 2026 · LOCAL' : isCollectionPlanning ? 'PLANIFICACIÓN POR COLECCIÓN · LOCAL' : isCommercialDetail ? 'CONSULTA DETALLADA · SOLO LECTURA' : tab === 'history' ? 'Datos históricos — BigQuery' : tab === 'projection' || tab === 'planning' ? 'PLAN SIMULADO · BIGQUERY' : 'MODELO CONCEPTUAL'}</span>
+      <span className={styles.demoBadge}><DatabaseZap size={15} aria-hidden={'true'} />{tbxSelected ? 'MODELO TBX · SOLO LECTURA' : scenarioRuntime?.editing ? 'EDICIÓN COMPARTIDA EXPERIMENTAL · EN MEMORIA' : reconstructSegment ? 'RECONSTRUCCIÓN 2026 · LOCAL' : isCollectionPlanning ? 'PLANIFICACIÓN POR COLECCIÓN · LOCAL' : isCommercialDetail ? 'CONSULTA DETALLADA · SOLO LECTURA' : tab === 'history' ? 'Datos históricos — BigQuery' : tab === 'projection' || tab === 'planning' ? 'PLAN SIMULADO · BIGQUERY' : 'MODELO CONCEPTUAL'}</span>
     </header>
 
     <p className={styles.planFootnote} role="note">V2 independiente · Guardado en BigQuery deshabilitado. La planificación automática utiliza fuentes originales; {GTC_COLLECTION_NAVIGATION_ENABLED ? 'los planes guardados solo se recuperan explícitamente en el escenario separado de Colección.' : 'la recuperación explícita de escenarios guardados se conserva fuera de la navegación pública actual.'}</p>
 
+    <PlanningScenarioStatus />
     <div className={styles.tabs} role="tablist" aria-label="Formularios de Flujo de Inventario">
       {TABS.filter(item => item.key === 'planning').map(({ key, label, icon: Icon }) => <button key={key} id={`gtc-inventory-tab-${key}`} type="button" role="tab" aria-selected={tab === key} aria-controls={`gtc-inventory-panel-${key}`} className={tab === key ? styles.activeTab : ''} onClick={() => setTab(key)}><Icon size={16} aria-hidden="true" />{label}</button>)}
     </div>
 
     {tab !== 'detail' && <>
-      {tab === 'planning' && versionError && <p className={styles.warning} role="status">{versionError}</p>}
+      {tab === 'planning' && !tbxSelected && versionError && <p className={styles.warning} role="status">{versionError}</p>}
       {catalogError && <div className={styles.warning} role={'alert'}>{catalogError}</div>}
       <div className={styles.filters + (tab === 'planning' ? ' ' + styles.gtcPlanningFilters : '')} aria-label={'Filtros de BigQuery y simulación'}>
         <BrandCombobox brands={brands} value={selectedBrand} includeAllBrands={allowAllBrands && tab === 'history'}
@@ -347,7 +360,7 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
           if (value === ALL_CLASSES_VALUE) setAllClasses(true);
           else { if (isAllBrands) setAllClassName(value); else setClassName(value); setAllClasses(false); }
         }}>
-          {tab === 'planning' && classes.length > 0 && <option value={TOTAL_BRAND_VALUE}>Total marca</option>}
+          {tab === 'planning' && classes.length > 0 && <option value={TOTAL_BRAND_VALUE} disabled={tbxSelected}>Total marca</option>}
           {classes.length === 0 && <option value={''}>{catalogLoading ? 'Cargando clases...' : catalogError ? 'Error de conexion' : 'Sin clases disponibles'}</option>}
           {tab === 'history' && classes.length > 0 && <option value={ALL_CLASSES_VALUE}>{ALL_CLASSES_LABEL}</option>}
           {classes.map((item) => <option key={item} value={item}>{item}</option>)}
@@ -356,9 +369,15 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
           {years.length === 0 && <option value={''}>{catalogLoading ? 'Cargando años...' : catalogError ? 'Error de conexion' : 'Sin años disponibles'}</option>}
           {years.map((year) => <option key={year} value={year}>{year}</option>)}
         </select></label> : <label>{tab === 'planning' ? 'Año planificado' : 'Año proyectado'}<select value={projectionYear} onChange={(event) => setProjectionYear(Number(event.target.value))}>
-          {projectionYears.map((year) => <option key={year} value={year}>{year}</option>)}
+          {[...new Set([...(tbxSelected?[2024,2025]:[]),...projectionYears,projectionYear])].sort((a,b)=>a-b).map((year) => <option key={year} value={year}>{year}</option>)}
         </select></label>}
 
+        {scenarioRuntime?.tbxEnabled&&tab==='planning'&&<fieldset className={styles.planComparisons+' '+styles.dataModelSelector} data-planning-model-switch>
+          <legend>Fuente de datos</legend><div>{(['current','tbx']as const).map(model=><button key={model} type="button" className={styles.targetButton}
+            aria-pressed={scenarioRuntime.selectedModel===model} disabled={model==='tbx'&&isBrandTotal}
+            onClick={()=>scenarioRuntime.setModel(model)}>{PLANNING_DATA_MODELS[model]}</button>)}</div>
+          <p>Modelo TBX: histórico experimental de solo lectura; la lectura real requiere autorización.</p>
+        </fieldset>}
         {tab === 'history' && selectedOption && <p className={styles.filterStatus} role={'status'}>
           {selectedOption.rowCount} registros en la tabla; {selectedOption.monthsWithMovements} meses con ingresos o costo.
           {selectedOption.monthsWithMovements === 0 && <strong> Sin movimientos de ingreso o costo registrados.</strong>}
@@ -385,6 +404,9 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
       )}
     </div>}
     <div id={`gtc-inventory-panel-${tab === 'planning' ? 'planning' : 'projection'}`} role="tabpanel" aria-labelledby={`gtc-inventory-tab-${tab === 'planning' ? 'planning' : 'projection'}`} hidden={tab !== 'projection' && tab !== 'planning'}>
+      {tbxSelected?<PlanningTbxWorkspace scope={reconstructionScope} bundle={tbx.bundle} loading={tbx.loading} error={tbx.error} retry={tbx.retry}
+        navigation={hierarchyBar} analysis={{visible:!!showTypeAnalysis,state:activeAnalysis?.state??{scrollTop:0}}} onChooseType={openAnalysisType} onReturnToGender={returnToGender}/>:<>
+      {scenarioRuntime?.tbxEnabled&&commercial.catalog&&JSON.stringify(reconcileGtcSelection(commercialRows,resolvedCommercialSelection))!==JSON.stringify(resolvedCommercialSelection)&&<p className={styles.warning} role="status">La selección no está disponible en Modelo actual. Se conservan los filtros; selecciona otro Género o Tipo.</p>}
       {unconnected && <IntermediatePlanningSheet
         scope={{...reconstructionScope,className:isBrandTotal?TOTAL_BRAND_VALUE:projectionClass}}
         navigation={hierarchyBar} navigationAdvanced={compatibilityControls} cache={intermediateHistoryCache} receiptScenario={receiptScenario} observedCache={observedInventoryCache} sourceRevision={historyRevision}
@@ -394,6 +416,7 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
         {planningWorkspaces}
       </SegmentReconstruction2026> : planningWorkspaces}
       {isBrandTotal && <details className={styles.advancedConfig}><summary>Opciones avanzadas de planificación</summary>{compatibilityControls}</details>}
+      </>}
     </div>
   </div></PlanningDisplayProvider>;
 }

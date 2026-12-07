@@ -1,3 +1,5 @@
+import { CURRENT_PLANNING_MODEL, planningModelIdentity, assertCurrentPlanningReader } from './planning-data-model';
+import type { PlanningModelIdentity } from './planning-data-model';
 import { readOnlyFetch } from './read-only-request';
 
 type Source = 'history' | 'toolbox';
@@ -12,7 +14,8 @@ export function planningSources(url: string): Source[] {
     : url.startsWith('/api/inventory-history') ? ['history'] : ['toolbox'];
 }
 
-export function createPlanningDataCache(fetcher: typeof fetch = readOnlyFetch) {
+export function createPlanningDataCache(fetcher: typeof fetch = readOnlyFetch,scope:PlanningModelIdentity=CURRENT_PLANNING_MODEL) {
+  const identity=planningModelIdentity(scope);
   const entries = new Map<string, Entry>();
   const unverified = new Set<Source>();
   const listeners = new Set<() => void>();
@@ -36,6 +39,7 @@ export function createPlanningDataCache(fetcher: typeof fetch = readOnlyFetch) {
     denied = true; entries.clear(); unverified.clear(); versions = {}; invalidate(['history', 'toolbox']);
   };
   async function read(url: string, force = false): Promise<CachedBody> {
+    assertCurrentPlanningReader(identity);
     const parsed = new URL(url, 'http://local');
     if (['/api/inventory-annual-plan', '/api/flujo-inventario-gtc/annual-plan'].includes(parsed.pathname))
       throw new Error('Los planes guardados están excluidos de la planificación automática.');
@@ -79,6 +83,7 @@ export function createPlanningDataCache(fetcher: typeof fetch = readOnlyFetch) {
     try { return structuredClone(await pending); } finally { entry.pending = undefined; }
   }
   const poll = (): Promise<void> => {
+    if(identity.model!=='current')return Promise.reject(Error('Modelo TBX: lectores históricos todavía no disponibles.'));
     if (versionRequest) return versionRequest;
     versionRequest = (async () => {
       try {
@@ -100,7 +105,7 @@ export function createPlanningDataCache(fetcher: typeof fetch = readOnlyFetch) {
     })().finally(() => { versionRequest = null; });
     return versionRequest;
   };
-  return { read, poll, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  return { identity, read, poll, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     isCurrent: (version: string | null | undefined, source: Source) => {
       if (!versions[source]) return true;
       try { return typeof version === 'string' && JSON.parse(version)[source] === versions[source]; } catch { return false; }
