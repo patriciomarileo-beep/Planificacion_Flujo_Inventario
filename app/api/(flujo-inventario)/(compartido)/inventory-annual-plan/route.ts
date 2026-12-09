@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
     }
     const filters = parseAnnualPlanFilters(body);
     if (!canAccessBrand(access.user, filters.brand)) return NextResponse.json({ error: 'No tienes acceso a esta marca.' }, { status: 403, headers });
-    const plan = await store.save(filters, body.months, access.user.email, body.expectedId);
+    const plan = await store.save(filters, body.months, access.user, body.expectedId);
     return NextResponse.json({ source: 'bigquery', plan }, { headers });
   } catch (error) { return failure(error); }
 }

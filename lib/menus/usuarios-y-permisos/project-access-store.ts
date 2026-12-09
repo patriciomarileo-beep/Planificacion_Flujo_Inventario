@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { saveAuditParams, saveAuditSql } from '../../compartido/save-audit';
+import type { SaveActor } from '../../compartido/save-audit';
 import type { BigQuery, Query } from '@google-cloud/bigquery';
 import { COMPANY_USERS_TABLE } from '../../compartido/company-access';
 import { PROJECT_ACCESS_TABLE } from './project-access-table';
@@ -62,23 +65,27 @@ export function createProjectAccessStore(client: Pick<BigQuery, 'query'>) {
     ORDER BY name, email LIMIT 101`, { domains: companyDomains(), search: search.trim().toLowerCase().slice(0, 120) });
     return { users: users.slice(0, 100), hasMore: users.length > 100 };
   }
-  async function save(body: unknown, actor: string): Promise<ManagedUser> {
+  async function save(body: unknown, actor: SaveActor): Promise<ManagedUser> {
     const input = parseProjectAssignment(body);
     const person = await read(input.email);
     const available = await brands();
     if (input.brands.some(brand => !available.includes(brand))) throw new ProjectAccessValidationError('Una de las marcas seleccionadas no está disponible en el portal.');
     if (person.updatedAt !== input.expectedUpdatedAt) throw new ProjectAccessValidationError('Otro administrador modificó este usuario. Vuelve a abrirlo antes de guardar.');
+    const audit = saveAuditParams(actor, randomUUID(), person.personId);
     await query(`BEGIN TRANSACTION;
       ASSERT (SELECT COUNT(*) FROM \`${PROJECT_ACCESS_TABLE}\` WHERE ID_PERSONA = @personId AND EMAIL = @email) <= 1 AS 'Asignacion duplicada';
       ASSERT (SELECT COALESCE(MAX(CAST(ACTUALIZADO_EN AS STRING)), '') FROM \`${PROJECT_ACCESS_TABLE}\`
         WHERE ID_PERSONA = @personId AND EMAIL = @email) = @expected AS 'Los permisos cambiaron; vuelve a cargar el usuario';
+      ${saveAuditSql('GUARDAR_PERMISOS', 'USUARIOS_Y_PERMISOS', '/api/admin/users', PROJECT_ACCESS_TABLE,
+        `(SELECT TO_JSON(ARRAY(SELECT AS STRUCT * FROM \`${PROJECT_ACCESS_TABLE}\` WHERE ID_PERSONA = @personId AND EMAIL = @email)))`,
+        `TO_JSON(STRUCT(@personId AS personId, @email AS email, @role AS rol, @brands AS marcas))`)}
       MERGE \`${PROJECT_ACCESS_TABLE}\` t USING (SELECT @personId AS id, @email AS email) s
       ON t.ID_PERSONA = s.id AND t.EMAIL = s.email
       WHEN MATCHED THEN UPDATE SET ROL = @role, MARCAS = @brands, ACTUALIZADO_EN = CURRENT_TIMESTAMP(), ACTUALIZADO_POR = @actor
       WHEN NOT MATCHED THEN INSERT (ID_PERSONA, EMAIL, ROL, MARCAS, ACTUALIZADO_EN, ACTUALIZADO_POR)
         VALUES (@personId, @email, @role, @brands, CURRENT_TIMESTAMP(), @actor);
       COMMIT TRANSACTION;`, { personId: person.personId, email: input.email, role: input.role, brands: input.brands,
-        actor: normalizeEmail(actor), expected: input.expectedUpdatedAt ?? '' }, { brands: ['STRING'] });
+        ...audit, actor: normalizeEmail(actor.email), expected: input.expectedUpdatedAt ?? '' }, { brands: ['STRING'] });
     return read(input.email);
   }
   return { list, read, brands, save };

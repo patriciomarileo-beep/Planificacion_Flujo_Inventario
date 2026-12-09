@@ -93,14 +93,14 @@ export async function POST(request: NextRequest) {
         collection: body.collection,
         year: Number(body.year),
         tc: Number(body.tc),
-      });
+      }, access.user!);
     } else {
       await updateExecutiveOtbPct({
         filters: body.filters,
         collection: body.collection,
         year: Number(body.year),
         pctOtb: Number(body.pctOtb),
-      });
+      }, access.user!);
     }
 
     return NextResponse.json({ ok: true });

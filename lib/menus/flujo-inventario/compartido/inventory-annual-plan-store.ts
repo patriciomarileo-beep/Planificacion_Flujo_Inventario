@@ -1,3 +1,5 @@
+import { saveAuditParams, saveAuditSql } from '../../../compartido/save-audit';
+import type { SaveActor } from '../../../compartido/save-audit';
 import { randomUUID } from 'node:crypto';
 import type { BigQuery } from '@google-cloud/bigquery';
 import { ANNUAL_PLAN_TABLE, validateAnnualPlanMonths } from './inventory-annual-plan';
@@ -81,9 +83,10 @@ export function createAnnualPlanStore(client: Pick<BigQuery, 'query'>, location 
     return { ...filters, id: first.ID_GUARDADO, updatedAt, updatedBy: first.ACTUALIZADO_POR, months };
   }
 
-  async function save(filters: AnnualPlanFilters, raw: unknown, updatedBy: string, expectedId: string | null): Promise<AnnualInventoryPlan> {
+  async function save(filters: AnnualPlanFilters, raw: unknown, actor: SaveActor, expectedId: string | null): Promise<AnnualInventoryPlan> {
     const months = validateAnnualPlanMonths(raw, filters.year);
-    const id = randomUUID(), updatedAt = new Date().toISOString();
+    const id = randomUUID(), updatedAt = new Date().toISOString(), updatedBy = actor.email;
+    const audit = saveAuditParams(actor, randomUUID(), id);
     const numbers = Object.entries(ANNUAL_PLAN_NUMBERS);
     const rowsJson = JSON.stringify(months.map(({ year: _year, month, ...detail }) => ({ month, ...detail,
       detail: JSON.stringify({ phase: detail.phase, readOnly: detail.readOnly, sourceLabel: detail.sourceLabel,
@@ -95,6 +98,9 @@ export function createAnnualPlanStore(client: Pick<BigQuery, 'query'>, location 
         BEGIN TRANSACTION;
         ASSERT (SELECT IF(@expectedId = '', COUNT(*) = 0, COUNT(*) = 12 AND COUNTIF(ID_GUARDADO = @expectedId) = 12)
           FROM ${table} WHERE ${where}) AS 'ANNUAL_PLAN_CONFLICT';
+        ${saveAuditSql('GUARDAR_PLAN_ANUAL', 'FLUJO_INVENTARIO', '/api/inventory-annual-plan', ANNUAL_PLAN_TABLE,
+          `(SELECT TO_JSON(ARRAY(SELECT AS STRUCT * FROM ${table} WHERE ${where} ORDER BY MES)))`,
+          `TO_JSON(STRUCT(@year AS anio, @brand AS marca, @className AS clase, PARSE_JSON(@rowsJson) AS meses))`)}
         DELETE FROM ${table} WHERE ${where};
         INSERT INTO ${table} (ANIO, MES, MARCA, CLASE, ${numbers.map(([, col]) => col).join(', ')},
           DETALLE_JSON, ID_GUARDADO, ACTUALIZADO_EN, ACTUALIZADO_POR)
@@ -103,7 +109,7 @@ export function createAnnualPlanStore(client: Pick<BigQuery, 'query'>, location 
           JSON_VALUE(row, '$.detail'), @id, TIMESTAMP(@updatedAt), @updatedBy
         FROM UNNEST(JSON_QUERY_ARRAY(@rowsJson)) AS row;
         COMMIT TRANSACTION;
-      `, params: { ...filters, rowsJson, id, updatedAt, updatedBy, expectedId: expectedId ?? '' } });
+      `, params: { ...filters, ...audit, rowsJson, id, updatedAt, updatedBy, expectedId: expectedId ?? '' } });
     } catch (error) {
       if (/ANNUAL_PLAN_CONFLICT|concurrent update|concurrent transaction/i.test(error instanceof Error ? error.message : String(error))) {
         throw new AnnualPlanConflictError('Otro usuario cambió este plan. Recarga el plan guardado antes de volver a guardar.');
