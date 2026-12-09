@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AnnualPlanValidationError('Solicitud inválida.');
     const filters = parseAnnualVersionFilters(body);
     if (!canAccessBrand(access.user, filters.brand)) return NextResponse.json({ error: 'No tienes acceso a esta marca.' }, { status: 403, headers });
-    const version = await store.save(filters, body.months, body.description, access.user.email);
+    const version = await store.save(filters, body.months, body.description, access.user);
     return NextResponse.json({ source: 'bigquery', version }, { status: 201, headers });
   } catch (error) { return failure(error); }
 }

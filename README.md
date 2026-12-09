@@ -202,3 +202,8 @@ node --test lib/menus/usuarios-y-permisos/project-access.integration.test.mjs
 ```
 
 La prueba de integración ejecuta el SQL de inserción, reemplazo y rechazo de versiones anteriores en una tabla temporal; no asigna permisos a usuarios reales.
+
+
+### Registro de guardados
+
+Los guardados de Hoja mensual, versiones, permisos y los valores OTB y TC de Resumen ejecutivo registran el correo, ID de persona y rol de la sesi?n, fecha UTC, operaci?n, recurso y datos anteriores y nuevos en `forus-cl-planificacion.Planificacion.ft_cl_planificacion_TB_USUARIOS_ING_ACCOUNTABILITY`. El registro se escribe en la misma transacci?n que el cambio: si falla la auditor?a, no se confirma el guardado. Las versiones nuevas no tienen datos anteriores. La cuenta de datos requiere permisos de lectura y escritura sobre esa tabla en `us-east4`.

@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     if (text.length > 80_000) throw new ProjectAccessValidationError('Solicitud demasiado extensa.');
     let body: unknown;
     try { body = JSON.parse(text); } catch { throw new ProjectAccessValidationError('Solicitud inválida.'); }
-    const user = await store.save(body, actor.email);
+    const user = await store.save(body, actor);
     await readCompanyAccess(user.email, true);
     return NextResponse.json({ user }, { headers });
   } catch (error) { return failure(error); }

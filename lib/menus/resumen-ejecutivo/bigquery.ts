@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { saveAuditParams, saveAuditSql } from '../../compartido/save-audit';
+import type { SaveActor } from '../../compartido/save-audit';
 import { BigQuery } from '@google-cloud/bigquery';
 import { bigQueryOptions } from '../../compartido/bigquery-auth';
 
@@ -1562,7 +1565,7 @@ async function getExecutiveSummaries(
   return Promise.all(summaryPromises);
 }
 
-export async function updateExecutiveOtbPct(input: UpdateOtbPctInput): Promise<void> {
+export async function updateExecutiveOtbPct(input: UpdateOtbPctInput, actor: SaveActor): Promise<void> {
   const normalizedFilters = normalizeFilters(input.filters);
   const year = Number(input.year);
   const pctOtb = Number(input.pctOtb);
@@ -1600,29 +1603,26 @@ export async function updateExecutiveOtbPct(input: UpdateOtbPctInput): Promise<v
   const collectionText = `UPPER(CAST(${quoteIdentifier(collectionColumn.name)} AS STRING))`;
   const collectionYear = getCollectionYearExpression(collectionColumn);
 
+  const condition = `UPPER(CAST(${quoteIdentifier(filterColumns.marca.name)} AS STRING)) = UPPER(@filterMarca)
+    AND UPPER(CAST(${quoteIdentifier(filterColumns.clase.name)} AS STRING)) = UPPER(@filterClase)
+    AND ${collectionText} LIKE @collectionPattern AND ${collectionYear} = @collectionYear`;
+  const audit = saveAuditParams(actor, randomUUID(), `${normalizedFilters.marca}|${normalizedFilters.clase}|${input.collection}|${year}`);
   await bigquery.query({
-    query: `
-      UPDATE ${quoteTable(tableId)}
-      SET ${quoteIdentifier(pctOtbColumn.name)} = @pctOtb
-      WHERE UPPER(CAST(${quoteIdentifier(filterColumns.marca.name)} AS STRING)) = UPPER(@filterMarca)
-        AND UPPER(CAST(${quoteIdentifier(filterColumns.clase.name)} AS STRING)) = UPPER(@filterClase)
-        AND ${collectionText} LIKE @collectionPattern
-        AND ${collectionYear} = @collectionYear
-    `,
-    params: {
-      pctOtb,
-      filterMarca: normalizedFilters.marca,
-      filterClase: normalizedFilters.clase,
-      collectionPattern: `%${input.collection}%`,
-      collectionYear: year,
-    },
-    location: process.env.BIGQUERY_LOCATION || 'US',
+    query: `BEGIN TRANSACTION;
+      ${saveAuditSql('GUARDAR_PORCENTAJE_OTB', 'RESUMEN_EJECUTIVO', '/api/flujo', 'FLUJO_INVENTARIO',
+        `(SELECT TO_JSON(STRUCT(COUNT(*) AS filas, ARRAY_AGG(DISTINCT ${quoteIdentifier(pctOtbColumn.name)} IGNORE NULLS) AS valores)) FROM ${quoteTable(tableId)} WHERE ${condition})`,
+        `TO_JSON(STRUCT(@filterMarca AS marca, @filterClase AS clase, @collectionPattern AS coleccion, @collectionYear AS anio, @pctOtb AS valor))`)}
+      UPDATE ${quoteTable(tableId)} SET ${quoteIdentifier(pctOtbColumn.name)} = @pctOtb WHERE ${condition};
+      COMMIT TRANSACTION;`,
+    params: { ...audit, pctOtb, filterMarca: normalizedFilters.marca, filterClase: normalizedFilters.clase,
+      collectionPattern: `%${input.collection}%`, collectionYear: year },
+    location: process.env.BIGQUERY_LOCATION || 'us-east4',
   });
 
   responseCache.clear();
 }
 
-export async function updateExecutiveTc(input: UpdateTcInput): Promise<void> {
+export async function updateExecutiveTc(input: UpdateTcInput, actor: SaveActor): Promise<void> {
   const normalizedFilters = normalizeFilters(input.filters);
   const year = Number(input.year);
   const tc = Number(input.tc);
@@ -1660,23 +1660,20 @@ export async function updateExecutiveTc(input: UpdateTcInput): Promise<void> {
   const collectionText = `UPPER(CAST(${quoteIdentifier(collectionColumn.name)} AS STRING))`;
   const collectionYear = getCollectionYearExpression(collectionColumn);
 
+  const condition = `UPPER(CAST(${quoteIdentifier(filterColumns.marca.name)} AS STRING)) = UPPER(@filterMarca)
+    AND UPPER(CAST(${quoteIdentifier(filterColumns.clase.name)} AS STRING)) = UPPER(@filterClase)
+    AND ${collectionText} LIKE @collectionPattern AND ${collectionYear} = @collectionYear`;
+  const audit = saveAuditParams(actor, randomUUID(), `${normalizedFilters.marca}|${normalizedFilters.clase}|${input.collection}|${year}`);
   await bigquery.query({
-    query: `
-      UPDATE ${quoteTable(tableId)}
-      SET ${quoteIdentifier(tcColumn.name)} = @tc
-      WHERE UPPER(CAST(${quoteIdentifier(filterColumns.marca.name)} AS STRING)) = UPPER(@filterMarca)
-        AND UPPER(CAST(${quoteIdentifier(filterColumns.clase.name)} AS STRING)) = UPPER(@filterClase)
-        AND ${collectionText} LIKE @collectionPattern
-        AND ${collectionYear} = @collectionYear
-    `,
-    params: {
-      tc,
-      filterMarca: normalizedFilters.marca,
-      filterClase: normalizedFilters.clase,
-      collectionPattern: `%${input.collection}%`,
-      collectionYear: year,
-    },
-    location: process.env.BIGQUERY_LOCATION || 'US',
+    query: `BEGIN TRANSACTION;
+      ${saveAuditSql('GUARDAR_TIPO_CAMBIO', 'RESUMEN_EJECUTIVO', '/api/flujo', 'FLUJO_INVENTARIO',
+        `(SELECT TO_JSON(STRUCT(COUNT(*) AS filas, ARRAY_AGG(DISTINCT ${quoteIdentifier(tcColumn.name)} IGNORE NULLS) AS valores)) FROM ${quoteTable(tableId)} WHERE ${condition})`,
+        `TO_JSON(STRUCT(@filterMarca AS marca, @filterClase AS clase, @collectionPattern AS coleccion, @collectionYear AS anio, @tc AS valor))`)}
+      UPDATE ${quoteTable(tableId)} SET ${quoteIdentifier(tcColumn.name)} = @tc WHERE ${condition};
+      COMMIT TRANSACTION;`,
+    params: { ...audit, tc, filterMarca: normalizedFilters.marca, filterClase: normalizedFilters.clase,
+      collectionPattern: `%${input.collection}%`, collectionYear: year },
+    location: process.env.BIGQUERY_LOCATION || 'us-east4',
   });
 
   responseCache.clear();

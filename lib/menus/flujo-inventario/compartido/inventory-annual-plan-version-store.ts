@@ -1,3 +1,5 @@
+import { saveAuditParams, saveAuditSql } from '../../../compartido/save-audit';
+import type { SaveActor } from '../../../compartido/save-audit';
 import { randomUUID } from 'node:crypto';
 import type { BigQuery } from '@google-cloud/bigquery';
 import type { AnnualPlanFilters } from './inventory-annual-plan';
@@ -58,11 +60,13 @@ export function createAnnualPlanVersionStore(client: Pick<BigQuery, 'query'>, lo
       })),
     }, filters);
   }
-  async function save(filters: AnnualPlanFilters, raw: unknown, rawDescription: unknown, createdBy: string): Promise<AnnualPlanVersion> {
+  async function save(filters: AnnualPlanFilters, raw: unknown, rawDescription: unknown, actor: SaveActor): Promise<AnnualPlanVersion> {
     const months = validateVersionMonths(raw, filters.year);
     const description = validateVersionDescription(rawDescription);
+    const createdBy = actor.email;
     if (!createdBy.trim()) throw new Error('No se pudo identificar al autor de la versión.');
     const id = randomUUID(), createdAt = new Date().toISOString();
+    const audit = saveAuditParams(actor, randomUUID(), id);
     const numbers = Object.entries(ANNUAL_VERSION_NUMBERS);
     const rowsJson = JSON.stringify(months.map(({ year: _year, month, ...detail }) => ({ month, ...detail,
       detail: JSON.stringify({ phase: detail.phase, readOnly: detail.readOnly, sourceLabel: detail.sourceLabel,
@@ -70,13 +74,17 @@ export function createAnnualPlanVersionStore(client: Pick<BigQuery, 'query'>, lo
         costOrigin: detail.costOrigin, businessDetails: detail.businessDetails, missing: detail.missing }),
     })));
     // One INSERT commits all twelve months atomically and preserves every prior version.
-    await client.query({ ...options, params: { ...filters, rowsJson, id, createdAt, createdBy, description }, query: `
+    await client.query({ ...options, params: { ...filters, ...audit, rowsJson, id, createdAt, createdBy, description }, query: `
+      BEGIN TRANSACTION;
       INSERT INTO ${table} (ANIO, MES, MARCA, CLASE, ${numbers.map(([, column]) => column).join(', ')},
         DETALLE_JSON, ID_VERSION, CREADO_EN, CREADO_POR, DESCRIPCION)
       SELECT @year, CAST(JSON_VALUE(row, '$.month') AS INT64), @brand, @className,
         ${numbers.map(([key]) => `CAST(JSON_VALUE(row, '$.${key}') AS FLOAT64)`).join(', ')},
         JSON_VALUE(row, '$.detail'), @id, TIMESTAMP(@createdAt), @createdBy, @description
-      FROM UNNEST(JSON_QUERY_ARRAY(@rowsJson)) AS row
+      FROM UNNEST(JSON_QUERY_ARRAY(@rowsJson)) AS row;
+      ${saveAuditSql('GUARDAR_VERSION', 'FLUJO_INVENTARIO', '/api/inventory-annual-plan-versions', ANNUAL_PLAN_VERSION_TABLE,
+        'CAST(NULL AS JSON)', `TO_JSON(STRUCT(@year AS anio, @brand AS marca, @className AS clase, @description AS descripcion, PARSE_JSON(@rowsJson) AS meses))`)}
+      COMMIT TRANSACTION;
     ` });
     return { ...filters, id, createdAt, createdBy, description, months };
   }
