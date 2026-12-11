@@ -2,6 +2,7 @@ import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/g
 import { intermediateInventoryTargets } from './intermediate-inventory-target';
 import { inventoryMoney, inventoryUnits } from './inventory-distribution-money';
 import { validateObservedPlanningSnapshot } from './observed-inventory-planning';
+import { hybridIndicatorSnapshot, hybridIndicatorInputs, hybridIndicatorCohort, hybridIndicatorSum } from './planning-hybrid-indicator-inputs';
 import type { GtcHistoryFilters } from './gtc-history-model';
 import type { JointCommercialDistribution } from './intermediate-commercial-distribution';
 import type { JointReplenishment } from './intermediate-replenishment';
@@ -15,8 +16,26 @@ export interface PartialFinancialDaysContext {
 const q = (v: string | number | null) => inventoryUnits(v, 9);
 const money = (v: bigint) => Number(inventoryMoney(v, 9));
 const months = [10, 11, 12] as const;
+function hybridPartialDays(scope:GtcHistoryFilters,d:JointReplenishment,context:PartialFinancialDaysContext,end:number){
+  const result={ready:false,count:0,total:0,groupIds:[] as string[],reason:'',provenance:'',series:[] as Array<{year:number;month:number;cost:number;closing:number|null}>};
+  try{
+    if(!context.snapshot||!Number.isInteger(end)||end<10||end>12)throw Error('Período híbrido no compatible.');
+    const input=hybridIndicatorInputs(context.snapshot,context.commercial,d,scope,context.now??Date.now());
+    const cohort=hybridIndicatorCohort(input.groups,end,g=>({closing:input.stock(g,end),costs:Array.from({length:end},(_,i)=>input.cost(g,2026,i+1))}));
+    result.groupIds=cohort.membership.groupIds;result.total=cohort.membership.total;result.count=result.groupIds.length;
+    if(!result.count)throw Error(cohort.membership.excluded.join(' ')||'Sin cohorte compatible.');
+    result.series=Array.from({length:end},(_,i)=>({year:2026,month:i+1,
+      cost:hybridIndicatorSum(cohort.members.map(g=>g.value.costs[i])),closing:i+1===end?hybridIndicatorSum(cohort.members.map(g=>g.value.closing)):null}));
+    result.provenance='DF híbrido provisional; '+result.count+'/'+result.total+' Tipos, mismos stocks efectivos y costos en todo el acumulado enero–'+end+'. '
+      +result.groupIds.join(', ')+'. '+cohort.membership.excluded.join(' ')+' No depende de ingresos ni stocks posteriores al cierre evaluado. '
+      +'Los ceros históricos auditados mantienen su condición provisional. Revisión '+context.snapshot.revision+'. '+input.provenance;
+    result.ready=true;
+  }catch(error){result.reason=error instanceof Error?error.message:'Insumos incompatibles.';}
+  return result;
+}
 /** Prepare a fixed financial subtotal; the shared financial-days function still calculates the indicator. */
-export function partialPlanningFinancialDays(scope: GtcHistoryFilters, d: JointReplenishment, context: PartialFinancialDaysContext) {
+export function partialPlanningFinancialDays(scope: GtcHistoryFilters, d: JointReplenishment, context: PartialFinancialDaysContext, end=12) {
+  if(hybridIndicatorSnapshot(context.snapshot))return hybridPartialDays(scope,d,context,end);
   const result = { ready: false, count: 0, total: 0, groupIds: [] as string[], reason: '', provenance: '',
     series: [] as Array<{ year: number; month: number; cost: number; closing: number | null }> };
   try {

@@ -44,15 +44,15 @@ function put(s: PlanningScenario, scope: ScenarioScope, month: number, value: st
     if (scope.kind === 'type') scenarioAssert(rows !== undefined && rows.length === 1 && rows[0].opening !== null && rows[0].cost !== null,
       'receipt-trajectory', 'Tipo con apertura/costo financiero pendiente.');
   }
-  release(plan, month, policy, operationId);
-  if (scope.kind === 'general') {
-    scenarioAssert(scenarioReceiptBudget(s, month) !== null, 'receipt-budget-pending', 'Presupuesto original no disponible.');
-    plan.budgets = plan.budgets.filter(p => p.month !== month).concat({ month, value, operationId });
-  } else {
-    plan.targets = plan.targets.filter(p => p.month !== month || receiptScopeKey(p.scope) !== receiptScopeKey(scope))
-      .concat({ month, scope: structuredClone(scope), value, operationId });
-  }
+  if(scope.kind==='general')scenarioAssert(scenarioReceiptBudget(s,month)!==null,'receipt-budget-pending','Presupuesto original no disponible.');
+  putScenarioReceiptIntent(plan,scope,month,value,policy,operationId);
   validateScenarioReceiptPlan(s);
+}
+export function putScenarioReceiptIntent(plan:ScenarioReceiptPlan,scope:ScenarioScope,month:number,value:string,policy:ScenarioReceiptPolicy,operationId:string){
+  release(plan,month,policy,operationId);
+  if(scope.kind==='general')plan.budgets=plan.budgets.filter(p=>p.month!==month).concat({month,value,operationId});
+  else plan.targets=plan.targets.filter(p=>p.month!==month||receiptScopeKey(p.scope)!==receiptScopeKey(scope))
+    .concat({month,scope:structuredClone(scope),value,operationId});
 }
 function inverse(s: PlanningScenario, scope: ScenarioScope, month: number, raw: string) {
   scenarioAssert(s.indicators, 'financial-days-source', 'La operación indirecta requiere los indicadores compatibles del candidato.');

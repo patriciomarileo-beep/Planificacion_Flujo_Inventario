@@ -1,0 +1,15 @@
+.panel { padding: 16px; border: 1px solid var(--border); border-radius: 6px; background: var(--paper); color: var(--ink); }
+.panel h3 { margin: 0 0 8px; font-size: 15px; }
+.panel p { margin: 8px 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.panel details { margin-top: 10px; }
+.panel summary { cursor: pointer; color: var(--accent-strong); font-size: 12px; font-weight: 600; }
+.scroll { overflow-x: auto; margin-top: 12px; }
+.table { border-collapse: collapse; width: 100%; min-width: 650px; font-variant-numeric: tabular-nums; font-size: 12px; }
+.table caption { padding-bottom: 8px; text-align: left; color: var(--muted); font-size: 11px; }
+.table th, .table td { padding: 7px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
+.table th:first-child { text-align: left; white-space: normal; min-width: 190px; }
+.table thead { background: var(--paper-muted); }
+.table thead th { color: var(--ink); font-weight: 600; }
+.table tbody th { font-weight: 500; }
+.table td[data-conflict] { color: #a82947; font-weight: 600; }
+.table small { display: block; font-size: 10px; }

@@ -43,7 +43,7 @@ export async function attachPlanningScenarioCommercial(original: FrozenPlanningS
   };
   const generalDecisions = selectV2CommercialMonths(input.totals, input.context);
   const months: ScenarioCommercialMonth[] = original.months.map(m => {
-    const commercial = original.originals.commercial.months.find(c => c.month === m.month)!;
+    const commercial = original.originals.commercial!.months.find(c => c.month === m.month)!;
     const build = (p: ScenarioReadonly<ScenarioSalesPoint>, cost: number | null, margin: IntermediateIndicator | null,
       costIds: string[]): ScenarioCommercialPoint => {
       const salesIds = p.presentation?.universe.membersByMonth.find(x => x.month === m.month && x.year === 2026)?.ids ?? (p.original === null ? [] : [p.id]);
@@ -76,9 +76,10 @@ export async function attachPlanningScenarioCommercial(original: FrozenPlanningS
       return build(p, cost?.value ?? null, margin, [...(cost?.universe.membersByMonth.find(x => x.month === m.month && x.year === 2026)?.ids ?? [])]);
     });
     const decision = generalDecisions.find(p => p.month === m.month);
-    // Observed GT frames intentionally omit aggregate costs. Read their already validated general source, never sum GT.
+    // GT availability does not invalidate an independently validated monthly parent pair.
+    // Future costs must come from that same Toolbox cut and sale, never from historical proxies or a GT sum.
     const originalGeneralCost = commercial.originalCost !== null ? commercial.originalCost
-      : commercial.mode === 'observed' && decision?.status === 'available' && ledger(decision.sales) === m.general.originalLedger ? decision.cost : null;
+      : (commercial.mode === 'observed' || m.month > 9) && decision?.status === 'available' && ledger(decision.sales) === m.general.originalLedger ? decision.cost : null;
     const supplied = generalReference?.months.find(p => p.month === m.month);
     if (supplied) {
       scenarioAssert(ledger(supplied.sales) === m.general.originalLedger, 'general-sales-reference', 'La celda general no conserva la venta original.');

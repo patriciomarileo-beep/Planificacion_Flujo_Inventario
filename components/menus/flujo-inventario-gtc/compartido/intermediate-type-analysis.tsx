@@ -24,7 +24,7 @@ export interface IntermediateTypeAnalysisProps {
   scope: GtcHistoryFilters; catalog: GtcCatalog | null;
   adapter: Pick<ReturnType<typeof createIntermediatePlanningAdapter>,'read'|'types'> | null;
   navigation: ReactNode; state: TypeAnalysisViewState;
-  sourceNotice?:string;sourceState?: TypeAnalysisSourceState;
+  sourceNotice?:string;sourceState?: TypeAnalysisSourceState;inventoryTargetDays?:number;
   onChooseType: (type: string, state: TypeAnalysisViewState) => void;
   onReturnToGender: () => void;
 }
@@ -32,7 +32,7 @@ const months = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto
 const ratio = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const states = { loading: 'Cargando', error: 'Error del adaptador', incompatible: 'Contexto o revisión incompatible', expired: 'Revisión vencida', ready: '' };
 
-export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, state, sourceState, sourceNotice, onChooseType, onReturnToGender }: IntermediateTypeAnalysisProps) {
+export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, state, sourceState, sourceNotice, inventoryTargetDays=30, onChooseType, onReturnToGender }: IntermediateTypeAnalysisProps) {
   const heading = useRef<HTMLHeadingElement>(null), area = useRef<HTMLElement>(null), tableArea = useRef<HTMLDivElement>(null);
   const [period, setPeriod] = useState<TypeAnalysisPeriod>(state.period ?? state.month ?? 12);
   const [filter, setFilter] = useState(state.filter ?? 'all');
@@ -127,7 +127,7 @@ export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, 
         </details>
       </section>}
       <p>GMROI comercial acumulado enero–{monthLabel}. No es el GMROI contable de Marca/Clase.</p>
-      <p>Stock cero no demuestra falta de mercadería. Días Cobertura utiliza los doce meses siguientes; no es el objetivo de reposición de 30 días.</p>
+      <p>Stock cero no demuestra falta de mercadería. Días Cobertura utiliza los doce meses siguientes; no es el objetivo de reposición de {inventoryTargetDays} días.</p>
       {Object.entries(row.indicators).map(([id, indicator]) => <details key={id}><summary>{({
         sales:'Venta neta',variation:'Variación',margin:'Margen comercial',opening:'Stock inicial',receipts:'Ingresos',adjustments:'Ajustes',cost:'Salidas a costo',closing:'Stock final','financial-days':'Días Financieros','coverage-days':'Días Cobertura',gmroi:'GMROI comercial',
       } as Record<TypeAnalysisMetric,string>)[id as TypeAnalysisMetric]} · Procedencia</summary>
@@ -193,6 +193,6 @@ export function IntermediateTypeAnalysis({ scope, catalog, adapter, navigation, 
       </table>
       {!visible.length && <p className={styles.empty}>Sin Tipos para este filtro.</p>}
     </div>
-    <p className={styles.method}>Venta y variación: {period === 'year' ? 'acumulados anuales' : 'del mes seleccionado'}. Stock, DF y cobertura: cierre de {monthLabel}. GMROI: acumulado enero–{monthLabel}. Brecha = objetivo − stock final; referencia provisional de reposición de 30 días. Un pendiente no equivale a cero.</p>
+    <p className={styles.method}>Venta y variación: {period === 'year' ? 'acumulados anuales' : 'del mes seleccionado'}. Stock, DF y cobertura: cierre de {monthLabel}. GMROI: acumulado enero–{monthLabel}. Brecha = objetivo − stock final; referencia provisional de reposición de {inventoryTargetDays} días. Un pendiente no equivale a cero.</p>
   </section></PlanningCellTooltipProvider>;
 }

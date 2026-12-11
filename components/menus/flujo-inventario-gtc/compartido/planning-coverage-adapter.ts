@@ -6,6 +6,8 @@ import { coverageBudgetMonths, auxiliaryCoverageCosts } from './coverage-cost-ho
 import { HISTORICAL_MEAN_RECEIPT_METHOD } from './general-receipt-forecast';
 import { intermediateInventoryTargets } from './intermediate-inventory-target';
 import { validateObservedPlanningSnapshot } from './observed-inventory-planning';
+import { hybridIndicatorSnapshot, hybridIndicatorInputs, hybridIndicatorCohort, hybridIndicatorSum } from './planning-hybrid-indicator-inputs';
+import type { HybridIndicatorMembership } from './planning-hybrid-indicator-inputs';
 import { inventoryMoney, inventoryUnits } from './inventory-distribution-money';
 import type { HistoricalRatioInputs } from './general-historical-ratios';
 import type { CoverageBudget } from './coverage-cost-horizon';
@@ -68,10 +70,46 @@ export function coverageAuditedZero(s: ObservedPlanningSnapshot, month: number, 
     && !s.commercialBusinesses.some(r => r.month === month && JSON.stringify([r.gender, r.type]) === id);
 }
 type JointCosts = ReturnType<typeof auxiliaryCoverageCosts>;
+interface IntermediateCoverageResult {
+  ids:string[];count:number;total:number;partial:boolean;issue:string;
+  rows:Array<{year:number;month:number;closing:number|null;cost:number|null}>;
+  indicators:Array<ReturnType<typeof calculatePlanningCoverageDays>&{warning:string;provenance:string}>;
+  memberships?:HybridIndicatorMembership[];
+}
+function hybridCoverageDays(s:ObservedPlanningSnapshot,c:JointCommercialDistribution|null,d:JointReplenishment|null,
+  scope:GtcHistoryFilters,horizon:JointCosts|null,now:number):IntermediateCoverageResult {
+  const memberships:HybridIndicatorMembership[]=[],indicators:IntermediateCoverageResult['indicators']=[];
+  let rows:IntermediateCoverageResult['rows']=[],issue='';
+  try{
+    const input=hybridIndicatorInputs(s,c,d,scope,now,horizon);
+    for(let end=1;end<=12;end++){
+      const cohort=hybridIndicatorCohort(input.groups,end,g=>({closing:input.stock(g,end),costs:Array.from({length:12},(_,i)=>{
+        const n=end+i+1,year=2026+Math.floor((n-1)/12),month=(n-1)%12+1;
+        return {year,month,cost:input.cost(g,year,month,(id,m)=>coverageAuditedZero(s,m,id))};
+      })})),member=cohort.membership;memberships.push(member);
+      rows=Array.from({length:24},(_,i)=>{
+        const year=2026+Math.floor(i/12),month=i%12+1,index=i+1-end-1;
+        return {year,month,closing:year===2026&&month===end&&cohort.members.length?hybridIndicatorSum(cohort.members.map(m=>m.value.closing)):null,
+          cost:index>=0&&index<12&&cohort.members.length?hybridIndicatorSum(cohort.members.map(m=>m.value.costs[index].cost)):null};
+      });
+      const indicator=calculatePlanningCoverageDays(rows,2026,end);
+      const description='Cobertura híbrida provisional. Stock efectivo al cierre de '+end+'/2026; doce costos posteriores, excluido el mes del cierre. '
+        +'Universo fijo '+member.groupIds.length+'/'+member.total+' dentro de este cálculo: '+member.groupIds.join(', ')+'. '+member.excluded.join(' ')
+        +' Revisión histórica '+s.revision+'; comercial '+(c?.revision??'no requerida')+'. Las recepciones y stocks posteriores al cierre no intervienen en el indicador. '
+        +'Se conservan los costos cero provisionales auditados y las condiciones de las proyecciones originales. '+input.provenance;
+      indicators.push({...indicator,warning:(member.partial?'Parcial '+member.groupIds.length+'/'+member.total+'. ':'')+description,provenance:indicator.description+' '+description});
+    }
+  }catch(error){issue=error instanceof Error?error.message:'Fuentes incompatibles.';}
+  if(indicators.length!==12)for(let month=indicators.length+1;month<=12;month++){
+    memberships.push({month,groupIds:[],total:0,partial:true,excluded:[issue]});indicators.push({...calculatePlanningCoverageDays([],2026,month),warning:issue,provenance:issue});
+  }
+  const last=memberships[11];return {ids:last.groupIds,count:last.groupIds.length,total:last.total,partial:last.partial,issue,rows,indicators,memberships};
+}
 /** Fixed financial cohort. Missing cost/stock never removes a Type from the numerator or denominator. */
 export function intermediateCoverageDays(s: ObservedPlanningSnapshot | null, c: JointCommercialDistribution | null,
-  d: JointReplenishment | null, scope: GtcHistoryFilters, horizon: JointCosts | null, now = Date.now()) {
+  d: JointReplenishment | null, scope: GtcHistoryFilters, horizon: JointCosts | null, now = Date.now()):IntermediateCoverageResult|null {
   if (scope.year !== 2026 || scope.collection !== GTC_ALL || scope.gender === GTC_ALL) return null;
+  if(s&&hybridIndicatorSnapshot(s))return hybridCoverageDays(s,c,d,scope,horizon,now);
   let issue = '', selected: string[] = [], ids: string[] = [], labels: string[] = [];
   try {
     if (!s || !c || !d || !horizon) throw Error('Falta el horizonte auxiliar o una trayectoria financiera compatible.');
@@ -139,11 +177,12 @@ export function connectIntermediateCoverageRows(rows: MonthlyGridRow[], s: Obser
   if (!result) return rows;
   const read = (month: number): MonthlyValueCell => {
     const r = result.indicators[month - 1];
+    const partial=result.memberships?.[month-1].partial??result.partial;
     return { kind: 'value', context: 'segment', value: r.value, unit: 'days', dayDecimals: 0, emptyLabel: 'Pendiente',
-      availability: r.value === null ? 'not-connected' : result.partial ? 'partial' : 'provisional', focusable: true, warning: r.warning, provenance: r.provenance };
+      availability: r.value === null ? 'not-connected' : partial ? 'partial' : 'provisional', focusable: true, warning: r.warning, provenance: r.provenance };
   };
   return rows.map(row => row.id !== 'coverage-days' ? row : { ...row, label: 'Días Cobertura',
-    unit: 'Días · ' + (result.partial ? 'Parcial ' + result.count + '/' + result.total + ' · ' : '') + 'Provisional', description: PLANNING_COVERAGE_DAYS_FORMULA,
+    unit: 'Días · ' + (!result.memberships&&result.partial ? 'Parcial ' + result.count + '/' + result.total + ' · ' : '') + 'Provisional', description: PLANNING_COVERAGE_DAYS_FORMULA,
     cells: result.indicators.map(r => read(r.month)), periodCells: {
       1: { ...read(6), provenance: 'H1: cobertura al cierre de junio. ' + read(6).provenance },
       2: { ...read(12), provenance: 'H2: cobertura al cierre de diciembre. ' + read(12).provenance },

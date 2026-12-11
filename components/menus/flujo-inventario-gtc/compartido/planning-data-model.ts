@@ -1,11 +1,13 @@
 /** Runtime namespace, separate from financial revisions and freshness leases. */
-export type PlanningDataModel = 'current' | 'tbx';
+export type PlanningDataModel = 'current' | 'tbx' | 'hybrid';
 export interface PlanningModelIdentity { readonly model:PlanningDataModel; readonly permissionScope:string }
-export const PLANNING_DATA_MODELS = Object.freeze({current:'Modelo actual',tbx:'Modelo TBX'});
+export const PLANNING_DATA_MODELS = Object.freeze({current:'Modelo actual',tbx:'Modelo TBX',hybrid:'Modelo híbrido'});
 export const CURRENT_PLANNING_MODEL:PlanningModelIdentity = Object.freeze({model:'current',permissionScope:'browser-session'});
-export const AVAILABLE_PLANNING_MODELS:readonly PlanningDataModel[] = Object.freeze(['current']);
+export const AVAILABLE_PLANNING_MODELS:readonly PlanningDataModel[] = Object.freeze(['current','hybrid']);
+/** Hybrid starts with the current sources; only its mutable planning namespace differs. */
+export const usesCurrentPlanningSources = (model:PlanningDataModel):boolean => model==='current'||model==='hybrid';
 export function planningModelIdentity(value:PlanningModelIdentity=CURRENT_PLANNING_MODEL):PlanningModelIdentity {
-  if(!['current','tbx'].includes(value.model)||!value.permissionScope||/[@\s]/.test(value.permissionScope))
+  if(!['current','tbx','hybrid'].includes(value.model)||!value.permissionScope||/[@\s]/.test(value.permissionScope))
     throw Error('Identidad de modelo o ámbito opaco de permisos inválido.');
   return Object.freeze({model:value.model,permissionScope:value.permissionScope});
 }
@@ -13,7 +15,7 @@ export function planningModelKey(identity:PlanningModelIdentity,financialKey:str
   const value=planningModelIdentity(identity);return JSON.stringify([value.model,value.permissionScope,financialKey]);
 }
 export function assertCurrentPlanningReader(identity:PlanningModelIdentity):void {
-  if(identity.model!=='current')throw Error('Modelo TBX: lectores históricos todavía no disponibles.');
+  if(!usesCurrentPlanningSources(identity.model))throw Error('Modelo TBX: lectores históricos todavía no disponibles.');
 }
 /** A future adapter must establish its own observed history, never fabricate H4.2C responses. */
 export interface PlanningHistoricalAdapterContract {
@@ -27,10 +29,10 @@ export interface PlanningHistoricalAdapterContract {
   readonly capabilities:Readonly<{observedHistory:boolean;compatibleClosing:boolean;completeAdjustments:boolean}>;
 }
 export type PlanningHistoricalBoundary =
-  | {readonly model:'current';readonly contract:'h4.2c-toolbox';readonly state:'existing-reader'}
+  | {readonly model:'current'|'hybrid';readonly contract:'h4.2c-toolbox';readonly state:'existing-reader'}
   | {readonly model:'tbx';readonly contract:'direct-history';readonly state:'adapter-required';readonly editable:false;readonly reason:string};
 export function planningHistoricalBoundary(model:PlanningDataModel):PlanningHistoricalBoundary {
-  return model==='current'?Object.freeze({model,contract:'h4.2c-toolbox',state:'existing-reader'}):
+  return model!=='tbx'?Object.freeze({model,contract:'h4.2c-toolbox',state:'existing-reader'}):
     Object.freeze({model,contract:'direct-history',state:'adapter-required',editable:false,
       reason:'Pendientes: lectores, unidades, cierre compatible, ajustes y transición histórica. No hay trayectoria TBX.'});
 }

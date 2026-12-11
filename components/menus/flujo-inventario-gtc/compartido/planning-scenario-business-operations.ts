@@ -1,3 +1,4 @@
+import { allocateScenarioCostChange } from './planning-scenario-cost-allocation';
 import { reconcileBusinessAmount } from './intermediate-business-reconciliation';
 import { editBusinessDetail, businessPlanTotals } from '../../../../lib/menus/flujo-inventario/planificacion/inventory-business-plan';
 import { inventoryUnits, inventoryMoney, inventoryApportion, quantizeInventorySource } from './inventory-distribution-money';
@@ -121,24 +122,9 @@ function costChange(s: PlanningScenario, selected: Cell[], delta: bigint, month:
       cell.value.costOperationId=id;delete cell.value.marginOperationId;refresh(cell,id);}
     return;
   }
-  // First preserve the exact GT book movement, then attribute within each GT. One existing apportioner.
-  const ids = [...new Set(free.map(c => c.group.id))].sort();
-  const weights = ids.map(id => ({ id, cost: free.filter(c => c.group.id === id).reduce((n, c) => n + units(c.value.sales!), 0n) }));
-  scenarioAssert(weights.reduce((n, p) => n + p.cost, 0n) > 0n, 'zero-denominator', 'Base comercial libre cero.');
-  const changes = inventoryApportion(delta, weights);
-  const proposals: Array<{ cell: Cell; cost: number }> = [];
-  ids.forEach((groupId, index) => {
-    const rows = free.filter(c => c.group.id === groupId);
-    const parts = inventoryApportion(changes[index], rows.map(c => ({ id: c.line.id, cost: units(c.value.sales!) })));
-    rows.forEach((c, i) => {
-      const cost = c.value.cost! + number(parts[i]);
-      scenarioAssert(Number.isFinite(cost) && cost >= 0, 'negative-cost', 'El objetivo exigiría costos negativos; no se satura ni compensa.');
-      // Backed existing losses are retained, but an aggregate policy cannot invent or deepen a loss.
-      scenarioAssert(directCost || cost <= c.value.sales! || c.value.cost! > c.value.sales! && cost <= c.value.cost!,
-        'signed-margin-policy', 'El reparto introduciría o agravaría una pérdida sin política aprobada.');
-      proposals.push({ cell: c, cost });
-    });
-  });
+  const proposed=allocateScenarioCostChange(free.map(c=>({id:JSON.stringify([c.group.id,c.line.id]),weightId:c.line.id,groupId:c.group.id,
+    weight:units(c.value.sales!),sales:c.value.sales!,cost:c.value.cost!})),delta,directCost);
+  const proposals=proposed.map(p=>({cell:free.find(c=>JSON.stringify([c.group.id,c.line.id])===p.id)!,cost:p.cost}));
   for (const { cell, cost } of proposals) { cell.value.cost = cost; cell.value.marginBasis = businessPlanTotals([{
     name: cell.line.id, sales: cell.value.sales, cost, margin: null,
   }]).margin;

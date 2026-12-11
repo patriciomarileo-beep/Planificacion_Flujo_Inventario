@@ -1,0 +1,100 @@
+{
+  "testOnly": true,
+  "evidence": "Original saved accounting HTTP response, same Toolbox revision as hybrid-monthly-toolbox.fixture.json; offline regression input only. Never imported by production.",
+  "accounting": {
+    "brand": "CATERPILLAR",
+    "className": "CALZADO",
+    "year": 2026,
+    "source": "bigquery",
+    "table": "forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_CONSOLIDADA_TOOLBOX_CL",
+    "scenario": "2026E",
+    "executionDate": "2026-12-10",
+    "months": [
+      {
+        "month": 1,
+        "scenario": "2026E",
+        "executionDate": "2026-12-10",
+        "records": 616,
+        "value": 925.321745
+      },
+      {
+        "month": 2,
+        "scenario": "2026E",
+        "executionDate": "2026-12-10",
+        "records": 541,
+        "value": 915.585116
+      },
+      {
+        "month": 3,
+        "scenario": "2026E",
+        "executionDate": "2026-12-10",
+        "records": 572,
+        "value": 1383.55303
+      },
+      {
+        "month": 4,
+        "scenario": "2026E",
+        "executionDate": "2026-12-10",
+        "records": 661,
+        "value": 1196.311768
+      },
+      {
+        "month": 5,
+        "scenario": "2026E",
+        "executionDate": "2026-12-10",
+        "records": 692,
+        "value": 1317.131286
+      },
+      {
+        "month": 6,
+        "scenario": "2026E",
+        "executionDate": "2026-12-10",
+        "records": 711,
+        "value": 1566.637998
+      },
+      {
+        "month": 7,
+        "scenario": "2026E",
+        "executionDate": "2026-12-10",
+        "records": 696,
+        "value": 974.677314
+      },
+      {
+        "month": 8,
+        "scenario": "2026E",
+        "executionDate": "2026-12-10",
+        "records": 656,
+        "value": 894.050883
+      },
+      {
+        "month": 9,
+        "scenario": "2026E",
+        "executionDate": "2026-12-10",
+        "records": 526,
+        "value": 642.240035
+      },
+      {
+        "month": 10,
+        "scenario": "2026E",
+        "executionDate": "2026-12-10",
+        "records": 454,
+        "value": 855.617413
+      },
+      {
+        "month": 11,
+        "scenario": "2026E",
+        "executionDate": "2026-12-10",
+        "records": 462,
+        "value": 776.849825
+      },
+      {
+        "month": 12,
+        "scenario": "2026FR",
+        "executionDate": "2026-12-10",
+        "records": 49,
+        "value": 1000.023043073911
+      }
+    ],
+    "cacheVersion": "{\"toolbox\":\"6face184aa2bc431a44a57a523f67945291f04533e5666d5b918ce7f67a56579\"}"
+  }
+}

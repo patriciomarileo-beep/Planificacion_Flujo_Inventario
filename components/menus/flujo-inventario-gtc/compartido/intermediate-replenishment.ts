@@ -1,10 +1,11 @@
 import { prepareReceiptPools, grantReceiptNeeds, receiptReservations } from './replenishment-receipt-constraints';
 import type { ReceiptAllocationConstraints } from './replenishment-receipt-constraints';
 import { evaluateFutureInventory, FUTURE_INVENTORY_POLICY } from './future-inventory-target';
-import { INTERMEDIATE_COMMERCIAL_METHOD, compatibleEstimatedAggregateActual } from './intermediate-commercial-distribution';
+import { INTERMEDIATE_COMMERCIAL_METHOD, compatibleEstimatedAggregateActual, compatibleHybridCommercialProjection } from './intermediate-commercial-distribution';
 import type { JointCommercialDistribution, JointCommercialMonth, JointCommercialAllocation } from './intermediate-commercial-distribution';
 import { inventoryMoney, inventoryUnits, quantizeInventorySource } from './inventory-distribution-money';
 import { validateObservedPlanningSnapshot } from './observed-inventory-planning';
+import { hybridReceiptBase } from './planning-hybrid-receipts';
 import type { ObservedPlanningSnapshot } from './observed-inventory-planning';
 import { authorizedMeanReceiptMonth } from './intermediate-receipt-anchor';
 import type { ReceiptScenarioAnchor } from './intermediate-receipt-anchor';
@@ -38,6 +39,7 @@ export interface JointReplenishment {
 }
 export const REPLENISHMENT_METHOD = 'minimum-needs-joint-2026-v1';
 export const COVERAGE_REPLENISHMENT_POLICY = 'future-coverage-30-v1';
+export const HYBRID_REPLENISHMENT_POLICY = 'hybrid-effective-september-joint-replenishment-v1';
 const q = (n: string | number) => inventoryUnits(n, 9);
 const money = (n: bigint) => inventoryMoney(n, 9);
 const positive = (n: bigint) => n > 0n ? n : 0n;
@@ -119,13 +121,33 @@ function anchor(a: ReceiptScenarioAnchor | null, s: ObservedPlanningSnapshot, mo
 /** Joint future-only attribution. It never changes source costs, historical balances or the general plan. */
 export function simulateJointReplenishment(s: ObservedPlanningSnapshot, c: JointCommercialDistribution, a: ReceiptScenarioAnchor | null, options: ReplenishmentOptions): JointReplenishment {
   const coveragePolicy = options.allocationPolicy === 'future-coverage';
+  const rebasedHybrid = options.scenario === 'base-september' && s.hybridStocks?.source.identity.model === 'hybrid'
+    && c.projection?.hybridActuals?.snapshotRevision === s.revision && compatibleHybridCommercialProjection(c);
   const coverageDays = coveragePolicy ? FUTURE_INVENTORY_POLICY.referenceDays : options.coverageDays ?? 0;
-  const revision = JSON.stringify([REPLENISHMENT_METHOD, s.brand, s.className, s.revision, s.fetchedAt, c.revision, a, options.scenario, coverageDays, ...(coveragePolicy ? [COVERAGE_REPLENISHMENT_POLICY] : []), ...(options.receiptConstraints ? [options.receiptConstraints] : [])]);
+  const revision = JSON.stringify([REPLENISHMENT_METHOD, s.brand, s.className, s.revision, s.fetchedAt, c.revision, a, options.scenario, coverageDays, ...(coveragePolicy ? [COVERAGE_REPLENISHMENT_POLICY] : []), ...(options.receiptConstraints ? [options.receiptConstraints] : []), ...(rebasedHybrid ? [HYBRID_REPLENISHMENT_POLICY] : [])]);
   const result: JointReplenishment = { brand: s.brand, className: s.className, year: 2026, scenario: options.scenario, coverageDays, revision,
     ...(coveragePolicy ? { allocationPolicy: 'future-coverage' as const } : {}), reason: notice, lastObservedMonth: null, state: 'incomplete', months: [] };
   let last: number;
   try { last = compatible(s, c, options); } catch (error) { return { ...result, reason: 'Simulación no disponible: ' + (error instanceof Error ? error.message : 'Insumos incompatibles.') }; }
   result.lastObservedMonth = last;
+  // Legacy receipt-only frames keep their existing assignments. A validated stock-complemented
+  // Hybrid uses the ordinary joint allocator below, starting at its effective September close.
+  // A subsequent commercial/receipt operation continues through the ordinary candidate evaluator.
+  let preserved:JointReplenishment|null=null;
+  if(s.hybridReceipts&&!rebasedHybrid&&options.scenario==='base-september'&&!options.receiptConstraints
+    &&!JSON.parse(c.revision).some((part:unknown)=>part&&typeof part==='object'&&'mode' in part)){
+    const original=hybridReceiptBase(s),reference=c.projection?.receiptCommercialReference;
+    const commercial=structuredClone(reference??c),parts=JSON.parse(commercial.revision),activeParts=JSON.parse(c.revision);
+    // Recover commercial availability without recalculating grants from the new REAL costs.
+    // The existing original commercial plan remains the sole reference for preserved future receipts.
+    if(reference&&(reference.brand!==s.brand||reference.className!==s.className||reference.year!==s.year
+      ||reference.projection?.hybridActuals||parts[4]!==original.revision||parts[5]!==activeParts[5]
+      ||JSON.stringify(parts[6])!==JSON.stringify(activeParts[6])))
+      return {...result,reason:'La referencia de ingresos conservados pertenece a otro contexto o revisi\u00f3n.'};
+    parts[4]=original.revision;commercial.revision=JSON.stringify(parts);
+    preserved=simulateJointReplenishment(original,commercial,a,options);
+    if(preserved.months.length!==3)return {...result,reason:'No se pueden conservar las proyecciones originales: '+preserved.reason};
+  }
   const groups = [...s.study.input.composition.groups].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const ids = new Set(groups.map(g => g.id));
   const coverageEligible = new Set(coveragePolicy ? groups.filter(g => [10, 11, 12].every(month => {
@@ -154,7 +176,16 @@ export function simulateJointReplenishment(s: ObservedPlanningSnapshot, c: Joint
     const assigned = new Map(needs.map(n => [n.id, 0n]));
     const constraint = options.receiptConstraints?.months.find(m=>m.month===month);
     const pools = source ? prepareReceiptPools(prepared.map(p=>({id:p.g.id,gender:p.g.gender,ready:p.ready})),source.value,constraint,assigned) : [];
-    for(const pool of pools)grantReceiptNeeds(pool,needs,assigned);
+    if(preserved&&source){
+      const original=preserved.months.find(m=>m.month===month)!;
+      for(const p of prepared){
+        const value=original.rows.find(r=>r.id===p.g.id)?.receipts;
+        if(value==null){p.ready=false;continue;}
+        assigned.set(p.g.id,q(value));
+      }
+      if(pools.length===1)pools[0].residual=source.value-total([...assigned.values()]);
+      if(pools.some(pool=>pool.residual<0n))return {...result,months:[],reason:'Las proyecciones originales exceden su presupuesto.'};
+    }else for(const pool of pools)grantReceiptNeeds(pool,needs,assigned);
     let residual = source ? total(pools.map(p=>p.residual)) : null;
     const minimumAssigned = new Map(needs.map(n=>[n.id,assigned.get(n.id)!<n.cost?assigned.get(n.id)!:n.cost]));
     // Re-evaluate from this month's actual preliminary stock; previous extras already enter opening.
@@ -163,7 +194,7 @@ export function simulateJointReplenishment(s: ObservedPlanningSnapshot, c: Joint
       p.target = coverageEligible.has(p.g.id) && preliminary !== null && preliminary >= 0n ? coverageTarget(c, p.g.id, month, preliminary) : null;
     }
     // The active coverage policy and legacy optional comparison share allocation mechanics; legacy budgets retain their original hypotheses.
-    if (residual !== null && residual > 0n && coverageDays) {
+    if (!preserved && residual !== null && residual > 0n && coverageDays) {
       const extra = prepared.filter(p => p.ready).map(p => ({ id: p.g.id,
         cost: p.target === null ? 0n : positive(q(p.cost!) + p.target - q(p.opening!) - assigned.get(p.g.id)!) }));
       for(const pool of pools)grantReceiptNeeds(pool,extra,assigned);
@@ -171,14 +202,15 @@ export function simulateJointReplenishment(s: ObservedPlanningSnapshot, c: Joint
     }
     const reservations=constraint?receiptReservations(pools,prepared.map(p=>({id:p.g.id,gender:p.g.gender,ready:p.ready})),assigned):[];
     const rows: ReplenishmentRow[] = prepared.map(p => {
-      const receipts = p.ready && source ? money(assigned.get(p.g.id)!) : null;
+      const originalReceipt=preserved?.months.find(m=>m.month===month)?.rows.find(r=>r.id===p.g.id)?.receipts;
+      const receipts = preserved ? originalReceipt??null : p.ready && source ? money(assigned.get(p.g.id)!) : null;
       const candidate = p.ready && receipts !== null ? q(p.opening!) + q(receipts) - q(p.cost!) : null;
       const shortfall = candidate === null ? null : positive(-candidate);
       const closing = candidate !== null && candidate >= 0n ? money(candidate) : null;
       const state: ReplenishmentState = p.prior.infeasible ? 'blocked' : p.opening === null ? 'blocked'
-        : p.cost === null || !source ? 'incomplete' : candidate! < 0n ? 'infeasible' : 'provisional';
+        : p.cost === null || !source || receipts === null ? 'incomplete' : candidate! < 0n ? 'infeasible' : 'provisional';
       const manual=constraint?.types.find(t=>t.id===p.g.id);
-      const reason = notice + (manual?'Asignación TOTAL manual; operación '+manual.operationId+'. No aumenta el presupuesto. ':'') + (!p.ready ? p.prior.infeasible ? 'NO VIABLE: mes anterior deficitario; no se recupera retroactivamente con ingresos posteriores.'
+      const reason = notice + (manual?'Asignación TOTAL manual; operación '+manual.operationId+'. No aumenta el presupuesto. ':'') + (preserved&&receipts===null&&p.cost!==null&&p.opening!==null?'Asignaci\u00f3n futura original pendiente; no se presume ingreso cero ni se recalcula su reparto. ':!p.ready ? p.prior.infeasible ? 'NO VIABLE: mes anterior deficitario; no se recupera retroactivamente con ingresos posteriores.'
         : p.opening === null ? 'Continuidad pendiente: el mes anterior no tiene cierre válido.' : 'Costo comercial desconocido o incompatible; no se sustituye por cero.'
         : !source ? 'Falta un ancla financiera mensual compatible; no se presume ingreso cero.'
         : candidate! < 0n ? 'NO VIABLE: faltan ' + money(shortfall!) + ' MM$. Cierre candidato ' + money(candidate!) + '; no es stock final válido y no se aplica clamp.'
@@ -192,7 +224,7 @@ export function simulateJointReplenishment(s: ObservedPlanningSnapshot, c: Joint
       return { ...(constraint?{manualReceipts:receipts===null?null:manual?receipts:'0',automaticReceipts:receipts===null?null:manual?'0':receipts,
         receiptOperationId:manual?.operationId??constraint.genders.find(g=>g.gender===p.g.gender)?.operationId??null}:{}), id: p.g.id, gender: p.g.gender, type: p.g.type, month, opening: p.opening, receipts, adjustments: '0', cost: p.cost,
         candidateClosing: candidate === null ? null : money(candidate), closing, shortfall: shortfall === null ? null : money(shortfall),
-        ...(coveragePolicy ? { minimumAssigned: receipts === null ? null : money(minimumAssigned.get(p.g.id)!), additionalAssigned: receipts === null ? null : money(assigned.get(p.g.id)! - minimumAssigned.get(p.g.id)!) } : {}),
+        ...(coveragePolicy ? { minimumAssigned: receipts === null ? null : money(minimumAssigned.get(p.g.id)??0n), additionalAssigned: receipts === null ? null : money((assigned.get(p.g.id)??0n) - (minimumAssigned.get(p.g.id)??0n)) } : {}),
         minimumNeed: p.need === null ? null : money(p.need), target: p.target === null ? null : money(p.target),
         targetGap: closing !== null && p.target !== null ? money(positive(p.target - q(closing))) : null, state, reason };
     });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { inventoryReadFailure } from '@/lib/compartido/inventory-read-error';
 import { authorizeGtcRequest } from '@/lib/menus/flujo-inventario-gtc/compartido/access';
 import { parseToolboxSalesFilters } from '@/lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
 import { inventoryBigQuery, inventoryLocation } from '../budget/service';
@@ -26,8 +27,10 @@ export async function GET(request: NextRequest) {
     includeBusinessDetails: request.nextUrl.searchParams.get('detalle') === 'negocio',
   }), { headers }); }
   catch (error) {
-    return NextResponse.json({ error: error instanceof SalesReadError ? error.message : 'No se pudieron leer las ventas y costos Toolbox. Revisa la sesión de Google Cloud y los permisos.' },
-      { status: error instanceof SalesReadError ? error.status : 502, headers });
+    const failure=inventoryReadFailure(error,'No se pudieron leer las ventas y costos Toolbox. Intenta nuevamente o revisa el registro del servidor.',
+      error instanceof SalesReadError?{status:error.status,error:error.message}:undefined);
+    console.error('Toolbox sales read error:',failure.code);
+    return NextResponse.json({error:failure.error,code:failure.code},{status:failure.status,headers});
   }
   }, request.nextUrl.searchParams.get('actualizar') === '1');
 }

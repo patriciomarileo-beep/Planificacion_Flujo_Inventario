@@ -4,6 +4,10 @@ import type { ReactNode } from 'react';
 import { tbxLocalEnabled } from './planning-tbx-model';
 import type { PlanningDataModel } from './planning-data-model';
 import { planningModelIdentity } from './planning-data-model';
+import { createPlanningDataCache, createPlanningOriginalResponses } from './planning-data-cache';
+import { PlanningDataCacheContext } from './planning-data-cache-context';
+import { createHybridInventorySourceCache } from './planning-hybrid-inventory-cache';
+import type { HybridInventorySourceCache } from './planning-hybrid-inventory-cache';
 import type { PlanningModelIdentity } from './planning-data-model';
 import { createObservedPlanningCache } from './observed-inventory-client';
 import type { ObservedPlanningCache } from './observed-inventory-client';
@@ -12,7 +16,8 @@ import styles from './flujo-inventario-gtc.module.css';
 import { PlanningScenarioNavigationGuard } from './planning-scenario-navigation-guard';
 import type { PlanningRuntimeEntry, PlanningRuntimeRegistry } from './planning-scenario-runtime';
 interface RuntimeValue {
-  selectedModel:PlanningDataModel;tbxEnabled:boolean;setModel:(model:PlanningDataModel)=>boolean;identity:PlanningModelIdentity;enabled:boolean;editing:boolean;revision:number;registry:PlanningRuntimeRegistry;observedCache:ObservedPlanningCache;
+  hybridInventorySources:HybridInventorySourceCache|null;
+  selectedModel:PlanningDataModel;tbxEnabled:boolean;tbxEditing:boolean;setModel:(model:PlanningDataModel)=>boolean;identity:PlanningModelIdentity;enabled:boolean;editing:boolean;revision:number;registry:PlanningRuntimeRegistry;observedCache:ObservedPlanningCache;
   active:{context:string;key:string|null;entry:PlanningRuntimeEntry|null;error:string|null};
   setActive:(value:RuntimeValue['active'])=>void;
 }
@@ -20,34 +25,55 @@ const RuntimeContext=createContext<RuntimeValue|null>(null);
 export function PlanningScenarioRuntimeProvider({children,permissionScope='browser-session'}:{children:ReactNode;permissionScope?:string}) {
   const [selectedModel,setSelectedModel]=useState<PlanningDataModel>('current');
   const tbxConfigured=tbxLocalEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_TBX_LOCAL,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST);
-  const [identity]=useState(()=>planningModelIdentity({model:'current',permissionScope}));
-  const [registry]=useState(()=>createPlanningRuntimeRegistry(undefined,identity));
-  const [observedCache]=useState(()=>createObservedPlanningCache(undefined,undefined,identity));
+  const [resources]=useState(()=>{
+    const originals=createPlanningOriginalResponses(undefined,permissionScope);
+    const identity=planningModelIdentity({model:'current',permissionScope});
+    const hybrid=planningModelIdentity({model:'hybrid',permissionScope});
+    const create=(identity:PlanningModelIdentity)=>({identity,registry:createPlanningRuntimeRegistry(undefined,identity),
+      dataCache:createPlanningDataCache(undefined,identity,originals),
+      observedCache:createObservedPlanningCache(undefined,undefined,identity)});
+    return {current:create(identity),hybrid:{...create(hybrid),inventorySources:createHybridInventorySourceCache(hybrid)}};
+  });
+  // TBX keeps its existing current-provider registry; Hybrid owns an independent instance
+  // of the same manager, so default editor/read bindings can never alias Current.
+  const resourceModel=selectedModel==='hybrid'?'hybrid':'current';
+  const {identity,registry,observedCache,dataCache}=resources[resourceModel];
+  const hybridInventorySources=selectedModel==='hybrid'?resources.hybrid.inventorySources:null;
   const [enabled,setEnabled]=useState(()=>planningScenarioReadEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,'',process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));
   const tbxEnabled=tbxConfigured&&enabled;
   const [editing,setEditing]=useState(()=>planningScenarioEditEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,'',process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));
+  const tbxEditing=tbxEnabled&&editing&&process.env.NEXT_PUBLIC_V2_TBX_EDITOR_LOCAL==='edicion';
   const [revision,setRevision]=useState(0);
-  const [active,setActiveState]=useState<RuntimeValue['active']>({context:'',key:null,entry:null,error:null});
+  const [activeStates,setActiveStates]=useState<Record<'current'|'hybrid',RuntimeValue['active']>>({
+    current:{context:'',key:null,entry:null,error:null},hybrid:{context:'',key:null,entry:null,error:null},
+  });
+  const active=activeStates[resourceModel];
   const setModel=useCallback((model:PlanningDataModel)=>{
     if(model===selectedModel)return true;
     if(model==='tbx'&&!tbxEnabled||registry.pendingEditor())return false;
-    if(active.context)registry.activate(active.context,model==='current'?active.key:null);
+    if(active.context)registry.activate(active.context,null);
     setSelectedModel(model);return true;
   },[selectedModel,tbxEnabled,registry,active]);
-  const setActive=useCallback((value:RuntimeValue['active'])=>{registry.activate(value.context,value.key);setActiveState(value);},[registry]);
+  const setActive=useCallback((value:RuntimeValue['active'])=>{
+    registry.activate(value.context,value.key);setActiveStates(states=>({...states,[resourceModel]:value}));
+  },[registry,resourceModel]);
   useEffect(()=>{setEnabled(planningScenarioReadEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,window.location.search,process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));
     setEditing(planningScenarioEditEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,window.location.search,process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));},[]);
-  useEffect(()=>registry.subscribe(()=>setRevision(v=>v+1)),[registry]);
-  useEffect(()=>()=>registry.dispose(),[registry]);
-  const value=useMemo(()=>({selectedModel,tbxEnabled,setModel,identity,enabled,editing,revision,registry,observedCache,active,setActive}),[selectedModel,tbxEnabled,setModel,identity,enabled,editing,revision,registry,observedCache,active]);
-  return <RuntimeContext.Provider value={value}>{children}{editing&&<PlanningScenarioNavigationGuard registry={registry} />}</RuntimeContext.Provider>;
+  useEffect(()=>{
+    const unsubscribe=Object.values(resources).map(({registry})=>registry.subscribe(()=>setRevision(v=>v+1)));
+    return()=>unsubscribe.forEach(stop=>stop());
+  },[resources]);
+  useEffect(()=>()=>{Object.values(resources).forEach(({registry})=>registry.dispose());resources.hybrid.inventorySources.clear();},[resources]);
+  const value=useMemo(()=>({hybridInventorySources,selectedModel,tbxEnabled,tbxEditing,setModel,identity,enabled,editing,revision,registry,observedCache,active,setActive}),[hybridInventorySources,selectedModel,tbxEnabled,tbxEditing,setModel,identity,enabled,editing,revision,registry,observedCache,active]);
+  return <PlanningDataCacheContext.Provider value={dataCache}><RuntimeContext.Provider value={value}>{children}{editing&&<PlanningScenarioNavigationGuard registry={registry} />}</RuntimeContext.Provider></PlanningDataCacheContext.Provider>;
 }
 export function usePlanningScenarioRuntime(){return useContext(RuntimeContext);}
 
 /** Disclosure only: reads the same session as the grids, without triggering evaluation. */
 export function PlanningScenarioStatus(){
   const runtime=usePlanningScenarioRuntime();
-  if(runtime?.selectedModel==='tbx')return <p className={styles.planFootnote} role="status">Modelo TBX · Solo lectura · Validaciones pendientes</p>;
+  if(runtime?.selectedModel==='tbx'&&!runtime.tbxEditing)return <p className={styles.planFootnote} role="status">Modelo TBX · Solo lectura · Validaciones pendientes</p>;
+  if(runtime?.selectedModel==='tbx'&&runtime.tbxEditing&&runtime.active.entry?.binding?.identity.model!=='tbx')return <p role='status' className={styles.planFootnote}>Preparando escenario TBX · Edición experimental en memoria</p>;
   if(!runtime?.enabled)return null;
   const entry=runtime.active.entry,editor=entry?runtime.registry.existingEditor(entry)?.snapshot():null;
   const blocked=!!runtime.active.error||!!entry&&!planningRuntimeEntryCurrent(entry);

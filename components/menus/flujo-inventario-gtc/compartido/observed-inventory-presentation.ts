@@ -1,7 +1,7 @@
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import { calculateAnnual, calculateSemester } from './semester-totals';
 import { calculatePlanningFinancialDays } from './planning-financial-days';
-import { observedPlanningHistory, observedPlanningRevision } from './observed-inventory-planning';
+import { observedPlanningHistory, observedPlanningSnapshotRevision } from './observed-inventory-planning';
 import { inventoryUnits } from './inventory-distribution-money';
 import type { ObservedPlanningSnapshot } from './observed-inventory-planning';
 import type { GtcHistoryFilters, GtcHistoryResponse } from './gtc-history-model';
@@ -28,7 +28,7 @@ export function connectObservedInventoryRows(rows:MonthlyGridRow[],scope:GtcHist
     const provisionalTypes=selected.filter(g=>input?.costs.find(c=>c.groupId===g.id)?.evidence==='source-zero-provisional').map(g=>g.type);
     const hasUncertified=provisionalTypes.length>0;
     // Numeric availability is separate from provisional quality; unknown costs never become zero.
-    const versionsCompatible=!!s&&!finance.error&&!finance.loading&&s.revision===observedPlanningRevision(s.sources)
+    const versionsCompatible=!!s&&!finance.error&&!finance.loading&&s.revision===observedPlanningSnapshotRevision(s)
       &&s.sources.commercial.version===s.sources.commercialBusiness.version
       &&x?.context.commercialRevision===s.sources.commercial.version&&x.context.financialRevision===s.sources.financial.version
       &&input?.commercialRevision===s.sources.commercial.version&&input.financialRevision===s.sources.financial.version&&input.coverage==='complete';

@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import type { InventoryBudget } from '@/lib/menus/flujo-inventario/compartido/inventory-budget';
-import { planningFetch } from './planning-data-cache';
+import { usePlanningDataCache } from './planning-data-cache-context';
 import { usePlanningRevision } from './use-planning-cache';
 
 export function useInventoryBudget(active: boolean, brand: string, className: string) {
+  const planningDataCache=usePlanningDataCache();
+  const planningFetch=planningDataCache.fetch;
   const [budget, setBudget] = useState<InventoryBudget | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +37,7 @@ export function useInventoryBudget(active: boolean, brand: string, className: st
       .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Error de lectura Toolbox.'); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [active, brand, className, loadedKey, key]);
+  }, [active, brand, className, loadedKey, key,planningFetch]);
 
   return { budget: loadedKey === key ? budget : null, loading, error, retry: () => setAttempt((value) => value + 1) };
 }

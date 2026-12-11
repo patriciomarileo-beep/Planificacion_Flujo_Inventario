@@ -18,7 +18,7 @@ export function PlanningScenarioNavigationGuard({registry}:{registry:PlanningRun
       const editor=registry.pendingEditor();if(!editor)return;
       const target=e.target.closest('button,a,select') as HTMLElement|null;if(!target)return;
       const text=target.textContent?.trim()??'';
-      const navigation=target.closest('[data-planning-model-switch],nav,[role="tablist"],[aria-label="Filtros de BigQuery y simulación"]')
+      const navigation=target.closest('[data-planning-model-switch],[data-tbx-inventory-target],nav,[role="tablist"],[aria-label="Filtros de BigQuery y simulación"]')
         ||target.matches('button[aria-haspopup="listbox"]')||/^(Analizar tipos|Volver al análisis de tipos|Volver a Género|Abrir hoja de )/.test(text);
       if(!navigation)return;
       if(e.type==='click'&&target instanceof HTMLSelectElement)return;

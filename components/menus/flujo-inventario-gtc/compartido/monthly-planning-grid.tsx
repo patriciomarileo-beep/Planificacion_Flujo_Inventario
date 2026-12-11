@@ -30,7 +30,11 @@ export interface MonthlyValueCell {
   unit?: 'money' | 'percent' | 'margin' | 'days' | 'ratio';
   /** Source-specific display label only; never changes amounts or financial units. */
   valueUnitLabel?:string;
+  /** Optional coverage of a source-specific aggregate; never inferred from a rounded value. */
+  coverage?: { readonly months: readonly number[]; readonly expectedMonths: readonly number[]; state: 'complete' | 'partial' | 'missing' | 'not-calculable' };
   dayDecimals?: 0 | 2;
+  /** Opt-in ratio precision; existing financial ratios keep their default format. */
+  ratioDecimals?: 'display';
   provenance: string;
   /** Optional presentation text for attributed business cells; existing financial explanations keep their default behavior. */
   tooltipExplanation?: string;
@@ -38,6 +42,7 @@ export interface MonthlyValueCell {
   availability?: 'observed' | 'calculated' | 'not-connected' | 'no-records' | 'loading' | 'source-error' | 'invalid' | 'not-calculable' | 'partial' | 'provisional';
   warning?: string;
   status?: string;
+  showStatus?: boolean;
   negative?: boolean;
   focusable?: boolean;
   testId?: string;
@@ -61,6 +66,8 @@ export interface MonthlyReferenceRow {
 export interface MonthlyGridRow {
   id: string;
   label: string;
+  /** Optional source-specific title; legacy labels remain the default. */
+  displayLabel?: string;
   unit: string;
   kind: 'editable' | 'calculated' | 'reference';
   groupStart?: 'commercial' | 'inventory';
@@ -88,6 +95,8 @@ interface BaseProps {
   scenarioHeader?: PlanningSheetHeaderContent;
   appearance?: 'patricio-2026';
   compact?: boolean;
+  columnLayout?: 'uniform';
+  provenanceLegend?: string;
   cellTooltipContext?: string;
   cellTooltipTotalTypes?: number;
   heading?: string;
@@ -122,7 +131,7 @@ export function MonthlyReadonlyCell({ historicalAppearance = false, financialApp
   const financialDaysDisplay = year === 2026 && concept === 'financial-days';
   const tooltip = usePlanningCellTooltip(), tooltipKey = useId();
   const valid = cell.value !== null && cell.value !== undefined && Number.isFinite(cell.value);
-  const text = valid ? (cell.unit === 'margin' || cell.unit === 'ratio' ? formatPlanningMargin(cell.value!) : cell.unit === 'percent' ? formatPlanningPercent(cell.value!) : cell.unit === 'days' && cell.dayDecimals === 2 ? formatPlanningMoney(cell.value!, financialDaysDisplay ? moneyDecimals : 2) : cell.unit === 'days' && cell.dayDecimals === 0 ? new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 }).format(cell.value!) : cell.unit === 'days' ? format(cell.value!) : formatPlanningMoney(cell.value!, moneyDecimals)) : cell.emptyLabel ?? 'Pendiente';
+  const text = valid ? (cell.unit === 'ratio' && cell.ratioDecimals === 'display' ? formatPlanningMoney(cell.value!, moneyDecimals) : cell.unit === 'margin' || cell.unit === 'ratio' ? formatPlanningMargin(cell.value!) : cell.unit === 'percent' ? formatPlanningPercent(cell.value!) : cell.unit === 'days' && cell.dayDecimals === 2 ? formatPlanningMoney(cell.value!, financialDaysDisplay ? moneyDecimals : 2) : cell.unit === 'days' && cell.dayDecimals === 0 ? new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 }).format(cell.value!) : cell.unit === 'days' ? format(cell.value!) : formatPlanningMoney(cell.value!, moneyDecimals)) : cell.emptyLabel ?? 'Pendiente';
   const unit = cell.valueUnitLabel ?? (cell.unit === 'percent' || cell.unit === 'margin' ? '%' : cell.unit === 'days' ? 'días' : cell.unit === 'ratio' ? 'veces' : 'MM CLP');
   const display = text + (valid && cell.unit === 'percent' ? '%' : '');
   const help = (period === 'year' ? 'TOTAL ANUAL. ' : period ? 'TOTAL H' + period + '. ' : '') + display + (valid && (unit !== '%' || cell.unit === 'margin') ? ' ' + unit : '') + '. ' + cell.provenance;
@@ -143,6 +152,7 @@ export function MonthlyReadonlyCell({ historicalAppearance = false, financialApp
         if (tooltip.enabled && tooltip.activeKey === tooltipKey && ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(event.key)) { event.preventDefault(); tooltip.scroll(event.key); }
       }}>
       <span data-financial-value={financialAppearance || undefined} className={valueClass} data-testid={cell.testId}>{display}</span>
+      {cell.showStatus && cell.status && <small data-cell-status>{cell.status}</small>}
     </td>;
   }
   const number = <span data-financial-value={financialAppearance || undefined} className={valueClass} style={cell.context === 'segment' && !valid ? { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : undefined} title={cell.focusable && cell.unit !== 'days' ? help : undefined} aria-label={cell.focusable && cell.unit !== 'days' ? help : undefined} tabIndex={cell.focusable && cell.unit !== 'days' ? 0 : undefined} data-testid={cell.unit !== 'days' ? cell.testId : undefined}>{display}</span>;
@@ -244,9 +254,9 @@ export function MonthlyPlanningGrid(props: Props) {
     {!props.compact && props.status}
     {!props.compact && comparisonControls}
     <div className={styles.planLegend + (scenarioHeader ? ' ' + headerStyles.legend : '')} aria-label="Estados de la hoja">
-      {styled && <span className={visual.monthProvenanceLegend}>{scenarioHeader
+      {styled && <span className={visual.monthProvenanceLegend}>{props.provenanceLegend ?? (scenarioHeader
         ? <>{scenarioHeader.reconstructed ? 'REAL: fuente histórica · Histórico GT: inventario reconstruido' : 'REAL: fuente histórica'} · Mixto: comercial REAL y flujo proyectado · Proyectado: estimación</>
-        : 'REAL / Histórico: fuentes históricas; inventario GT reconstruido · Mixto: comercial REAL y flujo proyectado · Proyectado: estimación. Gris según la procedencia de cada celda.'}</span>}
+        : 'REAL / Histórico: fuentes históricas; inventario GT reconstruido · Mixto: comercial REAL y flujo proyectado · Proyectado: estimación. Gris según la procedencia de cada celda.')}</span>}
       {!props.localPlan && <span><LockKeyhole size={14} />Histórico de referencia</span>}<span><Pencil size={14} />{props.readOnlyScenario ? (props.readOnlyLabel ?? 'Escenario local de solo lectura') : props.mode === 'class' ? 'Supuesto editable' : 'Supuestos de clase · Total de solo lectura'}</span>
       <span><Calculator size={14} />Valor calculado</span><span><TriangleAlert size={14} />Pendiente de validar</span>
       {props.cellTooltipContext && <label className={styles.cellTooltipToggle}><input type="checkbox" checked={showCellTooltips} onChange={event => setShowCellTooltips(event.target.checked)} />Mostrar tooltips</label>}
@@ -254,7 +264,7 @@ export function MonthlyPlanningGrid(props: Props) {
     </div>
     {warnings.map((warning) => <p className={styles.scenarioMissing} role="status" key={warning}>{warning}</p>)}
     <div id={props.id ?? regionId} className={[styles.planScroll, styled && visual.monthlyFrame2026].filter(Boolean).join(' ')} tabIndex={0} role="region" aria-label={props.regionLabel}>
-      <table className={[styles.planTable, styled && visual.monthlyHeaderTable2026].filter(Boolean).join(' ')}>
+      <table className={[styles.planTable, styled && visual.monthlyHeaderTable2026, props.columnLayout === 'uniform' && visual.uniformColumns2026].filter(Boolean).join(' ')}>
         <caption className={styles.srOnly}>{props.caption ?? <>Plan comercial y flujo de inventario. {props.readOnlyScenario ? 'Reconstrucción local de solo lectura.' : props.mode === 'brand-total' ? 'Consolidado de referencia de solo lectura.' : 'Escenario individual editable.'} Importes en MM CLP; porcentajes y días según la fila.</>}</caption>
         <colgroup><col className={styles.planConceptColumn} />{columns.map((column) => <col key={column.kind === 'month' ? column.month : column.kind === 'year' ? 'year' : 'H' + column.semester} />)}</colgroup>
         <thead>
@@ -288,7 +298,7 @@ export function MonthlyPlanningGrid(props: Props) {
             : row.groupStart && <tr className={styles.planGroup}><th scope="row">{row.groupStart === 'commercial' ? 'PLAN COMERCIAL' : 'FLUJO DE INVENTARIO'}</th>
             <td colSpan={columns.length}>{props.groupDescriptions?.[row.groupStart] ?? (row.groupStart === 'commercial' ? 'Ventas y margen del escenario' : 'Cierre = apertura + ingresos + ajustes - salidas a costo')}</td></tr>}
           <tr data-financial-concept={styled ? row.id : undefined} className={row.emphasis === 'sales' ? styles.planSales : row.emphasis === 'closing' ? styles.planClosing : row.emphasis === 'days' ? styles.planDays : undefined} {...row.attributes}>
-            <th scope="row" title={row.description}>{styled && row.id === 'receipts' ? 'Ingresos' : styled && row.id === 'adjustments' ? 'Ajustes' : row.label}
+            <th scope="row" title={row.description}>{row.displayLabel ?? (styled && row.id === 'receipts' ? 'Ingresos' : styled && row.id === 'adjustments' ? 'Ajustes' : row.label)}
               {row.disclosure && <button type="button" className={styles.planRowDisclosure} aria-expanded={row.disclosure.expanded}
                 aria-label={row.disclosure.label} onClick={row.disclosure.onToggle}>
                 <ChevronDown size={13} aria-hidden="true" />{row.disclosure.text??'Por negocio'}

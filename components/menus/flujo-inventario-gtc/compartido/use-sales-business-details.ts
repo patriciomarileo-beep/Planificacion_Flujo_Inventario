@@ -4,10 +4,12 @@ import { useEffect, useState } from 'react';
 import { previousMonthBoundary, toolboxScenarioSalesBreakdown, toolboxScenarioCostBreakdown } from '@/lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
 import type { ToolboxSalesResponse } from '@/lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
 import { v2CommercialBusinessValues } from '@/lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
-import { planningDataCache, planningFetch } from './planning-data-cache';
+import { usePlanningDataCache } from './planning-data-cache-context';
 import { usePlanningRevision } from './use-planning-cache';
 
 export function useSalesBusinessDetails(expanded: boolean, source: ToolboxSalesResponse | null, scenario: string) {
+  const planningDataCache=usePlanningDataCache();
+  const planningFetch=planningDataCache.fetch;
   const [responses, setResponses] = useState<Record<string, ToolboxSalesResponse>>({});
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -39,7 +41,7 @@ export function useSalesBusinessDetails(expanded: boolean, source: ToolboxSalesR
       .then(body => { if (!controller.signal.aborted) setResponses(current => ({ ...current, [key]: body })); })
       .catch((reason: unknown) => { if (!controller.signal.aborted) setFailure({ key, message: reason instanceof Error ? reason.message : 'Error al leer el detalle.' }); });
     return () => controller.abort();
-  }, [expanded, source, response, error, key, attempt]);
+  }, [expanded, source, response, error, key, attempt,planningFetch]);
   // Totals always come from the original source; detail responses supply child rows only.
   const combined = source && response ? { ...source, scenarios: source.scenarios.map(item => ({ ...item,
     businessDetails: response.scenarios.find(detail => detail.scenario === item.scenario)?.businessDetails ?? [],

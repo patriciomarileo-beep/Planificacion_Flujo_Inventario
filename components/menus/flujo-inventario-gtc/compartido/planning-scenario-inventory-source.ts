@@ -45,7 +45,7 @@ export async function attachPlanningScenarioInventory(original:FrozenPlanningSce
     'inventory-revision','Fuentes financieras o revisiones incompatibles.');
   const history=structuredClone(input.history);
   // General history has no per-row Marca/Clase label. Bind observed balances to the independently validated parent snapshot.
-  for(const m of snapshot.study.input.months){
+  for(const m of (snapshot.hybridReceipts?.base.study.input??snapshot.study.input).months){
     const matches=history.filter(r=>r.year===2026&&r.month===m.month&&r.source==='bigquery'&&r.quality==='observed');
     scenarioAssert(matches.length<=1,'inventory-history-duplicate','Mes general original duplicado.');
     const row=matches[0];if(!row)continue;
@@ -116,7 +116,7 @@ export async function attachPlanningScenarioInventory(original:FrozenPlanningSce
   const sourceIdentity=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
   next.identity.key=scenarioCanonical([next.identity.key,'shadow-inventory-fixed-m2-v1',sourceIdentity]);
   next.inventory={policy:input.policy,sourceIdentity,source,originals:structuredClone({distribution,general,scopes}),
-    engineCommercialInput:structuredClone(next.originals.commercial),distribution:structuredClone(distribution),
+    engineCommercialInput:structuredClone(next.originals.commercial!),distribution:structuredClone(distribution),
     general:structuredClone(general),scopes:structuredClone(scopes),costFingerprint:inventoryCostFingerprint(next),recalculations:0,changedFinancialGT:[]};
   return freezeScenario(next);
 }

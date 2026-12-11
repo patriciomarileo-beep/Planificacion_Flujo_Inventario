@@ -380,7 +380,9 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     accounting: props.historicalAccountingMargin, accountingError: props.historicalAccountingError };
   const historicalRatios = !reconstruction && !local && !prepared ? generalHistoricalRatios(ratioInputs) : null;
   const coverage = historicalRatios ? generalCoverageDays(ratioInputs,historicalRatios) : null;
-  const gmroi = historicalRatios ? generalProjectedGmroi(ratioInputs, historicalRatios, coverage) : null;
+  const gmroi = historicalRatios ? (runtime?.identity.model === 'hybrid'
+    ? generalProjectedGmroi(ratioInputs, historicalRatios, coverage, 'hybrid')
+    : generalProjectedGmroi(ratioInputs, historicalRatios, coverage)) : null;
   const ratioCell = (id: string, month: number): MonthlyValueCell | null => {
     const indicator = id === 'coverage-days' ? coverage?.find(r=>r.month===month)?.indicator : gmroi?.find(r => r.month === month)?.indicator;
     if (!indicator) return null;

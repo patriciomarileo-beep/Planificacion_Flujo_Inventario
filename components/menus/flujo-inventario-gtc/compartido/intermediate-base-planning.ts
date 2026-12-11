@@ -1,17 +1,19 @@
 import { selectV2CommercialMonths } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
 import type { ToolboxSalesResponse } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
-import { distributeIntermediateCommercial, selectIntermediateCommercialReference, OCTOBER_AGGREGATE_REAL_POLICY } from './intermediate-commercial-distribution';
-import type { CommercialProjectionDecision, JointCommercialDistribution } from './intermediate-commercial-distribution';
+import { distributeIntermediateCommercial, selectIntermediateCommercialReference, OCTOBER_AGGREGATE_REAL_POLICY, HYBRID_MONTHLY_REAL_POLICY } from './intermediate-commercial-distribution';
+import type { CommercialProjectionDecision, JointCommercialDistribution, HybridAggregateActual } from './intermediate-commercial-distribution';
 import { validateObservedPlanningSnapshot } from './observed-inventory-planning';
 import type { ObservedPlanningSnapshot } from './observed-inventory-planning';
 import { authorizedMeanReceiptMonth } from './intermediate-receipt-anchor';
 import type { ReceiptScenarioAnchor } from './intermediate-receipt-anchor';
 import type { SegmentCommercial } from './segment-reconstruction-2026';
 import { COMMERCIAL_COVERAGE_METHOD } from './intermediate-commercial-coverage';
+import { hybridReceiptBase } from './planning-hybrid-receipts';
 import { inventoryMoney } from './inventory-distribution-money';
 
 export const BASE_PLANNING_POLICY = 'september-2026-prospective-minimum-v1';
 export const ALIGNED_BASE_COMMERCIAL_POLICY = BASE_PLANNING_POLICY + ':' + COMMERCIAL_COVERAGE_METHOD + ':' + OCTOBER_AGGREGATE_REAL_POLICY;
+export const HYBRID_BASE_COMMERCIAL_POLICY = BASE_PLANNING_POLICY + ':' + COMMERCIAL_COVERAGE_METHOD + ':' + HYBRID_MONTHLY_REAL_POLICY;
 export const BASE_PLANNING_NOTICE = 'Planificación base · Proyección octubre–diciembre 2026';
 const table = 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_TBX_VENTA_TRX_INV_ERP_CL';
 const id = (r: SegmentCommercial) => JSON.stringify([r.gender, r.type]);
@@ -55,8 +57,31 @@ export function octoberProspectiveCommercial(s: ObservedPlanningSnapshot): Comme
         return { ...empty, reason: 'Proyección de octubre no disponible: ' + (error instanceof Error ? error.message : 'Insumos incompatibles.') };
     }
 }
+/** Hybrid only: the monthly parent owns its sale/cost pair. GT attribution remains the existing estimator. */
+function hybridMonthlyCommercial(s: ObservedPlanningSnapshot, t: ToolboxSalesResponse,
+    options: { recoverCoverage?: boolean; alignOctoberActual?: boolean }): JointCommercialDistribution {
+    const reference = distributeBaseCommercial(hybridReceiptBase(s), t, options);
+    const cutoffMonth = 9 as const, selected = selectV2CommercialMonths(t, s);
+    const decisions: CommercialProjectionDecision[] = reference.months.map(m => {
+        if (m.month <= cutoffMonth) return { month: m.month, sales: m.originalSales, cost: m.originalCost,
+            scenario: m.scenario, origin: m.origin, status: m.mode === 'observed' || m.status !== 'pending' ? 'available' : 'pending',
+            provenance: m.provenance, reason: m.reason };
+        const parent = selected.find(p => p.month === m.month)!;
+        return { ...parent, provenance: parent.origin === 'REAL'
+            ? 'Actualizaci\u00f3n comercial mensual con REAL agregado; desglose GT estimado, no REAL directo por G\u00e9nero/Tipo. ' + parent.provenance
+            : 'Selecci\u00f3n mensual del mismo control Marca/Clase; desglose GT estimado cuando exista pareja compatible. ' + parent.provenance };
+    });
+    const actuals: HybridAggregateActual[] = selected.filter(m => m.month > cutoffMonth && m.status === 'available' && m.origin === 'REAL'
+        && m.scenario === '2026E' && m.sales !== null && m.cost !== null && m.sales >= 0 && m.cost >= 0 && !!m.revision && !!m.executionDate)
+        .map(m => ({ method: HYBRID_MONTHLY_REAL_POLICY, month: m.month, scenario: '2026E' as const, table: t.table,
+            revision: m.revision!, executionDate: m.executionDate!, records: m.records, sales: m.sales!, cost: m.cost! }));
+    return distributeIntermediateCommercial(s, t, { cutoffMonth, revision: HYBRID_BASE_COMMERCIAL_POLICY, decisions, recoverCoverage: options.recoverCoverage,
+        hybridActuals: { model: 'hybrid', snapshotRevision: s.revision, months: actuals }, receiptCommercialReference: reference });
+}
 /** Reuse the monthly source validator and joint allocator; October aggregate REAL requires explicit opt-in. */
 export function distributeBaseCommercial(s: ObservedPlanningSnapshot, t: ToolboxSalesResponse, options: { recoverCoverage?: boolean; alignOctoberActual?: boolean } = {}): JointCommercialDistribution {
+    if (options.alignOctoberActual && s.kind === 'hybrid-inventory-planning-2026' && s.hybridReceipts?.source.identity.model === 'hybrid')
+        return hybridMonthlyCommercial(s, t, options);
     const prospective = { ...t, scenarios: t.scenarios.filter(x => x.scenario === '2026FR') };
     const decisions: CommercialProjectionDecision[] = selectV2CommercialMonths(prospective, s).map(m => m.month === 10
         ? m.status === 'available' && m.executionDate && m.executionDate <= '2026-09-30'

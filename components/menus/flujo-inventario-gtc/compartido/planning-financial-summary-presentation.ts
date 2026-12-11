@@ -13,6 +13,12 @@ export function financialSummaryValue(indicator: PlanningFinancialSummaryIndicat
   return value !== 0 && text === zero ? (value < 0 ? '≈ -' : '≈ ') + zero : text;
 }
 export function financialSummarySubtitle(indicator: PlanningFinancialSummaryIndicator, summary: PlanningFinancialSummary): string {
+  if (summary.presentation === 'historical') {
+    const c = indicator.coverage;
+    return indicator.state !== 'available' ? 'Insumos compatibles pendientes'
+      : (c?.state === 'complete' ? 'Período completo' : 'Acumulado parcial')
+        + ' · ' + (c?.months.length ?? 0) + '/' + (c?.expectedMonths.length ?? 12) + ' meses · Hipótesis CLP';
+  }
   if (indicator.state !== 'available') return indicator.state === 'loading' ? 'Consultando las fuentes del contexto'
     : indicator.state === 'pending' ? 'Información anual insuficiente' : indicator.state === 'not-calculable' ? 'Sin resultado calculable'
       : 'Consulta el motivo en Procedencia';

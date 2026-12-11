@@ -2,6 +2,7 @@ import { createIntermediatePlanningAdapter } from './intermediate-planning-adapt
 import { intermediateCommercialGmroi, COMMERCIAL_GMROI_FORMULA } from './intermediate-commercial-gmroi';
 import { intermediateCoverageDays } from './planning-coverage-adapter';
 import { partialPlanningFinancialDays } from './partial-planning-financial-days';
+import { hybridIndicatorSnapshot } from './planning-hybrid-indicator-inputs';
 import { calculatePlanningFinancialDays, PLANNING_FINANCIAL_DAYS_FORMULA } from './planning-financial-days';
 import { PLANNING_COVERAGE_DAYS_FORMULA } from '../../flujo-inventario/compartido/planning-coverage-days';
 import { intermediateSalesVariation } from './intermediate-sales-variation';
@@ -70,6 +71,7 @@ export function computeScenarioIndicators(s:PlanningScenario,source:ScenarioIndi
     const targets=intermediateInventoryTargets(snapshot,c,d,filters,undefined,source.now);
     const partial=scope.kind==='gender'&&scope.gender==='MUJER'&&d.months.some(m=>m.rows.some(r=>r.gender==='MUJER'&&r.state!=='provisional'))
       ?partialPlanningFinancialDays(filters,d,{snapshot,commercial:c,now:source.now}):null;
+    const partialCache=new Map<number,typeof partial>([[12,partial]]);
     const readCell=(id:string,month:number)=>{const p=view.rows.find(r=>r.id===id)?.cells[month-1];return p?.kind==='value'?p.value??null:null;};
     for(const period of indicatorPeriods()){
       const end=period.kind==='month'?period.month:period.period===1?6:12;
@@ -90,19 +92,24 @@ export function computeScenarioIndicators(s:PlanningScenario,source:ScenarioIndi
           const p=view.indicator(id,fullPeriod)!;
           cell=structuredClone(p.cell);partialState=p.partial;provisionalState=p.provisional;
           if(id==='financial-days'){
-            const series=end>9&&partial?.ready?partial.series:member.months.map(m=>({year:2026,month:m.month,
+            let scopedPartial=partial;
+            if(partial&&hybridIndicatorSnapshot(snapshot)&&end>9){
+              if(!partialCache.has(end))partialCache.set(end,partialPlanningFinancialDays(filters,d,{snapshot,commercial:c,now:source.now},end));
+              scopedPartial=partialCache.get(end)!;
+            }
+            const series=end>9&&scopedPartial?.ready?scopedPartial.series:member.months.map(m=>({year:2026,month:m.month,
               closing:readCell('closing',m.month),cost:readCell('cost',m.month)??(end<=9&&m.cost===0?0:null)}));
             const info=calculatePlanningFinancialDays(series,2026,end);
-            ids=end>9&&partial?.ready?partial.groupIds:member.months[end-1].financialIds;
+            ids=end>9&&scopedPartial?.ready?scopedPartial.groupIds:member.months[end-1].financialIds;
             audit={formula:PLANNING_FINANCIAL_DAYS_FORMULA,numerator:p.value===null?null:info.closing,denominator:p.value===null?null:info.dailyCost,ids,
               detail:{cumulativeCost:p.value===null?null:info.cumulativeCost,periodDays:info.periodDays,compatibleValue:p.value===null?null:info.value,originalCellPreserved:end<=9}};
           }else if(id==='coverage-days'){
             const info=coverage?.indicators[end-1];
-            ids=coverage?.ids??[];
+            ids=coverage?.memberships?.[end-1].groupIds??coverage?.ids??[];
             audit={formula:PLANNING_COVERAGE_DAYS_FORMULA,numerator:info?.closing??null,denominator:info?.dailyCost??null,ids,
               detail:{futureCost:info?.futureCost??null,excludedClosingMonth:end,windowMonths:12,annualDays:360,issue:coverage?.issue??null}};
           }else if(id==='gmroi'){
-            const info=gmroi?.indicators[end-1];ids=gmroi?.groupIds??[];
+            const info=gmroi?.indicators[end-1];ids=gmroi?.memberships?.[end-1].groupIds??gmroi?.groupIds??[];
             audit={formula:COMMERCIAL_GMROI_FORMULA,numerator:info?.annualizedMargin??null,denominator:info?.averageStock??null,ids,
               detail:{cumulativeMargin:info?.cumulativeMargin??null,cumulativeStock:info?.cumulativeStock??null,issue:gmroi?.issue??null,reason:info?.reason??null}};
           }else{

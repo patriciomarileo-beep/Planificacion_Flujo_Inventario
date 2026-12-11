@@ -40,7 +40,7 @@ import { useCollectionPlanning } from '../compartido/use-collection-planning';
 import type { CommercialPhase } from '../compartido/planning-source-adapter';
 import type { CollectionPlanningConnection } from '../compartido/use-collection-planning';
 import { gtcLabel } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
-import { planningFetch, planningDataCache } from '../compartido/planning-data-cache';
+import { usePlanningDataCache } from '../compartido/planning-data-cache-context';
 import { PlanningFinancialSummary } from '../compartido/planning-financial-summary';
 import { PlanningSheetNavigation } from '../compartido/planning-sheet-header';
 import headerStyles from '../compartido/planning-sheet-header.module.css';
@@ -88,6 +88,7 @@ const numericOverrides = (raw: Record<string, string>): Record<string, number> =
 );
 
 export function ProyeccionesFlujoInventario({ active, navigation, navigationAdvanced, showPlanningSheet = true, brand, className, historicalYears, selectedYear, catalogLoading, catalogError, view, onEditsChange, onReceiptScenarioChange, collection, scenarioCatalog, scenarioObservedCache }: Props) {
+  const planningDataCache=usePlanningDataCache(),planningFetch=planningDataCache.fetch;
   const scenarioRuntime=usePlanningScenarioRuntime();
   const experimental=!!scenarioRuntime?.enabled&&selectedYear===2026&&!collection;
   const ownScenarioCache=useMemo(()=>createObservedPlanningCache(),[]);
@@ -166,7 +167,7 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [active, brand, className, yearsKey, loadedKey, queryKey]);
+  }, [active, brand, className, yearsKey, loadedKey, queryKey,planningFetch]);
 
   const receiptStamps=history.map(r=>r.daysEvidence?.table==='forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO'?Number(r.daysEvidence.version):Number.NaN);
   const receiptSourceModifiedAt=receiptStamps.length&&receiptStamps.every(v=>Number.isFinite(v)&&v>0&&Number.isFinite(new Date(v).getTime()))&&new Set(receiptStamps).size===1

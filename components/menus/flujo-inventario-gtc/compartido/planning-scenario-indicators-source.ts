@@ -23,7 +23,7 @@ export async function attachPlanningScenarioIndicators(original:FrozenPlanningSc
   scenarioAssert(!input.accounting||input.accounting.year===2026,'indicator-accounting','Referencia contable fuera de 2026.');
   scenarioAssert(!input.reference||input.reference.year===2025,'indicator-reference','La comparación general requiere 2025; no hay sustitución automática.');
   const next=structuredClone(original) as PlanningScenario;
-  const horizon=auxiliaryCoverageCosts(next.inventory!.source.snapshot,next.originals.commercial,input.budget,input.now);
+  const horizon=auxiliaryCoverageCosts(next.inventory!.source.snapshot,next.originals.commercial!,input.budget,input.now);
   const source:ScenarioIndicatorSource={catalog:structuredClone(input.catalog),budget:structuredClone(input.budget),
     accounting:structuredClone(input.accounting),reference:structuredClone(input.reference),horizon,now:input.now};
   const originals=computeScenarioIndicators(next,source,true);

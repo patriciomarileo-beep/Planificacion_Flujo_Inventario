@@ -16,7 +16,8 @@ const abbreviated = new Intl.NumberFormat('es-CL', { notation: 'compact', maximu
 const axisFormat = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 6 });
 const label = (value: number) => Math.abs(value) >= 10000 ? abbreviated.format(value) : compact.format(value);
 
-function MonthlyChart({ rows, year, kind }: { rows: PlanningChartMonth[]; year: number; kind: 'stock' | 'movements' }) {
+function MonthlyChart({ rows, year, kind, historical = false }: { rows: PlanningChartMonth[]; year: number; kind: 'stock' | 'movements'; historical?: boolean }) {
+  const metricNames = historical ? { ...names, receipts: 'Ingresos históricos' } : names;
   const headingId = useId();
   const gradientId = useId();
   const valuesId = useId();
@@ -44,12 +45,12 @@ function MonthlyChart({ rows, year, kind }: { rows: PlanningChartMonth[]; year: 
   };
   return <section className={styles.band} aria-labelledby={headingId} data-planning-chart={kind} data-chart-year={year}>
     <div className={styles.sectionHeading}>
-      <div><h3 id={headingId}>{kind === 'stock' ? 'Stock final proyectado' : 'Ingresos previstos y salidas a costo'} · {year}</h3>
-        <p>Enero a diciembre · Millones de pesos chilenos (MM CLP)</p></div>
+      <div><h3 id={headingId}>{historical ? kind === 'stock' ? 'Stock final histórico' : 'Ingresos y salidas a costo históricos' : kind === 'stock' ? 'Stock final proyectado' : 'Ingresos previstos y salidas a costo'} · {year}</h3>
+        <p>Enero a diciembre · Millones de pesos chilenos (MM CLP){historical && ' · Hipótesis CLP; períodos incompatibles excluidos'}</p></div>
       <span className={styles.planningChartYear}>{year} · 12 meses</span>
     </div>
     <div className={styles.planningChartCard}>
-      <div className={styles.planningChartLegend}>{metrics.map(metric => <span key={metric}><i style={{ background: colors[metric] }} />{names[metric]}</span>)}</div>
+      <div className={styles.planningChartLegend}>{metrics.map(metric => <span key={metric}><i style={{ background: colors[metric] }} />{metricNames[metric]}</span>)}</div>
       {!hasData && <p className={styles.planningChartEmpty}>Sin valores de {kind === 'stock' ? 'stock final' : 'movimientos'} disponibles para {year}.</p>}
       <div className={styles.planningChartScroll} role="region" aria-label={`Gráfico mensual ${kind === 'stock' ? 'de stock' : 'de movimientos'} ${year}`} tabIndex={0}>
         <svg ref={svgRef} viewBox={`0 0 1120 ${bottom + 48}`} className={styles.planningChartSvg} role="group" aria-label={`Enero a diciembre ${year}, importes en MM CLP`}>
@@ -83,20 +84,20 @@ function MonthlyChart({ rows, year, kind }: { rows: PlanningChartMonth[]; year: 
             <text x={x(row.month)} y={bottom + 36} textAnchor="middle" className={activeMonth === row.month ? styles.planningChartActiveAxis : styles.planningChartAxis}>{MONTHS[row.month - 1]}</text>
             <rect data-chart-month={row.month} x={x(row.month) - columnWidth / 2} y={top - 24} width={columnWidth} height={bottom - top + 68}
               className={styles.chartHit} role="button" tabIndex={0} aria-pressed={activeMonth === row.month}
-              aria-label={`${MONTHS[row.month - 1]} ${year}: ${metrics.map(metric => `${names[metric]} ${money(row[metric])}${row[metric] === null ? '' : ' MM CLP'}`).join('; ')}`}
+              aria-label={`${MONTHS[row.month - 1]} ${year}: ${metrics.map(metric => `${metricNames[metric]} ${money(row[metric])}${row[metric] === null ? '' : ' MM CLP'}`).join('; ')}`}
               onPointerEnter={() => setActiveMonth(row.month)} onPointerDown={() => setActiveMonth(row.month)} onFocus={() => setActiveMonth(row.month)} onKeyDown={event => navigate(event, row.month)} />
           </g>)}
         </svg>
       </div>
       <div className={styles.planningChartReadout} role="status" aria-live="polite" aria-atomic="true">
         <strong>{MONTHS[active.month - 1]} {year}</strong>
-        {metrics.map(metric => <div key={metric}><span><i style={{ background: colors[metric] }} />{names[metric]}</span><b>{money(active[metric])}{active[metric] !== null && <small> MM CLP</small>}</b></div>)}
+        {metrics.map(metric => <div key={metric}><span><i style={{ background: colors[metric] }} />{metricNames[metric]}</span><b>{money(active[metric])}{active[metric] !== null && <small> MM CLP</small>}</b></div>)}
       </div>
       <div className={styles.planningChartFooter}><span>Selecciona un mes para consultar sus valores.</span>
         <button type="button" aria-expanded={showValues} aria-controls={valuesId} onClick={() => setShowValues(current => !current)}>{showValues ? 'Ocultar' : 'Ver'} valores mensuales</button></div>
       {showValues && <div id={valuesId} className={styles.tableScroll}><table className={styles.planningChartTable}>
         <caption className={styles.srOnly}>Valores mensuales {year} en MM CLP</caption>
-        <thead><tr><th scope="col">Mes</th>{metrics.map(metric => <th key={metric} scope="col">{names[metric]}</th>)}</tr></thead>
+        <thead><tr><th scope="col">Mes</th>{metrics.map(metric => <th key={metric} scope="col">{metricNames[metric]}</th>)}</tr></thead>
         <tbody>{rows.map(row => <tr key={row.month}><th scope="row">{MONTHS[row.month - 1]} {year}</th>{metrics.map(metric => <td key={metric}>{money(row[metric])}</td>)}</tr>)}</tbody>
       </table></div>}
       {rows.some(row => metrics.some(metric => row[metric] === null)) && <p className={styles.planningChartNote}>— Mes con datos pendientes. Cada indicador muestra los valores disponibles.</p>}
@@ -104,10 +105,10 @@ function MonthlyChart({ rows, year, kind }: { rows: PlanningChartMonth[]; year: 
   </section>;
 }
 
-export function PlanningCharts({ rows, year }: { rows: readonly PlanningChartMonth[]; year: number }) {
+export function PlanningCharts({ rows, year, historical = false }: { rows: readonly PlanningChartMonth[]; year: number; historical?: boolean }) {
   const calendar = planningChartMonths(rows, year);
   return <div className={styles.panelStack}>
-    <MonthlyChart key={`stock-${year}`} rows={calendar} year={year} kind="stock" />
-    <MonthlyChart key={`movements-${year}`} rows={calendar} year={year} kind="movements" />
+    <MonthlyChart key={`stock-${year}`} rows={calendar} year={year} kind="stock" historical={historical} />
+    <MonthlyChart key={`movements-${year}`} rows={calendar} year={year} kind="movements" historical={historical} />
   </div>;
 }

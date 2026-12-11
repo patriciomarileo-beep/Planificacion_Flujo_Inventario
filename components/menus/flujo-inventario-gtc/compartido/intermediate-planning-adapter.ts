@@ -12,6 +12,7 @@ import { presentPlanningBusinessRows } from './planning-business-presentation';
 import { intermediateBusinessRows } from './intermediate-business-presentation';
 import type { IntermediateBusinessPresentation } from './intermediate-business-session';
 import { observedPlanningHistory, validateObservedPlanningSnapshot, validateImmutableObservedPlanningSnapshot } from './observed-inventory-planning';
+import { hybridReceiptRows } from './planning-hybrid-receipts';
 import { selectedIntermediateCommercial } from './intermediate-commercial-distribution';
 import { intermediateInventoryTargets } from './intermediate-inventory-target';
 import { presentIntermediateInventoryNeeds } from './intermediate-planning-needs';
@@ -19,6 +20,7 @@ import { presentIntermediateSalesComparison } from './intermediate-sales-compari
 import type { IntermediateSalesComparison } from './intermediate-sales-comparison';
 import type { IntermediateInventoryNeeds } from './intermediate-planning-needs';
 import { partialPlanningFinancialDays } from './partial-planning-financial-days';
+import { hybridIndicatorSnapshot } from './planning-hybrid-indicator-inputs';
 import { calculateAnnual, calculateSemester } from './semester-totals';
 import type { IntermediateReadState } from './intermediate-planning-rows';
 import type { IntermediateCommercialPresentation } from './intermediate-commercial-presentation';
@@ -155,10 +157,11 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
     const key = JSON.stringify(scope), held = cache.get(key);
     if (held) return held;
     const data = s ? observedPlanningHistory(s, scope) : null;
-    const rows = assembleIntermediatePlanningRows({ ...input, scope, data, now: clock(),
-      ...(input.includeBusinessDetails?{disclosures:{sales:true,margin:true,cost:true,toggle:()=>{}}}: {}) });
+    const rows = hybridReceiptRows(s,assembleIntermediatePlanningRows({ ...input, scope, data, now: clock(),
+      ...(input.includeBusinessDetails?{disclosures:{sales:true,margin:true,cost:true,toggle:()=>{}}}: {}) }),scope);
     // Metadata is lazy: the sheet pipeline above remains the only source of cell values.
     let detail: ReturnType<typeof describe> | undefined;
+    const partialDaysCache=new Map<number,ReturnType<typeof partialPlanningFinancialDays>>();
     let targets: ReturnType<typeof intermediateInventoryTargets> | undefined;
     const needsCache = new Map<string, IntermediateInventoryNeeds>();
     const comparisonsCache = new Map<string, IntermediateSalesComparison>();
@@ -173,6 +176,11 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
     }
     const universe = (id: string, months: number[], end: number): IntermediateIndicatorUniverse => {
       detail ??= describe();
+      let partialDays=detail.partialDays;
+      if(id==='financial-days'&&hybridIndicatorSnapshot(s)&&end>9&&d&&scope.type===GTC_ALL&&scope.gender===gtcValue('MUJER')){
+        if(!partialDaysCache.has(end))partialDaysCache.set(end,partialPlanningFinancialDays(scope,d,{snapshot:s,commercial:c,now:clock()},end));
+        partialDays=partialDaysCache.get(end)!;
+      }
       let basis: IntermediateIndicatorUniverse['basis'] = 'financial';
       const selected = selectedIds(scope);
       const membersByMonth = months.map(month => {
@@ -181,10 +189,10 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
           basis = 'comparable-sales';
           ids = (detail!.variation?.months.find(p => p.month === month)?.comparableTypes ?? [])
             .map(type => JSON.stringify([JSON.parse(scope.gender), type]));
-        } else if (id === 'gmroi' || id === 'coverage-days' || id === 'financial-days' && end > 9 && detail!.partialDays?.ready) {
+        } else if (id === 'gmroi' || id === 'coverage-days' || id === 'financial-days' && end > 9 && (partialDays?.ready||hybridIndicatorSnapshot(s)&&partialDays)) {
           basis = 'fixed-financial';
-          ids = id === 'gmroi' ? detail!.gmroi?.groupIds ?? [] : id === 'coverage-days'
-            ? detail!.coverage?.ids ?? [] : detail!.partialDays?.groupIds ?? [];
+          ids = id === 'gmroi' ? detail!.gmroi?.memberships?.[end-1].groupIds??detail!.gmroi?.groupIds??[] : id === 'coverage-days'
+            ? detail!.coverage?.memberships?.[end-1].groupIds??detail!.coverage?.ids??[] : partialDays?.groupIds??[];
         } else if (['sales', 'margin', 'cost'].includes(id)) {
           basis = 'commercial';
           if (month > 9 && c) {

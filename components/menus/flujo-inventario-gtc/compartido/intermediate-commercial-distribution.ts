@@ -9,6 +9,12 @@ import type { ObservedPlanningSnapshot } from './observed-inventory-planning';
 import type { SegmentCommercial } from './segment-reconstruction-2026';
 import type { GtcHistoryFilters } from './gtc-history-model';
 export const INTERMEDIATE_COMMERCIAL_METHOD = 'monthly-joint-sales-cost-v1';
+export const HYBRID_MONTHLY_REAL_POLICY = 'hybrid-monthly-aggregate-real-estimated-gt-v1';
+export interface HybridAggregateActual {
+    method: typeof HYBRID_MONTHLY_REAL_POLICY; month: number; scenario: '2026E';
+    table: string; revision: string; executionDate: string; records: number; sales: number; cost: number;
+}
+export interface HybridMonthlyActuals { model: 'hybrid'; snapshotRevision: string; months: HybridAggregateActual[] }
 export const OCTOBER_AGGREGATE_REAL_POLICY = 'october-aggregate-real-estimated-gt-v1';
 export interface EstimatedAggregateActual {
     method: typeof OCTOBER_AGGREGATE_REAL_POLICY; month: 10; scenario: '2026E';
@@ -61,7 +67,7 @@ export interface JointCommercialDistribution {
     className: string;
     year: 2026;
     revision: string;
-    projection?: { cutoffMonth: 9; policy: string; aggregateActual?: EstimatedAggregateActual };
+    projection?: { cutoffMonth: 9; policy: string; aggregateActual?: EstimatedAggregateActual; hybridActuals?: HybridMonthlyActuals; receiptCommercialReference?: JointCommercialDistribution };
     months: JointCommercialMonth[];
 }
 const id = (gender: string | null, type: string | null) => JSON.stringify([gender, type]);
@@ -109,9 +115,39 @@ export interface CommercialProjectionDecision {
     month: number; sales: number | null; cost: number | null; status: 'available' | 'pending';
     scenario: string | null; origin: string | null; provenance: string; reason: string;
 }
-export interface CommercialProjectionPolicy { cutoffMonth: 9; revision: string; decisions: CommercialProjectionDecision[]; recoverCoverage?: boolean; aggregateActual?: EstimatedAggregateActual }
-/** Permit only an explicitly selected October aggregate, never observed GT or later REAL months. */
+export interface CommercialProjectionPolicy { cutoffMonth: 9; revision: string; decisions: CommercialProjectionDecision[]; recoverCoverage?: boolean; aggregateActual?: EstimatedAggregateActual; hybridActuals?: HybridMonthlyActuals; receiptCommercialReference?: JointCommercialDistribution }
+/** A Hybrid proof is bound to its own effective snapshot, context and commercial policy. */
+export function compatibleHybridCommercialProjection(c: JointCommercialDistribution): boolean {
+    try {
+        const h = c.projection?.hybridActuals, r = JSON.parse(c.revision) as unknown[];
+        return !!h && h.model === 'hybrid' && c.year === 2026 && c.projection?.cutoffMonth === 9
+            && ['hybrid-current-direct-receipts-v1', 'hybrid-current-direct-stocks-v1'].includes(String(JSON.parse(h.snapshotRevision)[0]))
+            && r[0] === INTERMEDIATE_COMMERCIAL_METHOD && r[1] === c.brand && r[2] === c.className && r[3] === c.year
+            && r[4] === h.snapshotRevision && r.at(-1) === c.projection.policy
+            && c.projection.policy.endsWith(':' + HYBRID_MONTHLY_REAL_POLICY);
+    } catch { return false; }
+}
+/** REAL stays estimated at GT: the legacy October proof or a source-bound Hybrid monthly proof is required. */
 export function compatibleEstimatedAggregateActual(c: JointCommercialDistribution, m: JointCommercialMonth): boolean {
+    const hybrid = c.projection?.hybridActuals;
+    if (hybrid) {
+        try {
+            const revision = JSON.parse(c.revision) as unknown[];
+            const scenarios = revision[6] as Array<[string, string]>, matches = hybrid.months.filter(a => a.month === m.month), a = matches[0];
+            return compatibleHybridCommercialProjection(c)
+                && new Set(hybrid.months.map(a => a.month)).size === hybrid.months.length && matches.length === 1
+                && a.method === HYBRID_MONTHLY_REAL_POLICY && Number.isInteger(a.month) && a.month > c.projection!.cutoffMonth && a.month <= 12
+                && m.mode === 'estimated' && m.origin === 'REAL' && m.scenario === '2026E' && a.scenario === m.scenario
+                && a.table === 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_CONSOLIDADA_TOOLBOX_CL'
+                && revision[5] === a.revision && typeof JSON.parse(a.revision).toolbox === 'string' && !!JSON.parse(a.revision).toolbox
+                && /^\d{4}-\d{2}-\d{2}$/.test(a.executionDate) && Number.isFinite(Date.parse(a.executionDate))
+                && scenarios.filter(r => r[0] === '2026E' && r[1] === a.executionDate).length === 1
+                && scenarios.filter(r => r[0] === '2026FR').every(r => r[1] === a.executionDate)
+                && Number.isSafeInteger(a.records) && a.records > 0 && finite(a.sales) && finite(a.cost) && a.sales >= 0 && a.cost >= 0
+                && m.originalSales === a.sales && m.originalCost === a.cost
+                && m.sales !== null && m.cost !== null && inventoryUnits(m.sales, 9) === q(a.sales) && inventoryUnits(m.cost, 9) === q(a.cost);
+        } catch { return false; }
+    }
     const a = c.projection?.aggregateActual;
     try {
         const revision = JSON.parse(c.revision) as unknown[];
@@ -202,7 +238,7 @@ export function distributeIntermediateCommercial(s: ObservedPlanningSnapshot, t:
                 + d.provenance + ' Referencia mensual conjunta ' + d.month + '/' + referenceYear + ' · ' + s.sources.commercial.table + ' · versión ' + s.sources.commercial.version
                 + '. Participaciones de venta y costo separadas; márgenes calculados, no margen común. ' + (recovery ? 'Cobertura ampliada mediante evidencia propia o comparables del mismo Tipo; se renormaliza conjuntamente el universo, incluidos los grupos previos. ' : '') + reason };
     });
-    return { brand: s.brand, className: s.className, year: 2026, revision, ...(projection ? { projection: { cutoffMonth: projection.cutoffMonth, policy: projection.revision, ...(projection.aggregateActual ? { aggregateActual: projection.aggregateActual } : {}) } } : {}), months };
+    return { brand: s.brand, className: s.className, year: 2026, revision, ...(projection ? { projection: { cutoffMonth: projection.cutoffMonth, policy: projection.revision, ...(projection.aggregateActual ? { aggregateActual: projection.aggregateActual } : {}), ...(projection.hybridActuals ? { hybridActuals: projection.hybridActuals } : {}), ...(projection.receiptCommercialReference ? { receiptCommercialReference: projection.receiptCommercialReference } : {}) } } : {}), months };
 }
 export function createIntermediateCommercialCache() {
     const cache = new Map<string, JointCommercialDistribution>();

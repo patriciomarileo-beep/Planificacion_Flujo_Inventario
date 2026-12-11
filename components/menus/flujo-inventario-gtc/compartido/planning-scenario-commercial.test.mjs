@@ -286,3 +286,70 @@ test('zero sale is available while its margin is not calculable, and an empty ma
   s=f.success(f.editing.cancelPlanningScenarioCellEdit(s,f.token(s)));
   assert.equal(s.draft.candidate,before);
 });
+
+
+// Controlled contract gaps: parent Toolbox data remain available while GT projection is pending.
+function pendingGtWithKnownParent(month) {
+  const input=syntheticCommercialInput(),frame=input.commercial.months.find(m=>m.month===month);
+  Object.assign(frame,{mode:'unavailable',status:'pending',sales:null,cost:null,originalSales:null,originalCost:null,
+    unassignedSales:null,unassignedCost:null,reason:'Controlled missing prospective GT reference'});
+  frame.allocations=frame.allocations.map(g=>({...g,sales:null,cost:null}));
+  const read=input.readScope;
+  input.readScope=scope=>{
+    const view=read(scope);
+    return {...view,indicator(id,period){
+      const original=view.indicator(id,period);
+      const includes=period.kind==='month'?period.month===month:period.period==='year'||(period.period===1?month<=6:month>=7);
+      if(!includes||!['sales','cost','margin'].includes(id))return original;
+      return {...original,value:null,partial:true,availability:'unavailable',cell:{...original.cell,value:null},
+        universe:{...original.universe,includedIds:[],membersByMonth:original.universe.membersByMonth.map(m=>({...m,ids:[]}))}};
+    }};
+  };
+  return input;
+}
+function generalCellReference(raw,input,month,cost) {
+  return {context:input.context,sourceIdentity:raw.sourceIdentity,toolboxRevision:input.revisions.toolbox,
+    snapshotRevision:input.revisions.snapshot,revision:'controlled-same-source-general-cell',
+    months:[{month,sales:raw.months.find(m=>m.month===month).general.original,cost,partial:true,
+      provenance:'General cell from the same selected monthly Toolbox pair; never a historical cost proxy'}]};
+}
+for(const month of [10,11,12])test('Step 4.2: validated parent cost survives a pending GT projection in month '+month,async()=>{
+  const {selectV2CommercialMonths}=await import('../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2.ts');
+  const input=pendingGtWithKnownParent(month),before=sourceBytes(input),choice=selectV2CommercialMonths(input.totals,input.context).find(m=>m.month===month);
+  assert.equal(choice.status,'available');assert.notEqual(choice.cost,null);
+  const raw=await f.original(input),ref=generalCellReference(raw,input,month,choice.cost);
+  const s=await attachPlanningScenarioCommercial(raw,input,null,ref),m=s.commerce.months.find(m=>m.month===month);
+  assert.equal(m.general.cost,choice.cost);assert.equal(m.general.sales,choice.sales);
+  assert(m.groups.every(g=>g.cost===null&&g.sales===null));assert.equal(s.months.find(m=>m.month===month).editable,false);
+  assert.equal(sourceBytes(input),before);assert.equal(s.version,0);assert.equal(s.operations.length,0);
+});
+
+test('Step 4.2: available monthly Toolbox cost is usable without any supplied historical reference',async()=>{
+  const input=pendingGtWithKnownParent(12),raw=await f.original(input);
+  const {selectV2CommercialMonths}=await import('../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2.ts');
+  const expected=selectV2CommercialMonths(input.totals,input.context).find(m=>m.month===12).cost;
+  const s=await attachPlanningScenarioCommercial(raw,input);
+  assert.equal(s.commerce.months.find(m=>m.month===12).general.cost,expected);
+});
+
+test('Step 4.2: an actually missing future cost cannot be replaced by a historical/general amount',async()=>{
+  const input=pendingGtWithKnownParent(12),sourceCost=-input.totals.scenarios.find(s=>s.scenario==='2026FR').months.find(m=>m.month===12).cost;
+  for(const scenario of input.totals.scenarios)for(const m of scenario.months.filter(m=>m.month===12))Object.assign(m,{cost:null,realCost:null,nullCostRecords:1});
+  const raw=await f.original(input),reference=generalCellReference(raw,input,12,sourceCost);
+  await assert.rejects(()=>attachPlanningScenarioCommercial(raw,input,null,reference),e=>e.code==='general-horizon-reference');
+});
+
+test('Step 4.2: a supplied future amount differing from the selected source still rejects atomically',async()=>{
+  const input=pendingGtWithKnownParent(12),raw=await f.original(input),cost=-input.totals.scenarios.find(s=>s.scenario==='2026FR').months.find(m=>m.month===12).cost;
+  const ref=generalCellReference(raw,input,12,cost+0.000000001);
+  await assert.rejects(()=>attachPlanningScenarioCommercial(raw,input,null,ref),e=>e.code==='general-cost-reference');
+  assert.equal(raw.commerce,undefined);assert.equal(raw.version,0);
+});
+
+test('Step 4.2: context, source revision and parent sales remain mandatory with pending GT',async()=>{
+  const input=pendingGtWithKnownParent(12),raw=await f.original(input),cost=-input.totals.scenarios.find(s=>s.scenario==='2026FR').months.find(m=>m.month===12).cost;
+  const ref=generalCellReference(raw,input,12,cost);
+  for(const mutation of [r=>r.toolboxRevision='foreign-cut',r=>r.snapshotRevision='foreign-snapshot',r=>r.context={...r.context,brand:'OTHER'},r=>r.months[0].sales+=1]){
+    const changed=structuredClone(ref);mutation(changed);await assert.rejects(()=>attachPlanningScenarioCommercial(raw,input,null,changed));
+  }
+});

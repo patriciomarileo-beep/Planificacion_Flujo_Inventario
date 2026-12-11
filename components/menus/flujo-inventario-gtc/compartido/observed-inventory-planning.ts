@@ -6,11 +6,18 @@ import { inventoryUnits, quantizeInventorySource } from './inventory-distributio
 import type { GtcHistoryFilters, GtcHistoryResponse, GtcHistoryQueryRow } from './gtc-history-model';
 import type { InventoryStudy } from './observed-inventory-source-adapter';
 import type { SegmentCommercial, SegmentSource } from './segment-reconstruction-2026';
+import { HYBRID_RECEIPTS_METHOD, validateHybridReceiptFrame, hybridReceiptIdentity } from './planning-hybrid-receipts';
+import type { HybridReceiptFrame } from './planning-hybrid-receipts';
+
+import { HYBRID_STOCK_METHOD, hybridStockIdentity, validateHybridStockFrame } from './planning-hybrid-stocks';
+import type { HybridStockFrame } from './planning-hybrid-stocks';
 
 export const OBSERVED_PLANNING_METHOD = 'h4.2c-matched-retrospective-v1';
 export const OBSERVED_PLANNING_SOURCES = ['financial','original','commercial','commercialBusiness'] as const;
 export interface ObservedPlanningSnapshot {
-  schemaVersion:1;kind:'observed-inventory-planning-2026';source:'bigquery';method:typeof OBSERVED_PLANNING_METHOD;
+  schemaVersion:1;kind:'observed-inventory-planning-2026'|'hybrid-inventory-planning-2026';source:'bigquery';method:typeof OBSERVED_PLANNING_METHOD|typeof HYBRID_RECEIPTS_METHOD|typeof HYBRID_STOCK_METHOD;
+  hybridReceipts?:HybridReceiptFrame;
+  hybridStocks?:HybridStockFrame;
   brand:string;className:string;year:2026;revision:string;fetchedAt:string;checkedAt:string;expiresAt:string;
   sources:Record<string,SegmentSource>;
   study:Pick<InventoryStudy,'input'|'reconstruction'|'coverage'|'technical'|'validation'|'financialDiagnostics'|'stockContrasts'>;
@@ -25,6 +32,14 @@ export function observedPlanningKey(scope:Pick<GtcHistoryFilters,'brand'|'classN
 }
 export function observedPlanningRevision(sources:Record<string,SegmentSource>):string {
   return JSON.stringify([OBSERVED_PLANNING_METHOD,...OBSERVED_PLANNING_SOURCES.map(key=>[key,sources[key]?.table,sources[key]?.version])]);
+}
+/** Expected content identity for ordinary originals and the explicitly derived Hybrid frame. */
+export function observedPlanningSnapshotRevision(snapshot:ObservedPlanningSnapshot):string {
+  if(snapshot.kind==='hybrid-inventory-planning-2026'&&snapshot.method===HYBRID_STOCK_METHOD&&snapshot.hybridStocks)
+    return JSON.stringify([HYBRID_STOCK_METHOD,snapshot.hybridStocks.base.revision,hybridStockIdentity(snapshot.hybridStocks.source)]);
+  return snapshot.kind==='hybrid-inventory-planning-2026'&&snapshot.method===HYBRID_RECEIPTS_METHOD&&snapshot.hybridReceipts
+    ?JSON.stringify([HYBRID_RECEIPTS_METHOD,snapshot.hybridReceipts.base.revision,hybridReceiptIdentity(snapshot.hybridReceipts.source)])
+    :observedPlanningRevision(snapshot.sources);
 }
 // Content proofs never authorize a reader or replace its context/revision/freshness checks.
 // Only frozen plain data can retain a proof: a frozen root with mutable children is insufficient.
@@ -55,15 +70,17 @@ function immutableObservedData(value: object, freeze: boolean): boolean {
 export function validateObservedPlanningSnapshot(value:unknown,scope:Pick<GtcHistoryFilters,'brand'|'className'|'year'>,now=Date.now()):ObservedPlanningSnapshot {
   if(!value||typeof value!=='object')throw Error('Respuesta de inventario no disponible.');
   const s=value as ObservedPlanningSnapshot;
-  if(s.schemaVersion!==1||s.kind!=='observed-inventory-planning-2026'||s.source!=='bigquery'||s.method!==OBSERVED_PLANNING_METHOD||s.brand!==scope.brand||s.className!==scope.className||s.year!==2026||scope.year!==2026)
+  const hybrid=s.kind==='hybrid-inventory-planning-2026'&&(s.method===HYBRID_RECEIPTS_METHOD&&!s.hybridStocks||s.method===HYBRID_STOCK_METHOD&&!!s.hybridStocks)&&!!s.hybridReceipts;
+  if(s.schemaVersion!==1||(!hybrid&&(s.kind!=='observed-inventory-planning-2026'||s.method!==OBSERVED_PLANNING_METHOD||!!s.hybridReceipts||!!s.hybridStocks))||s.source!=='bigquery'||s.brand!==scope.brand||s.className!==scope.className||s.year!==2026||scope.year!==2026)
     throw Error('La simulación no corresponde a Marca/Clase/Año.');
   const fetched=Date.parse(s.fetchedAt),checked=Date.parse(s.checkedAt),expires=Date.parse(s.expiresAt);
   if(![fetched,checked,expires].every(Number.isFinite)||fetched>checked||checked>now+60_000||expires<=now||expires>now+600_000)
     throw Error('El corte de inventario está vencido o no tiene una revisión compatible.');
   const names={financial:'TB_PLAN_FLUJO_INVENTARIO',original:'TB_INVENTARIO_HISTORICO',commercial:'TB_TBX_VENTA_TRX_INV_ERP_CL',commercialBusiness:'TB_TBX_VENTA_TRX_INV_ERP_CL'};
   if(!s.sources||OBSERVED_PLANNING_SOURCES.some(key=>s.sources[key]?.table!=='forus-analitica-test-datalake.silver.ft_cl_planificacion_'+names[key]||!Number.isFinite(Date.parse(s.sources[key].version)))
-    ||s.sources.commercial.version!==s.sources.commercialBusiness.version||s.revision!==observedPlanningRevision(s.sources))throw Error('Identidad o versiones de fuentes incompatibles.');
+    ||s.sources.commercial.version!==s.sources.commercialBusiness.version||s.revision!==observedPlanningSnapshotRevision(s))throw Error('Identidad o versiones de fuentes incompatibles.');
   if (validatedImmutableSnapshots.has(s)) return s;
+  if(hybrid){if(s.hybridStocks)validateHybridStockFrame(s,now);else validateHybridReceiptFrame(s,now);}
   validateObservedPlanningContent(s);
   if (Object.isFrozen(s) && immutableObservedData(s, false)) validatedImmutableSnapshots.add(s);
   return s;

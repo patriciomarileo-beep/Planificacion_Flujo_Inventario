@@ -6,6 +6,8 @@ import { inventoryMoney, inventoryUnits } from './inventory-distribution-money';
 import { auditedCommercialAbsence, PROVISIONAL_COMMERCIAL_ZERO_LABEL } from './commercial-source-absence';
 import type { AuditedCommercialZero } from './commercial-source-absence';
 import { allocationWarnings } from './gtc-allocation-model';
+import { hybridIndicatorSnapshot, hybridIndicatorInputs, hybridIndicatorCohort, hybridIndicatorSum } from './planning-hybrid-indicator-inputs';
+import type { HybridIndicatorMembership } from './planning-hybrid-indicator-inputs';
 import type { GtcHistoryFilters } from './gtc-history-model';
 import type { JointCommercialDistribution } from './intermediate-commercial-distribution';
 import type { JointReplenishment } from './intermediate-replenishment';
@@ -16,6 +18,12 @@ export const COMMERCIAL_GMROI_FORMULA = '(SUM(Venta neta - Costo comercial, ener
 export interface CommercialGmroiMonth {
   year: number; month: number; margin: number | null; closing: number | null;
   issues: string[]; provenance: string; provisionalZeros?: readonly AuditedCommercialZero[];
+}
+interface CommercialGmroiResult {
+  count:number; total:number; partial:boolean; groupIds:string[]; series:CommercialGmroiMonth[];
+  indicators:Array<ReturnType<typeof calculateCommercialGmroi>&{monthlyMargin:number|null;provisionalZeros:readonly AuditedCommercialZero[];provenance:string}>;
+  issue:string; revisions:{historical:string|null;commercial:string|null;financial:string|null};
+  memberships?:HybridIndicatorMembership[];
 }
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 /** Same annualization and closing-stock mean as GMROI accounting; no accounting response is fabricated. */
@@ -44,10 +52,39 @@ export function calculateCommercialGmroi(rows: readonly CommercialGmroiMonth[], 
   return { year, month, value, status: value === null ? 'pending' as const : 'provisional' as const,
     cumulativeMargin, annualizedMargin, cumulativeStock, averageStock, missingMargin, missingStock, reason };
 }
+function hybridCommercialGmroi(s:ObservedPlanningSnapshot,c:JointCommercialDistribution|null,d:JointReplenishment|null,scope:GtcHistoryFilters,now:number):CommercialGmroiResult {
+  const memberships:HybridIndicatorMembership[]=[],indicators:CommercialGmroiResult['indicators']=[];
+  let issue='',series:CommercialGmroiMonth[]=[];
+  try {
+    const input=hybridIndicatorInputs(s,c,d,scope,now);
+    for(let end=1;end<=12;end++){
+      const cohort=hybridIndicatorCohort(input.groups,end,g=>Array.from({length:end},(_,i)=>({month:i+1,closing:input.stock(g,i+1),margin:input.margin(g,i+1)})));
+      const member=cohort.membership;memberships.push(member);
+      series=Array.from({length:end},(_,i)=>({year:2026,month:i+1,
+        margin:cohort.members.length?cohort.members.reduce((n,g)=>n+g.value[i].margin.value,0):null,
+        closing:cohort.members.length?hybridIndicatorSum(cohort.members.map(g=>g.value[i].closing)):null,
+        issues:member.excluded,provenance:'Stock efectivo híbrido y margen de las fuentes comerciales originales; mismo conjunto en todo el acumulado.',
+        provisionalZeros:cohort.members.flatMap(g=>g.value[i].margin.zeros)}));
+      const result=calculateCommercialGmroi(series,2026,end);
+      indicators.push({...result,monthlyMargin:series[end-1].margin,provisionalZeros:series.flatMap(r=>r.provisionalZeros??[]),
+        provenance:'GMROI comercial híbrido provisional. '+COMMERCIAL_GMROI_FORMULA+'. Acumulado enero–'+end+'. Universo '+member.groupIds.length+'/'+member.total
+          +' Tipos, fijo dentro de este cálculo: '+member.groupIds.join(', ')+'. '+member.excluded.join(' ')+' Fuente comercial '+s.sources.commercial.table
+          +' · revisión '+s.sources.commercial.version+'. Stock efectivo · revisión '+s.revision+'. No depende de ingresos o cierres posteriores al período. '+input.provenance});
+    }
+  }catch(error){issue=error instanceof Error?error.message:'Fuentes incompatibles.';}
+  if(indicators.length!==12){for(let month=indicators.length+1;month<=12;month++){
+    memberships.push({month,groupIds:[],total:0,partial:true,excluded:[issue]});
+    indicators.push({...calculateCommercialGmroi([],2026,month),monthlyMargin:null,provisionalZeros:[],provenance:issue});
+  }}
+  const last=memberships[11];
+  return {count:last.groupIds.length,total:last.total,partial:last.partial,groupIds:last.groupIds,series,indicators,memberships,issue,
+    revisions:{historical:s.revision,commercial:c?.revision??null,financial:d?.revision??null}};
+}
 /** Fixed-cohort, read-only bridge. Only an independently checked extraction absence permits provisional margin zero. */
 export function intermediateCommercialGmroi(s: ObservedPlanningSnapshot | null, c: JointCommercialDistribution | null,
-  d: JointReplenishment | null, scope: GtcHistoryFilters, now = Date.now()) {
+  d: JointReplenishment | null, scope: GtcHistoryFilters, now = Date.now()):CommercialGmroiResult|null {
   if (scope.year !== 2026 || scope.collection !== GTC_ALL || scope.gender === GTC_ALL) return null;
+  if(s&&hybridIndicatorSnapshot(s))return hybridCommercialGmroi(s,c,d,scope,now);
   let issue = '', selected: Array<{ id: string; gender: string; type: string }> = [], cohort: typeof selected = [];
   let futureReady = false;
   try {
@@ -146,18 +183,19 @@ export function connectIntermediateCommercialGmroi(rows: MonthlyGridRow[], s: Ob
   if (!result) return rows;
   const read = (month: number): MonthlyValueCell => {
     const r = result.indicators[month - 1];
+    const member=result.memberships?.[month-1],partial=member?.partial??result.partial,count=member?.groupIds.length??result.count,total=member?.total??result.total;
     const summary = 'GMROI comercial provisional, pendiente de validación de negocio. Margen = venta neta menos costo comercial. '
       + 'Margen acumulado × 12 / mes, dividido por el promedio de cierres desde enero. '
-      + (result.partial ? 'Subtotal fijo ' + result.count + '/' + result.total + ' Tipos. ' : '')
+      + (partial ? 'Subtotal fijo ' + count + '/' + total + ' Tipos'+(result.memberships?' en el acumulado solicitado. ':'. ') : '')
       + (r.value === null ? r.reason : 'No es el GMROI contable de Marca/Clase.')
       + (r.provisionalZeros.length ? ' ' + [...new Set(r.provisionalZeros.map(p => p.type))].join(', ') + ': ' + PROVISIONAL_COMMERCIAL_ZERO_LABEL + '. No certifica cierre operacional.' : '');
     return { kind: 'value', context: 'segment', value: r.value, unit: 'ratio', focusable: true, emptyLabel: '—',
-      availability: r.value === null ? 'not-connected' : result.partial ? 'partial' : 'provisional',
+      availability: r.value === null ? 'not-connected' : partial ? 'partial' : 'provisional',
       negative: r.value !== null && r.value < 0, warning: summary,
       provenance: r.provenance + ' Margen del mes ' + r.monthlyMargin + ' MM$; acumulado ' + r.cumulativeMargin
         + '; anualizado ' + r.annualizedMargin + '; inventario promedio ' + r.averageStock + ' MM$. ' + r.reason };
   };
-  return rows.map(row => row.id !== 'gmroi' ? row : { ...row, label: 'GMROI comercial', unit: 'Veces · ' + (result.partial ? 'Parcial ' + result.count + '/' + result.total + ' · ' : '') + 'Provisional',
+  return rows.map(row => row.id !== 'gmroi' ? row : { ...row, label: 'GMROI comercial', unit: 'Veces · ' + (!result.memberships&&result.partial ? 'Parcial ' + result.count + '/' + result.total + ' · ' : '') + 'Provisional',
     description: 'Indicador comercial provisional, pendiente de validación de negocio; distinto del GMROI contable general.',
     cells: result.indicators.map(r => read(r.month)),
     periodCells: { 1: { ...read(6), provenance: 'H1: cierre de junio, acumulado enero-junio. ' + read(6).provenance },

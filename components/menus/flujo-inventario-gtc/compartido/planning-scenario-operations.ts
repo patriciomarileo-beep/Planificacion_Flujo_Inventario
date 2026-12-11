@@ -1,3 +1,4 @@
+import { applyTbxScenarioMaterial,updateTbxScenarioFinancial } from './planning-tbx-scenario';
 import { validateScenarioReceiptPlan } from './planning-scenario-receipts-source';
 import { applyScenarioReceiptOperation, validateReceiptDayObjective } from './planning-scenario-receipts';
 import { isScenarioReceiptAction } from './planning-scenario-receipts-model';
@@ -57,6 +58,7 @@ function salesMaterialAction(months: ScenarioMonth[], action: ScenarioAction, id
   return [{ month: m.month, id: point.id }];
 }
 function materialAction(next: PlanningScenario, action: ScenarioAction, id: string): ScenarioAffected[] {
+  if(next.tbx)return applyTbxScenarioMaterial(next,action,id);
   if (action.kind === 'set-business-cost' || action.kind === 'set-business-sales' || action.kind === 'set-business-margin')
     scenarioAssert(action.scope && typeof action.businessId === 'string', 'action', 'La operación por Negocio requiere alcance e identificador original explícitos.');
   let affected: ScenarioAffected[];
@@ -103,7 +105,7 @@ function overlap(a: ScenarioOperation, b: ScenarioOperation): boolean {
 function restoreOperations(next: PlanningScenario, action: ScenarioAction) {
   let restoringCost=action.kind==='restore-cost';
   const heldCommercial=structuredClone(next.commercialProtections);
-  const heldReceipts=structuredClone(next.inventory?.receiptPlan?.protections);
+  const heldReceipts=structuredClone(next.tbx?.receipts.protections??next.inventory?.receiptPlan?.protections);
   const active = next.operations.filter(o => o.active && material(o.command.action));
   if (action.kind === 'restore-all') { active.forEach(o => o.active = false); }
   else if(action.kind==='restore-cost'){
@@ -135,6 +137,7 @@ function restoreOperations(next: PlanningScenario, action: ScenarioAction) {
   next.months = structuredClone(next.originals.months);
   resetScenarioCommercial(next);
   resetScenarioBusinesses(next);
+  if(next.tbx)next.tbx.receipts={budgets:[],targets:[],protections:[],released:[],derivations:[]};
   if(next.inventory)delete next.inventory.receiptPlan;
   updateScenarioInventory(next);updateScenarioIndicators(next);
   for (const operation of active.filter(o => o.active))
@@ -143,8 +146,9 @@ function restoreOperations(next: PlanningScenario, action: ScenarioAction) {
     if(heldCommercial!==undefined)next.commercialProtections=heldCommercial;
     validateCommercialProtections(next);
     if(heldReceipts!==undefined){
-      scenarioAssert(next.inventory?.receiptPlan,'receipt-protection','No se eliminan asignaciones protegidas al restaurar costos.');
-      next.inventory.receiptPlan.protections=heldReceipts;validateScenarioReceiptPlan(next);
+      if(next.tbx){next.tbx.receipts.protections=heldReceipts;validateScenarioReceiptPlan(next);}
+      else {scenarioAssert(next.inventory?.receiptPlan,'receipt-protection','No se eliminan asignaciones protegidas al restaurar costos.');
+      next.inventory.receiptPlan.protections=heldReceipts;validateScenarioReceiptPlan(next);}
     }
   }
 }
@@ -170,7 +174,15 @@ export function applyPlanningScenario(scenario: FrozenPlanningScenario, command:
     }
     scenarioAssert(Number.isSafeInteger(command.expectedVersion) && command.expectedVersion === scenario.version, 'version', 'Versión efectiva incompatible; no se publica una edición obsoleta.');
     scenarioAssert(Number.isSafeInteger(scenario.version + 1), 'version', 'Versión fuera de rango.');
-    const next = structuredClone(scenario) as PlanningScenario;
+    // A registered direct-source packet is deeply immutable. Commands clone only their
+    // working state; originals remain shared and cannot be edited by a reducer.
+    const held=scenario.tbx&&cacheable?{originals:scenario.originals,commerce:scenario.commerce!.originals,packet:scenario.tbx.packet,baseline:scenario.tbx.baseline,funding:scenario.tbx.funding}:null;
+    const next = (held?structuredClone({...scenario,originals:null,commerce:{...scenario.commerce,originals:null},
+      tbx:{...scenario.tbx,packet:null,baseline:null,funding:null,views:[]}}):structuredClone(scenario)) as PlanningScenario;
+    if(held){next.originals=held.originals as PlanningScenario['originals'];next.commerce!.originals=held.commerce as NonNullable<PlanningScenario['commerce']>['originals'];
+      next.tbx!.packet=held.packet as NonNullable<PlanningScenario['tbx']>['packet'];
+      next.tbx!.baseline=held.baseline as NonNullable<PlanningScenario['tbx']>['baseline'];next.tbx!.funding=held.funding as NonNullable<PlanningScenario['tbx']>['funding'];}
+
     const active = material(command.action);
     let affected: ScenarioAffected[] = [];
     if (active) affected = materialAction(next, command.action, command.id);
@@ -186,14 +198,17 @@ export function applyPlanningScenario(scenario: FrozenPlanningScenario, command:
       return point.value.sales !== old.sales || point.value.cost !== old.cost;
     }).map(point => point.month))) ?? [];
     const dirtyMonths = [...new Set([...salesDirty, ...(next.commerce?.dirtyMonths ?? []), ...businessDirty, ...(next.inventory?.receiptPlan?.budgets.map(p=>p.month)??[]),
-      ...(next.inventory?.receiptPlan?.targets.map(p=>p.month)??[])])].sort((a, b) => a - b);
+      ...(next.inventory?.receiptPlan?.targets.map(p=>p.month)??[]),...(next.tbx?.receipts.budgets.map(p=>p.month)??[]),...(next.tbx?.receipts.targets.map(p=>p.month)??[])])].sort((a, b) => a - b);
     next.derived = { state: dirtyMonths.length ? 'pending-recalculation' : 'original-only', dirtyMonths,
       costs: null, margins: null, inventory: null, businesses: null,
       reason: dirtyMonths.length ? 'Ventas efectivas sólo en modo sombra. Costos, márgenes, Negocios y trayectoria financiera pendientes de recálculo compatible; no combinar con resultados originales como un escenario completo.'
         : 'Sin diferencias comerciales efectivas. Los resultados financieros originales permanecen en sus contratos existentes.' };
+    if(next.tbx){updateTbxScenarioFinancial(next);
+      if(isScenarioReceiptAction(command.action))scenarioAssert(next.tbx.funding.publishable,'receipt-budget-conflict',next.tbx.funding.reason);
+    }
     updateScenarioInventory(next);
     updateScenarioIndicators(next);
-    if(isScenarioReceiptAction(command.action))validateReceiptDayObjective(next,command.action as ScenarioReceiptAction);
+    if(!next.tbx&&isScenarioReceiptAction(command.action))validateReceiptDayObjective(next,command.action as ScenarioReceiptAction);
     const result:ScenarioResult=Object.freeze({ok:true,scenario:freezeScenario(next)});
     if(key!==null)computedCommands.set(scenario,{key,result});
     return result;

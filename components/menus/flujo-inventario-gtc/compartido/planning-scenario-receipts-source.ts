@@ -5,7 +5,8 @@ import type { ReceiptAllocationConstraints } from './replenishment-receipt-const
 
 export const receiptScopeKey = (scope: ScenarioScope) => scenarioCanonical(scope);
 export function scenarioReceiptBudget(s: PlanningScenario | FrozenPlanningScenario, month: number) {
-  const manual = s.inventory?.receiptPlan?.budgets.find(p => p.month === month);
+  const manual = (s.tbx?.receipts??s.inventory?.receiptPlan)?.budgets.find(p => p.month === month);
+  if(s.tbx)return manual?.value??(s.tbx.baseline.months.find(p=>p.month===month)?.budget==null?null:String(s.tbx.baseline.months.find(p=>p.month===month)!.budget));
   return manual?.value ?? s.inventory?.originals.distribution.months.find(m => m.month === month)?.budget ?? null;
 }
 export function receiptPlanFingerprint(s: PlanningScenario) {
@@ -39,9 +40,9 @@ export function scenarioReceiptEngineInput(s: PlanningScenario, commercialRevisi
   return { anchor, constraints };
 }
 export function validateScenarioReceiptPlan(s: PlanningScenario) {
-  const plan = s.inventory?.receiptPlan;
+  const plan = s.tbx?.receipts??s.inventory?.receiptPlan;
   if (!plan) return;
-  for (const month of [11, 12]) {
+  for (const month of s.tbx?[9,10,11,12]:[11, 12]) {
     const budget = scenarioReceiptBudget(s, month), selected = plan.targets.filter(p => p.month === month);
     scenarioAssert(budget !== null || !selected.length, 'receipt-budget-pending', 'Presupuesto mensual pendiente.');
     const genders = selected.filter(p => p.scope.kind === 'gender'), types = selected.filter(p => p.scope.kind === 'type');

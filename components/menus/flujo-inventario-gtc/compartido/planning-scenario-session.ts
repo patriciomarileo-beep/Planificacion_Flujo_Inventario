@@ -35,7 +35,7 @@ export function createPlanningScenarioSession(original: FrozenPlanningScenario, 
 }
 export function checkScenarioSessionSources(session: PlanningScenarioSession, current: ScenarioSessionSources | ScenarioDraftToken['sources']): readonly ScenarioIssue[] {
   if (scenarioCanonical(current) === scenarioCanonical(session.sources)) return [];
-  return [{ code: 'source-conflict', reason: 'Cambiaron el contexto, los originales, Toolbox, histórico, catálogo o las dependencias financieras. No se reaplican operaciones automáticamente.' }];
+  return [{ code: 'source-conflict', reason: session.original.tbx?'Cambiaron el modelo, los permisos, el contexto o las revisiones TBX. Se conservan el escenario y el borrador; no se trasladan automáticamente.':'Cambiaron el contexto, los originales, Toolbox, histórico, catálogo o las dependencias financieras. No se reaplican operaciones automáticamente.' }];
 }
 export function checkScenarioDraftToken(session: PlanningScenarioSession, token: ScenarioDraftToken,
   includeDraftVersion = true): readonly ScenarioIssue[] {

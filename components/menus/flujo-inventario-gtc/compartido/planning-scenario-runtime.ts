@@ -1,3 +1,10 @@
+import { createTbxPlanningScenario } from './planning-tbx-scenario';
+import { tbxScenarioView } from './planning-tbx-scenario-presentation';
+import type { TbxInventoryTargetDays } from './planning-tbx-inventory';
+import { deeplyImmutableFinancialData } from './planning-scenario-financial-integrity';
+import { captureTbxFinancialOriginals, bindTbxFinancialOriginals, assertTbxOriginalValidity } from './planning-tbx-originals';
+import type { TbxFinancialOriginals } from './planning-tbx-originals';
+import type { PlanningTbxBundle } from './planning-tbx-model';
 import type { PlanningHistoricalPackage } from './planning-data-model';
 import { CURRENT_PLANNING_MODEL, planningModelIdentity, planningModelKey, assertCurrentPlanningReader } from './planning-data-model';
 import type { PlanningModelIdentity, PlanningDataModel } from './planning-data-model';
@@ -11,6 +18,7 @@ import type { PlanningRuntimeEditor } from './planning-scenario-editor';
 import { attachPlanningScenarioCommercial } from './planning-scenario-commercial-source';
 import { attachPlanningScenarioBusinesses } from './planning-scenario-business-source';
 import { attachPlanningScenarioInventory } from './planning-scenario-inventory-source';
+import { hybridReceiptRows } from './planning-hybrid-receipts';
 import { attachPlanningScenarioIndicators } from './planning-scenario-indicators-source';
 import { createPlanningScenarioSession } from './planning-scenario-session';
 import { scenarioCanonical, freezeScenario } from './planning-scenario-model';
@@ -24,6 +32,7 @@ import type { PlanningFinancialSummary } from './planning-financial-summary-mode
 import { planningRuntimeValidity, planningRuntimeValidityCurrent } from './planning-scenario-runtime-identity';
 import type { PlanningRuntimeValidity } from './planning-scenario-runtime-identity';
 
+export type PlanningInventoryTargetDays = 30 | 60 | 90 | 120;
 export const PLANNING_SCENARIO_READ_NOTICE = 'Escenario compartido experimental · Solo lectura; la edición se conserva en el modo normal.';
 export interface PlanningRuntimeInput {
   input: PlanningScenarioInput;
@@ -80,7 +89,10 @@ export async function preparePlanningRuntime(source:PlanningRuntimeInput) {
   return {session,adapter:source.adapter,viewInput:source.viewInput,initializationMs:performance.now()-start};
 }
 export type PlanningRuntimePrepared=Awaited<ReturnType<typeof preparePlanningRuntime>>;
-export interface PlanningRuntimeEntry extends PlanningRuntimePrepared {
+export interface PlanningRuntimeEntry {
+  session:PlanningRuntimePrepared['session'];adapter:PlanningRuntimePrepared['adapter'];
+  viewInput:PlanningRuntimePrepared['viewInput']|null;initializationMs:number;
+  direct?:{originals:TbxFinancialOriginals;targetDays:TbxInventoryTargetDays};
   binding?:Readonly<{identity:PlanningModelIdentity;context:string;source:string}>;
   key:string; general: {rows:MonthlyGridRow[];summary:PlanningFinancialSummary|null}|null;
   validity?:PlanningRuntimeValidity; sourceConflict?:string|null;
@@ -88,6 +100,7 @@ export interface PlanningRuntimeEntry extends PlanningRuntimePrepared {
 /** Cached originals are readable only while their original catalog and financial source remain fresh. */
 export function planningRuntimeEntryCurrent(entry:PlanningRuntimeEntry|null|undefined,now=Date.now()):entry is PlanningRuntimeEntry {
   if(!entry)return false;
+  if(entry.direct){try{entry.direct.originals.validity();return !entry.sourceConflict;}catch{return false;}}
   const s=entry.session.original;
   return !entry.sourceConflict&&!!s.inventory&&!!s.indicators&&planningRuntimeValidityCurrent(entry.validity??
     planningRuntimeValidity(s.inventory.source.snapshot,s.indicators.source.catalog),now);
@@ -108,12 +121,16 @@ export function planningRuntimeDisclosureRows(rows:MonthlyGridRow[],disclosures:
   }}:r);
 }
 export function createPlanningRuntimeRegistry(build=preparePlanningRuntime,identity:PlanningModelIdentity=CURRENT_PLANNING_MODEL,
-  makeEditor:typeof createPlanningRuntimeEditor=createPlanningRuntimeEditor) {
+  makeEditor:typeof createPlanningRuntimeEditor=createPlanningRuntimeEditor,originalClock=()=>Date.now()) {
   const namespace=planningModelIdentity(identity);
   const contextOf=(entry:PlanningRuntimeEntry)=>entry.binding?.context??planningRuntimeContextKey(entry.session.original.identity,namespace);
   const storageKey=(key:string,scope=namespace)=>planningModelKey(scope,key);
   const entries=new Map<string,PlanningRuntimeEntry>(),pending=new Map<string,Promise<PlanningRuntimeEntry>>();
   const historical=new Map<string,PlanningHistoricalPackage>(),historicalPending=new Map<string,Promise<PlanningHistoricalPackage>>();
+  const directOriginals=new Map<string,TbxFinancialOriginals>(),originalContexts=new Map<string,TbxFinancialOriginals>();
+  const originalRequests=new Map<string,number>();
+  let originalAliases=new WeakMap<object,Promise<TbxFinancialOriginals>>(),originalCaptures=0;
+  const invalidateDirectOriginals=(reason:string)=>{directOriginals.forEach(entry=>entry.invalidate(reason));directOriginals.clear();originalContexts.clear();originalRequests.clear();originalAliases=new WeakMap();};
   let historicalEpoch=0,historicalLoads=0,historicalHits=0;
   const historicalKey=(context:{brand:string;className:string;year:number},scope:PlanningModelIdentity)=>{
     if(scope.permissionScope!==namespace.permissionScope)throw Error('Histórico de otro ámbito de permisos.');
@@ -122,26 +139,66 @@ export function createPlanningRuntimeRegistry(build=preparePlanningRuntime,ident
   const listeners=new Set<()=>void>(),editors=new Map<string,PlanningRuntimeEditor>();
   const activeSources=new Map<string,string|null>();
   const boundContexts=new Map<string,PlanningRuntimeEntry>();
+  // In-memory presentation intent only: never an applied financial result or a source revision.
+  const inventoryTargets=new Map<string,PlanningInventoryTargetDays>();
+  const targetKey=(context:{brand:string;className:string;year:number},scope:PlanningModelIdentity)=>{
+    if(scope.permissionScope!==namespace.permissionScope)throw Error('Objetivo de otro ámbito de permisos.');
+    if(!context.brand||!context.className||!Number.isInteger(context.year))throw Error('Contexto de objetivo inválido.');
+    return planningRuntimeContextKey(context,scope);
+  };
   const views=new WeakMap<object,Map<string,ReturnType<PlanningRuntimeEntry['adapter']['read']>>>();
   const notify=()=>listeners.forEach(fn=>fn());
   let attempts=0,completed=0,reads=0,readMs=0,maxReadMs=0;
   return {
-    async readHistorical<T extends PlanningHistoricalPackage>(context:T['context'],scope:PlanningModelIdentity,load:()=>Promise<T>,force=false):Promise<T>{
-      const index=historicalKey(context,scope),held=historical.get(index),running=historicalPending.get(index);
+    inventoryTarget(context:{brand:string;className:string;year:number},scope:PlanningModelIdentity=namespace):PlanningInventoryTargetDays {
+      return inventoryTargets.get(targetKey(context,scope))??30;
+    },
+    setInventoryTarget(context:{brand:string;className:string;year:number},days:PlanningInventoryTargetDays,scope:PlanningModelIdentity=namespace) {
+      const key=targetKey(context,scope);
+      if(![30,60,90,120].includes(days))throw Error('Objetivo de inventario no admitido.');
+      if((inventoryTargets.get(key)??30)===days)return;
+      inventoryTargets.set(key,days);notify();
+    },
+    async prepareTbxOriginals(bundle:PlanningTbxBundle):Promise<TbxFinancialOriginals> {
+      const identity=planningModelIdentity(bundle.identity);
+      if(identity.model!=='tbx'||identity.permissionScope!==namespace.permissionScope)throw Error('Originales de otro modelo o ámbito de permisos.');
+      assertTbxOriginalValidity(bundle,originalClock());
+      const known=originalAliases.get(bundle);if(known){const entry=await known;entry.validity();return entry;}
+      const context=historicalKey(bundle.context,identity),request=(originalRequests.get(context)??0)+1,epoch=historicalEpoch;
+      originalRequests.set(context,request);
+      const reusable=deeplyImmutableFinancialData(bundle);originalCaptures++;
+      const task=captureTbxFinancialOriginals(bundle,originalClock).then(capture=>{
+        if(epoch!==historicalEpoch||originalRequests.get(context)!==request)throw Error('Preparación de originales TBX obsoleta.');
+        assertTbxOriginalValidity(capture.bundle,originalClock());
+        const previous=originalContexts.get(context),key=capture.source.financialIdentity;
+        if(previous&&Date.parse(capture.bundle.checkedAt)<Date.parse(previous.validitySnapshot().checkedAt))throw Error('Respuesta de originales TBX obsoleta.');
+        let entry=directOriginals.get(key);
+        if(entry)entry.renew(capture);else{entry=bindTbxFinancialOriginals(capture,originalClock);directOriginals.set(key,entry);}
+        if(previous&&previous!==entry)previous.invalidate('Los originales o revisiones TBX cambiaron. El original anterior se conserva; no se trasladan escenarios ni borradores.');
+        originalContexts.set(context,entry);
+        return entry;
+      });
+      if(reusable)originalAliases.set(bundle,task);
+      try{return await task;}catch(error){if(reusable)originalAliases.delete(bundle);throw error;}
+    },
+    financialOriginalStats:()=>({entries:directOriginals.size,captures:originalCaptures,contexts:originalContexts.size}),
+    async readHistorical<T extends PlanningHistoricalPackage>(context:T['context'],scope:PlanningModelIdentity,load:()=>Promise<T>,force=false,cacheContract=''):Promise<T>{
+      const cacheKey=(ctx:T['context'],identity:PlanningModelIdentity)=>cacheContract?JSON.stringify([historicalKey(ctx,identity),cacheContract]):historicalKey(ctx,identity);
+      const index=cacheKey(context,scope),held=historical.get(index),running=historicalPending.get(index);
       if(running)return await running as T;
       if(!force&&held&&Date.parse(held.expiresAt)>Date.now()&&Date.now()-Date.parse(held.checkedAt)<30000){historicalHits++;return held as T;}
       const epoch=historicalEpoch;historicalLoads++;
       const task=load().then(result=>{
         if(epoch!==historicalEpoch)throw Error('Lectura histórica obsoleta por cambio de sesión o permisos.');
         if(result.model!==scope.model||result.identity.model!==scope.model||result.identity.permissionScope!==scope.permissionScope
-          ||historicalKey(result.context,result.identity)!==index||!result.sourceKey||!Number.isFinite(Date.parse(result.checkedAt))
+          ||cacheKey(result.context,result.identity)!==index||!result.sourceKey||!Number.isFinite(Date.parse(result.checkedAt))
           ||Date.parse(result.checkedAt)>Date.now()+60000||Date.parse(result.checkedAt)>=Date.parse(result.expiresAt)||Date.parse(result.expiresAt)<=Date.now())throw Error('Paquete histórico de otro modelo, contexto, permisos o vigencia.');
         const original=freezeScenario(result) as T;historical.set(index,original);
         if(historical.size>12)historical.delete(historical.keys().next().value!);notify();return original;
       }).finally(()=>{if(historicalPending.get(index)===task)historicalPending.delete(index);});
       historicalPending.set(index,task);return await task;
     },
-    invalidateHistorical(scope:PlanningModelIdentity){if(scope.permissionScope!==namespace.permissionScope)throw Error('Otro ámbito de permisos.');historicalEpoch++;historical.clear();historicalPending.clear();},
+    invalidateHistorical(scope:PlanningModelIdentity){if(scope.permissionScope!==namespace.permissionScope)throw Error('Otro ámbito de permisos.');historicalEpoch++;historical.clear();historicalPending.clear();invalidateDirectOriginals('Originales TBX invalidados por sesión o permisos.');},
     historicalStats:()=>({entries:historical.size,pending:historicalPending.size,loads:historicalLoads,hits:historicalHits}),
     subscribe(fn:()=>void){listeners.add(fn);return()=>{listeners.delete(fn);};},
     activate:(context:string,key:string|null)=>activeSources.set(context,key),
@@ -167,11 +224,30 @@ export function createPlanningRuntimeRegistry(build=preparePlanningRuntime,ident
       boundContexts.set(context,entry);activeSources.set(context,key);
       return {entry,error:null};
     },
-    editor(entry:PlanningRuntimeEntry){if(entry.binding?.identity.permissionScope!==namespace.permissionScope)throw Error('Editor de otro ámbito de permisos.');let editor=editors.get(entry.binding?.source??storageKey(entry.key));if(!editor){assertCurrentPlanningReader(entry.binding?.identity??namespace);editor=makeEditor(entry,EXPERIMENTAL_PLANNING_POLICIES,notify,undefined,
+    prepareTbxEditor(originals:TbxFinancialOriginals,targetDays:TbxInventoryTargetDays):PlanningRuntimeEntry{
+      originals.validity();const scope=originals.source.identity;
+      if(scope.permissionScope!==namespace.permissionScope)throw Error('Editor TBX de otro ámbito de permisos.');
+      const context=planningRuntimeContextKey(originals.source.context,scope)+':target:'+targetDays;
+      const key=scenarioCanonical(['tbx-planning-v1',originals.source.financialIdentity,targetDays]),index=storageKey(key,scope);
+      const retained=boundContexts.get(context);
+      if(retained&&retained.key!==key){retained.sourceConflict='Los originales TBX cambiaron. Se conservan el escenario y el borrador anteriores; no se trasladan automáticamente.';return retained;}
+      let entry=entries.get(index);
+      if(!entry){
+        const start=performance.now(),packet=originals.packet(originals.selections(),targetDays);
+        const original=createTbxPlanningScenario(packet,structuredClone(originals.futurePlan(targetDays)) as import('./planning-tbx-replenishment').TbxFutureBudgetPlan);
+        const session=createPlanningScenarioSession(original,{scenarioKey:original.identity.key,sourceIdentity:original.sourceIdentity,revisions:original.identity.revisions,
+          catalogRevision:originals.source.sourceKey,financialSourceIdentity:original.commerce!.sourceIdentity});
+        entry={session,adapter:{...originals.presentation,revisions:originals.source.financialIdentity,captureImmutableOriginal:()=>{originals.validity();},types:gender=>originals.presentation.types(gender,targetDays)},viewInput:null,initializationMs:performance.now()-start,key,
+          direct:{originals,targetDays},binding:Object.freeze({identity:scope,context,source:index}),general:null};
+        entries.set(index,entry);
+      }
+      boundContexts.set(context,entry);activeSources.set(context,key);return entry;
+    },
+    editor(entry:PlanningRuntimeEntry){if(entry.binding?.identity.permissionScope!==namespace.permissionScope)throw Error('Editor de otro ámbito de permisos.');let editor=editors.get(entry.binding?.source??storageKey(entry.key));if(!editor){if(!entry.direct)assertCurrentPlanningReader(entry.binding?.identity??namespace);editor=makeEditor(entry,EXPERIMENTAL_PLANNING_POLICIES,notify,undefined,
       ()=>planningRuntimeEntryCurrent(entry)&&activeSources.get(contextOf(entry))===entry.key);editors.set(entry.binding?.source??storageKey(entry.key),editor);}return editor;},
     existingEditor:(entry:PlanningRuntimeEntry)=>editors.get(entry.binding?.source??storageKey(entry.key))??null,
     pendingEditor:()=>[...editors.values()].find(e=>e.snapshot().pending)??null,
-    dispose:()=>{historicalEpoch++;historical.clear();historicalPending.clear();editors.forEach(e=>e.dispose());editors.clear();},
+    dispose:()=>{invalidateDirectOriginals('Registro de originales TBX cerrado.');inventoryTargets.clear();historicalEpoch++;historical.clear();historicalPending.clear();editors.forEach(e=>e.dispose());editors.clear();},
     identity:namespace,
     contextKey:(context:{brand:string;className:string;year:number})=>planningRuntimeContextKey(context,namespace),
     get:(key:string,scope=namespace)=>entries.get(storageKey(key,scope))??null,
@@ -179,6 +255,7 @@ export function createPlanningRuntimeRegistry(build=preparePlanningRuntime,ident
       const selected=planningModelIdentity(scope);
       if(selected.permissionScope!==namespace.permissionScope)throw Error('Preparación de otro ámbito de permisos.');
       if(build===preparePlanningRuntime)assertCurrentPlanningReader(selected);
+      if(source.inventory?.snapshot?.hybridReceipts&&(selected.model!=='hybrid'||source.inventory.snapshot.hybridReceipts.source.identity.permissionScope!==selected.permissionScope))throw Error('Originales híbridos de otro modelo o permisos.');
       const index=storageKey(key,selected);
       const held=entries.get(index);if(held)return held;
       const task=pending.get(index);if(task)return task;
@@ -212,18 +289,18 @@ export function createPlanningRuntimeRegistry(build=preparePlanningRuntime,ident
         :entry.session.applied.financial?.scenario??entry.session.applied.commercial;
       let cache=views.get(state);if(!cache){cache=new Map();views.set(state,cache);}
       const key=JSON.stringify([entry.binding?.source,scope]);let view=cache.get(key);
-      if(!view){view=effectivePlanningRuntimeView(state,entry.adapter.read(scope));cache.set(key,view);}
+      if(!view){view=state.tbx?tbxScenarioView(state,entry.adapter.read(scope)):effectivePlanningRuntimeView(state,entry.adapter.read(scope));cache.set(key,view);}
       const elapsed=performance.now()-started;readMs+=elapsed;maxReadMs=Math.max(maxReadMs,elapsed);return view;
     },
     rememberGeneral(entry:PlanningRuntimeEntry,rows:MonthlyGridRow[],summary:PlanningFinancialSummary|null,candidate=false,identity:PlanningModelIdentity=namespace){
       if(identity.permissionScope!==namespace.permissionScope||entry.binding&&planningModelKey(identity,entry.key)!==entry.binding.source)throw Error('Resumen de otro modelo o ámbito de permisos.');
       if(summary&&planningRuntimeContextKey(summary.context)!==planningRuntimeContextKey(entry.session.original.identity))throw Error('Resumen general de otro contexto.');
-      entry.general={rows:readOnlyPlanningRows(rows),summary};
+      entry.general={rows:hybridReceiptRows(entry.session.original.inventory?.source.snapshot as import('./observed-inventory-planning').ObservedPlanningSnapshot,readOnlyPlanningRows(rows)),summary};
       const preview=candidate?editors.get(entry.binding?.source??storageKey(entry.key))?.snapshot():null;
       const state=preview?.candidate??entry.session.applied.financial?.scenario??entry.session.applied.commercial;
       if(state.version){
         const effective=effectivePlanningRuntimeRows(state,{kind:'general'},entry.general.rows,preview?.accounting??entry.session.applied.financial?.accounting);
-        const context={...entry.viewInput.context,collection:'__GTC_ALL__',gender:'__GTC_ALL__',type:'__GTC_ALL__'};
+        const context={...entry.session.original.identity,collection:'__GTC_ALL__',gender:'__GTC_ALL__',type:'__GTC_ALL__'};
         const revision=JSON.stringify([entry.key,entry.session.applied.version,state.version]);
         return {rows:effective,summary:planningFinancialSummary({context,expectedRevision:revision,state:'ready',
           source:{kind:'general',context,revision,rows:effective,resolvePeriodCell:periodValueCell}})};

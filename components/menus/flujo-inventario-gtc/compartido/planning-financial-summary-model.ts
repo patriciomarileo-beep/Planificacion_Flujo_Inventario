@@ -27,10 +27,14 @@ export interface PlanningFinancialSummaryIndicator {
   warnings: string[];
   pendingReason: string | null;
   originalCell: Readonly<MonthlyValueCell> | null;
+  coverage?: MonthlyValueCell['coverage'];
 }
 export type PlanningFinancialSummarySource = {
   kind: 'general'; context: GtcHistoryFilters; revision: string | null; rows: readonly MonthlyGridRow[];
   /** Pass the grid's existing periodValueCell export. No replacement financial formula lives here. */
+  resolvePeriodCell: typeof periodValueCell;
+} | {
+  kind: 'historical'; context: GtcHistoryFilters; revision: string; rows: readonly MonthlyGridRow[];
   resolvePeriodCell: typeof periodValueCell;
 } | {
   kind: 'intermediate'; revision: string | null; view: IntermediateScopePresentation;
@@ -44,6 +48,7 @@ export interface PlanningFinancialSummaryInput {
   error?: string | null;
 }
 export interface PlanningFinancialSummary {
+  presentation?: 'historical';
   context: GtcHistoryFilters;
   level: PlanningFinancialSummaryLevel;
   period: PlanningAnnualSummaryPeriod;
@@ -70,9 +75,10 @@ function variableCommercialUniverse(u: IntermediateIndicatorUniverse | null): bo
 export function planningFinancialSummary(input: PlanningFinancialSummaryInput): PlanningFinancialSummary {
   const context = { ...input.context }, period: PlanningAnnualSummaryPeriod = { kind: 'period', year: context.year, period: 'year' };
   const level = context.gender === GTC_ALL ? 'general' : context.type === GTC_ALL ? 'gender' : 'type';
+  const historical = input.source?.kind === 'historical';
   const definition = (id: PlanningFinancialSummaryId) => ({
-    id, sourceRowId: id === 'margin' && level === 'general' ? 'accounting-margin' : id,
-    title: id === 'sales' ? 'Venta del año' : id === 'margin' ? level === 'general' ? 'Margen contable anual' : 'Margen comercial anual'
+    id, sourceRowId: id === 'margin' && level === 'general' && !historical ? 'accounting-margin' : id,
+    title: historical ? id === 'sales' ? 'Venta histórica acumulada' : id === 'margin' ? 'Margen comercial acumulado' : id === 'receipts' ? 'Ingresos históricos acumulados' : 'Stock final compatible' : id === 'sales' ? 'Venta del año' : id === 'margin' ? level === 'general' ? 'Margen contable anual' : 'Margen comercial anual'
       : id === 'receipts' ? 'Ingresos del año' : 'Stock final de diciembre',
     unit: id === 'margin' ? '%' as const : 'MMCLP' as const, period: { ...period }, context: { ...context },
   });
@@ -91,8 +97,8 @@ export function planningFinancialSummary(input: PlanningFinancialSummaryInput): 
     return blocked('incompatible', 'El contrato corresponde exclusivamente a Marca/Clase, Género o Tipo de V2/2026.');
   const source = input.source;
   if (!source) return blocked('pending', 'Faltan las celdas originales del contexto seleccionado.');
-  const sourceContext = source.kind === 'general' ? source.context : source.view.scope;
-  if (!sameContext(context, sourceContext) || (level === 'general') !== (source.kind === 'general'))
+  const sourceContext = source.kind !== 'intermediate' ? source.context : source.view.scope;
+  if (!sameContext(context, sourceContext) || !historical && (level === 'general') !== (source.kind === 'general'))
     return blocked('incompatible', 'La fuente pertenece a otro contexto o nivel financiero.');
   if (!validRevision(input.expectedRevision) || !validRevision(source.revision) || source.revision !== input.expectedRevision)
     return blocked('incompatible', 'La revisión de las celdas no corresponde a la revisión seleccionada.');
@@ -101,7 +107,7 @@ export function planningFinancialSummary(input: PlanningFinancialSummaryInput): 
     const rowId = definition(id).sourceRowId;
     let cell: MonthlyValueCell, original: IntermediateIndicator | null = null;
     let provenance: string[];
-    if (source!.kind === 'general') {
+    if (source!.kind !== 'intermediate') {
       const rows = source!.rows.filter(row => row.id === rowId);
       if (rows.length !== 1) return empty(id, rows.length ? 'incompatible' : 'pending', rows.length
         ? 'La fila anual original está duplicada.' : 'La hoja no publica la fila anual ' + rowId + '. No se sustituye por otro indicador.');
@@ -138,11 +144,12 @@ export function planningFinancialSummary(input: PlanningFinancialSummaryInput): 
     return { ...definition(id), value, state: value !== null ? 'available' : cell.availability === 'not-calculable' ? 'not-calculable' : 'pending',
       availability: original?.availability ?? cell.availability ?? null, partial, provisional, provenance, universe,
       revision: source!.revision, warnings, pendingReason: value === null ? original?.pendingReason?.provenance || cell.provenance || 'La celda anual original está pendiente.' : null,
-      originalCell: { ...cell } };
+      originalCell: { ...cell }, coverage: cell.coverage };
   }
   try {
     const indicators = PLANNING_FINANCIAL_SUMMARY_IDS.map(indicator);
-    return { context: { ...context }, level, period: { ...period }, revision: source.revision, state: 'ready', reason: null, indicators };
+    return { context: { ...context }, level, period: { ...period }, revision: source.revision, state: 'ready', reason: null, indicators,
+      ...(historical ? { presentation: 'historical' as const } : {}) };
   } catch (error) {
     const kind = error instanceof Error && 'kind' in error ? error.kind : null;
     return blocked(kind === 'expired' ? 'expired' : kind === 'incompatible' ? 'incompatible' : 'error',

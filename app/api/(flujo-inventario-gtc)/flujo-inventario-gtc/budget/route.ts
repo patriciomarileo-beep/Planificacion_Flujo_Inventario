@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { inventoryReadFailure } from '@/lib/compartido/inventory-read-error';
 import { authorizeGtcRequest } from '@/lib/menus/flujo-inventario-gtc/compartido/access';
 import { parseBudgetFilters } from '@/lib/menus/flujo-inventario/compartido/inventory-budget';
 import { BudgetReadError } from './reader';
@@ -24,9 +25,10 @@ export async function GET(request: NextRequest) {
   try {
     return NextResponse.json(await reader(version)(filters.brand, filters.className), { headers });
   } catch (error) {
-    if (error instanceof BudgetReadError) return NextResponse.json({ error: error.message }, { status: error.status, headers });
-    console.error('Inventory budget read error:', error instanceof Error ? error.name : 'UnknownError');
-    return NextResponse.json({ error: 'No se pudo consultar el estimado Toolbox. Revisa credenciales y permisos; no se sustituyeron sus valores.' }, { status: 503, headers });
+    const failure=inventoryReadFailure(error,'No se pudo consultar el estimado Toolbox. Intenta nuevamente o revisa el registro del servidor.',
+      error instanceof BudgetReadError?{status:error.status,error:error.message}:undefined);
+    console.error('Inventory budget read error:',failure.code);
+    return NextResponse.json({error:failure.error,code:failure.code},{status:failure.status,headers});
   }
   }, request.nextUrl.searchParams.get('actualizar') === '1');
 }

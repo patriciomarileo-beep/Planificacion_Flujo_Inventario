@@ -1,3 +1,4 @@
+import { validateTbxScenarioFinancial } from './planning-tbx-scenario';
 import { financialGraphEqual, deeplyImmutableFinancialData } from './planning-scenario-financial-integrity';
 import { applyPlanningScenario } from './planning-scenario-operations';
 import { checkScenarioDraftToken, checkScenarioSessionSources, planningSessionOriginalIntact } from './planning-scenario-session';
@@ -80,6 +81,14 @@ export function validateFinancialScenarioCandidate(session:PlanningScenarioSessi
     const cacheKey=scenarioCanonical([p,session.applied.version]);
     const cached=snapshotCache.get(session.draft!.candidate)?.get(cacheKey);
     if(cached)return Object.freeze({canApply:true,issues:Object.freeze(issues),token:freezeScenario(structuredClone(request.token)),snapshot:cached});
+    if(s.tbx){
+      const calculated=validateTbxScenarioFinancial(s,session.original);
+      const snapshot=freezeScenario({mode:'evaluated-financial-memory' as const,scenarioKey:s.identity.key,scenarioVersion:s.version,baseAppliedVersion:session.applied.version,
+        scenario:s,policies:structuredClone(p),accounting:[],pending:calculated.pending,checks:calculated.checks});
+      verifiedSnapshots.set(snapshot,{candidate:session.draft!.candidate,baseAppliedVersion:session.applied.version});
+      let cache=snapshotCache.get(session.draft!.candidate);if(!cache){cache=new Map();snapshotCache.set(session.draft!.candidate,cache);}cache.set(cacheKey,snapshot);
+      return {canApply:true,issues:[],token:freezeScenario(structuredClone(request.token)),snapshot};
+    }
     scenarioAssert(s.commerce&&s.businessDistribution&&s.inventory&&s.indicators,'financial-dependency','Faltan comerciales, Negocios, inventario o indicadores calculados.');
     canonicalEqual(s.identity,session.original.identity,'financial-context','El candidato corresponde a otro contexto o revisión.');
     const privateCopy=structuredClone(s) as PlanningScenario;

@@ -37,18 +37,18 @@ async function setup(){let builds=0;const registry=runtime.createPlanningRuntime
  return {registry,a,b,builds:()=>builds};}
 async function commit(editor,field,text){const target={...cell,field,key:cell.key+'/'+field};editor.text(target,text,'original');assert.equal(await editor.commit(target),true);}
 
-test('models have final labels, only current is available and TBX has no history or editing fallback',()=>{
- assert.deepEqual(models.PLANNING_DATA_MODELS,{current:'Modelo actual',tbx:'Modelo TBX'});
- assert.deepEqual(models.AVAILABLE_PLANNING_MODELS,['current']);
+test('models have final labels, Hybrid reuses current sources and TBX has no legacy fallback',()=>{
+ assert.deepEqual(models.PLANNING_DATA_MODELS,{current:'Modelo actual',tbx:'Modelo TBX',hybrid:'Modelo h\u00edbrido'});
+ assert.deepEqual(models.AVAILABLE_PLANNING_MODELS,['current','hybrid']);
  assert.equal(models.planningHistoricalBoundary('tbx').state,'adapter-required');
  assert.equal(models.planningHistoricalBoundary('tbx').editable,false);
  assert.equal(models.planningHistoricalBoundary('current').contract,'h4.2c-toolbox');
 });
 test('model, permissions, brand, class and year are independent identity dimensions',()=>{
- const keys=[];for(const model of ['current','tbx'])for(const permissionScope of ['scope-a','scope-b'])
+ const keys=[];for(const model of ['current','tbx','hybrid'])for(const permissionScope of ['scope-a','scope-b'])
  for(const brand of ['CATERPILLAR','KEDS'])for(const className of ['CALZADO','VESTUARIO'])for(const year of [2026,2027])
  keys.push(runtime.planningRuntimeContextKey({brand,className,year},{model,permissionScope}));
- assert.equal(new Set(keys).size,32);assert.throws(()=>models.planningModelIdentity({...current,permissionScope:'user@example.com'}),/opaco/);
+ assert.equal(new Set(keys).size,48);assert.throws(()=>models.planningModelIdentity({...current,permissionScope:'user@example.com'}),/opaco/);
 });
 test('production preparation refuses TBX before invoking legacy financial reconstruction',async()=>{
  const registry=runtime.createPlanningRuntimeRegistry(undefined,tbx);

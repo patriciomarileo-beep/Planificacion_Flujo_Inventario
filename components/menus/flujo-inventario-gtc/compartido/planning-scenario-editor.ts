@@ -1,3 +1,5 @@
+import { unpackPlanningEditorReply } from './planning-scenario-editor-wire';
+import type { PlanningEditorWire } from './planning-scenario-editor-wire';
 import { parsePlanningScenarioInput } from './planning-scenario-edit';
 import { freezeScenario } from './planning-scenario-model';
 import { planningEditorText } from './planning-scenario-editor-input';
@@ -7,7 +9,7 @@ import type { ScenarioPlanningPolicies } from './planning-scenario-policies';
 
 export interface PlanningEditorWorker {
   postMessage:(message:unknown)=>void;
-  onmessage:((event:MessageEvent<{id:number;result?:PlanningEditorReply;error?:string;binding?:string}>)=>void)|null;
+  onmessage:((event:MessageEvent<{id:number;result?:PlanningEditorReply;packed?:PlanningEditorWire;error?:string;binding?:string}>)=>void)|null;
   onerror:((event:ErrorEvent)=>void)|null;
   terminate:()=>void;
 }
@@ -26,9 +28,12 @@ export function createPlanningRuntimeEditor(entry:PlanningRuntimeEntry,policies:
   const sent=new Map<number,{start:number;kind:string}>();
   const cancelTimer=()=>{if(timer)clearTimeout(timer);timer=null;};
   const pending=()=>busy||!!entry.session.draft?.operations.length||!!entry.session.draft?.edit||!!buffer&&buffer.text!==buffer.initial;
-  worker.postMessage({id:0,binding,init:{original:entry.session.original,sources:entry.session.sources,policies}});
+  worker.postMessage({id:0,binding,now:Date.now(),init:{original:entry.session.original,sources:entry.session.sources,policies}});
   worker.onmessage=e=>{
-    const {id,result}=e.data,current=id===latest&&!disposed,accepted=current&&isCurrent()&&e.data.binding===binding,request=sent.get(id);
+    const {id}=e.data;let result=e.data.result;const current=id===latest&&!disposed,accepted=current&&isCurrent()&&e.data.binding===binding,request=sent.get(id);
+    let transportError:string|null=null;
+    if(accepted&&e.data.packed)try{result=unpackPlanningEditorReply(e.data.packed,entry.session.original);}
+      catch(cause){transportError=cause instanceof Error?cause.message:'Respuesta financiera incompatible.';}
     if(request)metrics.push({kind:request.kind,workerMs:result?.evaluationMs??0,elapsedMs:performance.now()-request.start,accepted});
     sent.delete(id);
     if(current&&!accepted){
@@ -38,8 +43,8 @@ export function createPlanningRuntimeEditor(entry:PlanningRuntimeEntry,policies:
       waiting.forEach(resolve=>resolve(false));waiting.clear();return;
     }
     if(accepted){
-      busy=false;error=e.data.error??result?.error??null;
-      if(result){entry.session=freezeScenario(result.session);candidate=freezeScenario(result.candidate);accounting=result.accounting;canApply=result.canApply;
+      busy=false;error=transportError??e.data.error??result?.error??null;if(transportError)canApply=false;
+      if(result){entry.session=e.data.packed?result.session:freezeScenario(result.session);candidate=e.data.packed?result.candidate:freezeScenario(result.candidate);accounting=result.accounting;canApply=result.canApply;
         if(!result.session.draft?.edit)buffer=null;}
       phase=error?'Operación incompatible':entry.session.draft?.edit?'Previsualización; confirma al salir de la celda':entry.session.draft?.operations.length?'Candidato preparado':'Sin cambios pendientes';notify();
     }
@@ -54,7 +59,7 @@ export function createPlanningRuntimeEditor(entry:PlanningRuntimeEntry,policies:
     }
     cancelTimer();const id=++sequence;latest=id;busy=true;canApply=false;error=null;
     phase=message.kind==='apply'?'Aplicando escenario…':'Evaluando escenario…';sent.set(id,{start:performance.now(),kind:message.kind});notify();
-    const promise=new Promise<boolean>(resolve=>waiting.set(id,resolve));worker.postMessage({id,binding,message});return promise;
+    const promise=new Promise<boolean>(resolve=>waiting.set(id,resolve));worker.postMessage({id,binding,message,...(entry.direct?{validity:entry.direct.originals.validitySnapshot()}: {})});return promise;
   };
   let committing:{key:string;text:string;promise:Promise<boolean>}|null=null;
   const commit=(cell:PlanningEditorCell)=>{

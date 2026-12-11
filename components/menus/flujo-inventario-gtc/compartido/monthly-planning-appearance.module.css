@@ -169,3 +169,15 @@
 .monthProvenanceLegend { padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; background: #f0f1f3; color: #374151; font-weight: 650; }
 /* Reserve V1's original restore-control height also in read-only GT headings. */
 .monthlyHeaderTable2026.monthlyHeaderTable2026 .monthsHeading > th[data-month-provenance] > .monthHeading { min-height: min(20px, 1.6cqi); }
+
+/* Optional historical layout. The current model retains its existing sizing. */
+.uniformColumns2026.uniformColumns2026 { table-layout: fixed; min-width: 1400px; }
+.uniformColumns2026.uniformColumns2026 col:first-child { width: 166px; }
+.uniformColumns2026.uniformColumns2026 col:not(:first-child) { width: 80px; }
+.uniformColumns2026.uniformColumns2026 col:nth-child(8),
+.uniformColumns2026.uniformColumns2026 col:nth-child(15),
+.uniformColumns2026.uniformColumns2026 col:nth-child(16) { width: 90px; }
+.uniformColumns2026.uniformColumns2026 [data-financial-empty] [data-financial-value] {
+  white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; overflow-wrap: normal;
+}
+.uniformColumns2026.uniformColumns2026 small[data-cell-status] { white-space: nowrap; font-size: 9px; }

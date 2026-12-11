@@ -13,7 +13,7 @@ test('the mounted V2 catalog subscribes to both revisions without invalidating h
  assert.match(source,/const catalogSourceRevision = usePlanningRevision\('all'\)/);
  assert.match(source,/catalogRevision === catalogSourceRevision/);
  assert.match(source,/setCatalogRevision\(catalogSourceRevision\)/);
- assert.match(source,/\[catalog, catalogRevision, catalogSourceRevision, tbxSelected\]/);
+ assert.match(source,/\[catalog, catalogRevision, catalogSourceRevision, tbxSelected,planningFetch\]/);
  assert.match(source,/const historyRevision = usePlanningRevision\('history'\)/);
  assert.match(source,/sourceRevision=\{historyRevision\}/);
 });

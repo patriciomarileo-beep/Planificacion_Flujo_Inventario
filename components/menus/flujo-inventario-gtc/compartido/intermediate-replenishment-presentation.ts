@@ -1,4 +1,5 @@
 import { partialPlanningFinancialDays } from './partial-planning-financial-days';
+import { hybridIndicatorSnapshot } from './planning-hybrid-indicator-inputs';
 import type { PartialFinancialDaysContext } from './partial-planning-financial-days';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import type { GtcHistoryFilters } from './gtc-history-model';
@@ -44,6 +45,7 @@ export function connectReplenishmentRows(rows: MonthlyGridRow[], scope: GtcHisto
   const baseCost = rows.find(r => r.id === 'cost')!;
   const baseDays = rows.find(r => r.id === 'financial-days')!;
   const baseClosing = rows.find(r => r.id === 'closing')!;
+  const partialCache=new Map<number,typeof partial>([[12,partial]]);
   const readValue = (row: MonthlyGridRow, month: number) => { const c = row.cells[month - 1]; return c?.kind === 'value' && typeof c.value === 'number' && Number.isFinite(c.value) ? c.value : null; };
   const cell = (id: string, month: number): MonthlyValueCell => {
     const selected = selectedReplenishment(d, scope, month)!;
@@ -59,16 +61,22 @@ export function connectReplenishmentRows(rows: MonthlyGridRow[], scope: GtcHisto
   const financialDays = (month: number): MonthlyValueCell => {
     const selected = selectedReplenishment(d, scope, month)!;
     const historicReady = d.lastObservedMonth !== null && readValue(baseDays, d.lastObservedMonth) !== null;
-    const consistent = partial ? partial.ready : selected.selected.length > 0 && !selected.partial && selected.closing !== null && historicReady;
+    let scopedPartial=partial;
+    if(partial&&hybridIndicatorSnapshot(partialContext?.snapshot??null)){
+      if(!partialCache.has(month))partialCache.set(month,partialPlanningFinancialDays(scope,d,partialContext!,month));
+      scopedPartial=partialCache.get(month)!;
+    }
+    const isPartial=!!scopedPartial&&scopedPartial.count!==scopedPartial.total;
+    const consistent = scopedPartial ? scopedPartial.ready : selected.selected.length > 0 && !selected.partial && selected.closing !== null && historicReady;
     const series = Array.from({ length: 12 }, (_, i) => ({ year: 2026, month: i + 1, cost: readValue(baseCost, i + 1),
       closing: targets.has(i + 1) ? selectedReplenishment(d, scope, i + 1)?.closing ?? null : readValue(baseClosing, i + 1) }));
-    const indicator = calculatePlanningFinancialDays(partial?.ready ? partial.series : series, 2026, month);
+    const indicator = calculatePlanningFinancialDays(scopedPartial?.ready ? scopedPartial.series : series, 2026, month);
     const available = consistent && indicator.value !== null && indicator.cumulativeCost !== null && indicator.cumulativeCost > 0;
     return { kind: 'value', context: 'segment', value: available ? indicator.value : null, unit: 'days', dayDecimals: 2, focusable: true,
-      emptyLabel: selected.infeasible ? 'NO VIABLE' : '—', availability: available ? partial ? 'partial' : 'provisional' : 'not-calculable',
-      warning: available && partial ? 'Parcial ' + partial.count + '/' + partial.total : undefined,
-      status: available && partial ? 'Provisional' : undefined,
-      provenance: (partial ? partial.ready ? partial.provenance : 'DF parcial pendiente: ' + partial.reason + ' ' : '') + selected.description + (available ? 'DF calculado provisionalmente con costos observados y estimados; no es una cobertura objetivo futura. ' + indicator.description
+      emptyLabel: selected.infeasible ? 'NO VIABLE' : '—', availability: available ? isPartial ? 'partial' : 'provisional' : 'not-calculable',
+      warning: available && isPartial ? 'Parcial ' + scopedPartial!.count + '/' + scopedPartial!.total : undefined,
+      status: available && scopedPartial ? 'Provisional' : undefined,
+      provenance: (scopedPartial ? scopedPartial.ready ? scopedPartial.provenance : 'DF parcial pendiente: ' + scopedPartial.reason + ' ' : '') + selected.description + (available ? 'DF calculado provisionalmente con costos observados y estimados; no es una cobertura objetivo futura. ' + indicator.description
         : 'DF no disponible: se requiere trayectoria válida completa del mismo alcance y costos compatibles de enero al mes. No se promedian indicadores de Tipos ni se mezcla stock de un subconjunto con costos de otro. ')
         + (partial?.ready && !available ? 'Motivo del DF parcial: ' + indicator.description + ' ' : '')
         + 'Los ceros históricos source-zero-provisional conservan su incertidumbre y no se certifican operacionalmente.' };

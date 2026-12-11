@@ -1,11 +1,11 @@
 import test from'node:test';import assert from'node:assert/strict';import{registerHooks}from'node:module';import{existsSync,readFileSync}from'node:fs';
 registerHooks({resolve(s,c,next){try{return next(s,c);}catch(error){if(s.startsWith('.')&&c.parentURL){for(const ext of['.ts','.tsx']){const u=new URL(s+ext,c.parentURL);if(existsSync(u))return{url:u.href,shortCircuit:true};}}if(s.startsWith('@/')){const u=new URL('../../../../'+s.slice(2)+'.ts',import.meta.url);if(existsSync(u))return{url:u.href,shortCircuit:true};}throw error;}}});
 const {TBX_QUERIES,TBX_COLUMNS}=await import('../../../../app/api/(flujo-inventario-gtc)/flujo-inventario-gtc/tbx/queries.ts');
-const {createTbxReader}=await import('../../../../app/api/(flujo-inventario-gtc)/flujo-inventario-gtc/tbx/reader.ts');
+const {createTbxReader,tbxParameters}=await import('../../../../app/api/(flujo-inventario-gtc)/flujo-inventario-gtc/tbx/reader.ts');
 const {createTbxGet}=await import('../../../../app/api/(flujo-inventario-gtc)/flujo-inventario-gtc/tbx/handler.ts');
 const {createPlanningRuntimeRegistry}=await import('./planning-scenario-runtime.ts');
 const {createTbxPresentation,tbxCatalog}=await import('./planning-tbx-presentation.ts');
-const {TBX_TABLES,TBX_MAXIMUM_BYTES,parseTbxContext,validateTbxBundle,tbxLocalEnabled}=await import('./planning-tbx-model.ts');
+const {TBX_TABLES,TBX_MAXIMUM_BYTES,TBX_COMMERCIAL_REFERENCE_CONTRACT,parseTbxContext,validateTbxBundle,tbxLocalEnabled}=await import('./planning-tbx-model.ts');
 const ctx={brand:'CATERPILLAR',className:'CALZADO',year:2026},scope={...ctx,collection:'__GTC_ALL__',gender:'"MUJER"',type:'"BOTIN"'},permission='opaque-test-scope';
 const identity={model:'tbx',permissionScope:permission},current={...identity,model:'current'},now=Date.now();
 const row=(month,extra={})=>({ANO:2026,MES:month,GENERO_ID:102,GENERO_NAME:'MUJER',TIPO_NAME:'BOTIN',COLECCION_NAME:'INVIERNO-2026',source_rows:1,known_sales_rows:1,known_cost_rows:1,known_unit_rows:1,...extra});
@@ -118,10 +118,10 @@ test('read-only cache never adopts another model or permission namespace',async(
  await assert.rejects(registry.readHistorical(ctx,{...identity,permissionScope:'other'},()=>bundle()),/permisos/);
  await assert.rejects(registry.readHistorical(ctx,current,()=>bundle()),/modelo/);
 });
-test('raw commercial and receipt values retain original scale and all channels',async()=>{
+test('conditional money retains original audit amounts and all channels',async()=>{
  const b=await bundle(),view=createTbxPresentation(b,()=>now).read(scope),sales=view.rows.find(r=>r.id==='sales'),receipts=view.rows.find(r=>r.id==='receipts');
- assert.equal(sales.cells[0].value,1000050);assert.equal(receipts.cells[6].value,123456789.123);assert.equal(sales.breakdown.length,2);
- assert(sales.breakdown.some(r=>r.label==='CANAL SIN MAPEO'));assert.match(sales.cells[0].valueUnitLabel,/original/);
+ assert.equal(sales.cells[0].value,1.00005);assert.equal(receipts.cells[6].value,123.456789123);assert.equal(sales.breakdown.length,2);
+ assert(sales.breakdown.some(r=>r.label==='CANAL SIN MAPEO'));assert.match(sales.cells[0].valueUnitLabel,/hipótesis/);
  assert.match(receipts.cells[6].provenance,/escala/);assert.equal(receipts.cells[6].warning,undefined);assert.match(receipts.cells[6].tooltipExplanation,/escala/);
 });
 test('manual-zero distinction is preserved between source zero, source null and absent records',async()=>{
@@ -130,25 +130,27 @@ test('manual-zero distinction is preserved between source zero, source null and 
  assert.equal(sales.cells[1].value,0);assert.equal(sales.cells[2].value,null);assert.equal(sales.cells[2].availability,'no-records');
  assert.equal(cost.cells[7].value,null);assert.equal(cost.cells[7].emptyLabel,'Nulo');assert.equal(cost.cells[0].availability,'partial');
 });
-test('stocks remain individual records and financial balances, adjustments and margin are not fabricated',async()=>{
- const b=await bundle(),v=createTbxPresentation(b,()=>now).read(scope);for(const id of['opening','closing','adjustments','margin','gmroi','financial-days','coverage-days','stock-target','gap'])
+test('stock candidates preserve individual originals and do not fabricate adjustments, margins or indicators',async()=>{
+ const b=await bundle(),v=createTbxPresentation(b,()=>now).read(scope);for(const id of['adjustments','margin','gmroi','financial-days','coverage-days','stock-target','gap'])
  assert(v.rows.find(r=>r.id===id).cells.every(c=>c.value===null));
+ assert.equal(v.rows.find(r=>r.id==='closing').cells[0].value,0.3);assert.equal(v.rows.find(r=>r.id==='opening').cells[0].value,null);
+ assert.equal(v.indicator('closing',{kind:'month',year:2026,month:1}).value,v.rows.find(r=>r.id==='closing').cells[0].value);
  assert.equal(b.tables.stock.rows[0].STOCK_COST,'100000');assert.equal(b.tables.stock.rows[1].STOCK_COST,'200000');
 });
 test('unattributed groups remain part of parent raw totals without cross-table joins',async()=>{
  const p=createTbxPresentation(await bundle(),()=>now),general=p.read({...scope,gender:'__GTC_ALL__',type:'__GTC_ALL__'});
- assert.equal(general.rows.find(r=>r.id==='sales').cells[0].value,1000080);assert.equal(p.read(scope).rows.find(r=>r.id==='sales').cells[0].value,1000050);
+ assert.equal(general.rows.find(r=>r.id==='sales').cells[0].value,1.00008);assert.equal(p.read(scope).rows.find(r=>r.id==='sales').cells[0].value,1.00005);
 });
 test('catalog includes stock-only Types and absence of reception stays pending',async()=>{
  const b=await bundle();assert(tbxCatalog(b).combinations.some(r=>r.type==='GUILLERMINA'));const p=createTbxPresentation(b,()=>now),g=p.read({...scope,type:'"GUILLERMINA"'});
  assert(g.rows.find(r=>r.id==='receipts').cells.every(c=>c.value===null));assert.equal(p.types('"MUJER"').length,2);
 });
 test('incomplete annual periods do not turn partial years into complete totals',async()=>{
- const rows=createTbxPresentation(await bundle(),()=>now).read(scope).rows;for(const id of['sales','cost','receipts'])assert.equal(rows.find(r=>r.id===id).periodCells.year.value,null);
+ const rows=createTbxPresentation(await bundle(),()=>now).read(scope).rows;for(const id of['sales','cost','receipts']){const c=rows.find(r=>r.id===id).periodCells.year;assert.equal(c.coverage.state,'partial');assert.match(c.status,/Parcial/);assert(c.value!==null)};
 });
-test('all normalized indicators and needs stay pending until units and financial compatibility are approved',async()=>{
+test('conditional flows are available while references and inventory needs remain pending',async()=>{
  const v=createTbxPresentation(await bundle(),()=>now).read(scope),period={kind:'month',year:2026,month:1};
- assert.equal(v.indicator('sales',period).value,null);assert.equal(v.salesComparison(period).comparisonValidated,false);assert.equal(v.inventoryNeeds(period).stockTarget.value,null);
+ assert.equal(v.indicator('sales',period).value,1.00005);assert.equal(v.salesComparison(period).comparisonValidated,false);assert.equal(v.inventoryNeeds(period).stockTarget.value,null);
 });
 test('presentation is deterministic, immutable and rejects expired and foreign contexts',async()=>{
  const b=await bundle(),before=JSON.stringify(b),p=createTbxPresentation(b,()=>now);assert.equal(p.read(scope),p.read(scope));assert.equal(JSON.stringify(b),before);
@@ -167,4 +169,32 @@ test('disposing the provider rejects a late historical response and clears read-
 test('quality counts and missing metric columns cannot silently become valid zeroes',async()=>{
  for(const kind of ['count','column']){const b=structuredClone(await bundle());if(kind==='count')b.tables.receipts.rows[0].known_cost_rows=999;else delete b.tables.receipts.rows[0].receipts_original_unit;
  assert.throws(()=>validateTbxBundle(b,ctx,identity,now));}
+});
+
+
+test('reference extraction requires its own explicit reader option and never expands receipts or stock',async()=>{
+ const client=mockClient(),reader=createTbxReader(client,'us-east4',{now:()=>now,allowDataReads:()=>true,allowCommercialReferenceReads:()=>true});
+ const b=await reader.read(ctx,permission);assert.equal(b.commercialReference.year,2025);assert.equal(b.commercialReference.revision,b.tables.commercial.revision);
+ for(const c of client.calls.filter(c=>c.request))assert.equal(c.request.params.primer_anio,c.id==='commercial'?2025:c.id==='receipts'?2026:undefined);
+ assert.equal(tbxParameters('commercial',ctx).primer_anio,2026);assert.equal(tbxParameters('commercial',ctx,true).primer_anio,2025);
+ assert.equal(tbxParameters('receipts',ctx,true).primer_anio,2026);assert.equal(tbxParameters('stock',ctx,true).anio_anterior,2025);
+});
+test('selected-year and authorized reference server caches cannot certify each other even with identical table revisions',async()=>{
+ let approved=false;const client=mockClient(),reader=createTbxReader(client,'us-east4',{now:()=>now,allowDataReads:()=>true,allowCommercialReferenceReads:()=>approved});
+ const legacy=await reader.read(ctx,permission);assert.equal(legacy.commercialReference,undefined);approved=true;
+ const pair=await reader.read(ctx,permission);assert(pair.commercialReference);assert.notEqual(pair.sourceKey,legacy.sourceKey);assert.equal(reader.counters.dataJobs,6);
+ approved=false;const again=await reader.read(ctx,permission);assert.equal(again.sourceKey,legacy.sourceKey);assert.equal(reader.counters.dataJobs,6);
+});
+test('client historical contract namespaces isolate legacy and reference packages and preserve same-contract coalescing',async()=>{
+ const registry=createPlanningRuntimeRegistry(undefined,current),b=structuredClone(await bundle());let legacyLoads=0,referenceLoads=0;
+ const legacy=()=>{legacyLoads++;return Promise.resolve({...b,sourceKey:'legacy'})},pair=()=>{referenceLoads++;return Promise.resolve({...b,sourceKey:'with-reference'})};
+ await registry.readHistorical(ctx,identity,legacy,false,'selected-year');
+ const results=await Promise.all([registry.readHistorical(ctx,identity,pair,false,TBX_COMMERCIAL_REFERENCE_CONTRACT),registry.readHistorical(ctx,identity,pair,false,TBX_COMMERCIAL_REFERENCE_CONTRACT)]);
+ assert.equal(results[0].sourceKey,'with-reference');assert.equal(results[1],results[0]);assert.equal(legacyLoads,1);assert.equal(referenceLoads,1);
+ assert.equal((await registry.readHistorical(ctx,identity,legacy,false,'selected-year')).sourceKey,'legacy');assert.equal(legacyLoads,1);assert.equal(registry.stats().entries,0);
+});
+test('production reference extraction remains disabled by default and unavailable as an arbitrary client query parameter',()=>{
+ const route=readFileSync(new URL('../../../../app/api/(flujo-inventario-gtc)/flujo-inventario-gtc/tbx/route.ts',import.meta.url),'utf8');
+ assert(route.includes("process.env.V2_TBX_REFERENCE_DATA_READS_ENABLED==='true'"));
+ assert(readFileSync(new URL('../../../../.env.example',import.meta.url),'utf8').includes('V2_TBX_REFERENCE_DATA_READS_ENABLED=false'));
 });

@@ -1,6 +1,7 @@
 import { calculatePlanningFinancialDays, planningFinancialDaysCell, planningFinancialPeriodCells, PLANNING_FINANCIAL_DAYS_FORMULA } from './planning-financial-days';
 import { calculatePlanningCoverageDays, PLANNING_COVERAGE_DAYS_FORMULA } from '../../flujo-inventario/compartido/planning-coverage-days';
 import { generalProjectedGmroi } from './general-projected-gmroi';
+import { hybridIndicatorSnapshot } from './planning-hybrid-indicator-inputs';
 import { generalCoverageDays } from './planning-coverage-adapter';
 import { generalHistoricalRatios, generalAccountingGmroi, PLANNING_GMROI_FORMULA } from './general-historical-ratios';
 import { coverageBudgetMonths } from './coverage-cost-horizon';
@@ -16,9 +17,9 @@ import type { MonthlyValueCell } from './monthly-planning-grid';
 export function generalScenarioIndicators(s:PlanningScenario,source:ScenarioIndicatorSource,original:boolean):ScenarioIndicatorPoint[]{
   const inventory=s.inventory!,context={brand:s.identity.brand,className:s.identity.className,year:2026};
   const base=inventory.originals.general;
-  const ratioInput={scope:context,rows:base,history:inventory.source.history,commercial:s.originals.totals,budget:source.budget,accounting:source.accounting};
-  const historical=generalHistoricalRatios(ratioInput),baseCoverage=generalCoverageDays(ratioInput,historical),baseGmroi=generalProjectedGmroi(ratioInput,historical,baseCoverage);
-  const decisions=selectV2CommercialMonths(s.originals.totals,context);
+  const ratioInput={scope:context,rows:base,history:inventory.source.history,commercial:s.originals.totals!,budget:source.budget,accounting:source.accounting};
+  const historical=generalHistoricalRatios(ratioInput),baseCoverage=generalCoverageDays(ratioInput,historical),baseGmroi=generalProjectedGmroi(ratioInput,historical,baseCoverage,hybridIndicatorSnapshot(inventory.source.snapshot)?'hybrid':'current');
+  const decisions=selectV2CommercialMonths(s.originals.totals!,context);
   const futureBudget=coverageBudgetMonths(context,s.identity.revisions.toolbox,source.budget);
   const refs=toolboxScenarioSales(source.reference,'2025',2025,{year:2026,month:12});
   const rows=(original?base:inventory.general).map(r=>{

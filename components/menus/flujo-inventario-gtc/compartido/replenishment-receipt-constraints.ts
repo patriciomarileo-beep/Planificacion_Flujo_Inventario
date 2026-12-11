@@ -57,3 +57,14 @@ export function receiptReservations(pools: ReceiptPool[], rows: ReceiptPoolRow[]
       pending: inventoryMoney(p.residual, 9) };
   });
 }
+/** The same hard protection semantics, independent of a legacy snapshot or source wrapper. */
+export function validateReceiptPoolProtections(month:number,budget:bigint,
+  constraints:ReceiptAllocationConstraints['months'][number]|undefined,
+  protections:readonly {month:number;scope:{kind:'general'|'gender'|'type';gender?:string;type?:string};target:string}[]) {
+  for(const p of protections.filter(p=>p.month===month)){
+    const held=p.scope.kind==='general'?inventoryMoney(budget,9):p.scope.kind==='gender'
+      ?constraints?.genders.find(g=>g.gender===p.scope.gender)?.value
+      :constraints?.types.find(t=>t.id===JSON.stringify([p.scope.gender,p.scope.type]))?.value;
+    assert(held!==undefined&&q(held)===q(p.target),'La asignación o presupuesto protegido cambió; reparto rechazado atómicamente.');
+  }
+}

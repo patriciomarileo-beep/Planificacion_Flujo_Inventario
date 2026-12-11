@@ -112,8 +112,8 @@ export interface ObservedInventoryRow {
   month: number; groupId: string; gender: string; type: string;
   opening: string; receipts: string; adjustments: string; observedCost: string; closing: string;
   preferredOpening: string; preferredReceipts: string; openingDifference: string; receiptDifference: string;
-  origin: { opening: 'estimated-historical' | 'redistributed-by-constraint' | 'calculated'; receipts: 'estimated-historical' | 'redistributed-by-constraint';
-    adjustments: 'attributed-financial-residual'; cost: 'observed' | 'certified-zero' | 'source-zero-provisional'; closing: 'calculated' };
+  origin: { opening: 'estimated-historical' | 'redistributed-by-constraint' | 'calculated' | 'direct-conditioned'; receipts: 'estimated-historical' | 'redistributed-by-constraint';
+    adjustments: 'attributed-financial-residual' | 'calculated-source-residual'; cost: 'observed' | 'certified-zero' | 'source-zero-provisional'; closing: 'calculated' | 'direct-conditioned' };
   anchor: string | null;
   originalShare: number; openingShare: number | null; receiptShare: number | null;
 }
@@ -125,7 +125,7 @@ export interface InventoryMonthControl {
 }
 export interface ObservedInventoryResult {
   status: 'feasible' | 'unreconciled' | 'infeasible' | 'incomplete-data' | 'invalid-input'; simulation: true;
-  method: 'bounded-historical-l1-v1'; scope: 'full-parent' | 'conditional-cohort'; context: ObservedInventoryContext; amountDecimals: number;
+  method: 'bounded-historical-l1-v1' | 'hybrid-current-direct-stocks-v1'; scope: 'full-parent' | 'conditional-cohort'; context: ObservedInventoryContext; amountDecimals: number;
   rows: ObservedInventoryRow[]; controls: InventoryMonthControl[]; issues: InventoryIssue[];
   objectiveDeviation: string | null; unfulfilled: string | null;
   /** Counterfactual historical deficits are diagnostics, never accepted stock balances. */

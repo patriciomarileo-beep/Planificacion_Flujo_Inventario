@@ -2,8 +2,8 @@ import { attributeBusinessProportions } from './intermediate-business-proportion
 import { selectV2CommercialMonths, v2CommercialBusinessValues } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
 import { marginBusinessBreakdown } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
-import { ALIGNED_BASE_COMMERCIAL_POLICY } from './intermediate-base-planning';
-import { INTERMEDIATE_COMMERCIAL_METHOD, compatibleEstimatedAggregateActual } from './intermediate-commercial-distribution';
+import { ALIGNED_BASE_COMMERCIAL_POLICY, HYBRID_BASE_COMMERCIAL_POLICY } from './intermediate-base-planning';
+import { INTERMEDIATE_COMMERCIAL_METHOD, compatibleEstimatedAggregateActual, compatibleHybridCommercialProjection } from './intermediate-commercial-distribution';
 import { commercialBusinessNames } from './commercial-distribution';
 import { INTERMEDIATE_BUSINESS_METHOD } from './intermediate-business-distribution-model';
 import { reconcileBusinessAmount, pendingBusinessReconciliation, validateBusinessLedger } from './intermediate-business-reconciliation';
@@ -48,7 +48,9 @@ function validateContext(input: IntermediateBusinessInput) {
   if (revision.length !== 8 || revision[0] !== INTERMEDIATE_COMMERCIAL_METHOD || revision[1] !== context.brand || revision[2] !== context.className
     || revision[3] !== 2026 || revision[4] !== e.snapshot || revision[5] !== e.toolbox
     || cuts(revision[6]) !== cuts(t.scenarios.map(p => [p.scenario, p.executionDate]))
-    || c.projection?.cutoffMonth !== 9 || c.projection.policy !== ALIGNED_BASE_COMMERCIAL_POLICY || revision[7] !== c.projection.policy) throw Error('La distribución GT no pertenece al escenario, corte o revisión compatibles.');
+    || c.projection?.cutoffMonth !== 9 || !(c.projection.policy === ALIGNED_BASE_COMMERCIAL_POLICY
+      || c.projection.policy === HYBRID_BASE_COMMERCIAL_POLICY && compatibleHybridCommercialProjection(c))
+    || revision[7] !== c.projection.policy) throw Error('La distribución GT no pertenece al escenario, corte o revisión compatibles.');
   if (!Array.isArray(c.months) || c.months.some(m => !Number.isInteger(m.month) || m.month < 1 || m.month > 12)
     || new Set(c.months.map(m => m.month)).size !== c.months.length) throw Error('Períodos GT inválidos, ausentes o duplicados.');
 }

@@ -12,7 +12,7 @@ import type { BrandPlanSource } from '@/lib/menus/flujo-inventario/compartido/in
 import { TOTAL_BRAND_VALUE } from '@/lib/menus/flujo-inventario/compartido/inventory-brand-plan';
 import { historicalToolboxSales, historicalToolboxCosts } from '@/lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
 import { useToolboxSales } from './use-toolbox-sales';
-import { planningFetch } from './planning-data-cache';
+import { usePlanningDataCache } from './planning-data-cache-context';
 import { usePlanningRevision } from './use-planning-cache';
 import { MONTHS } from './demo-data';
 import { formatPlanningMargin } from './planning-number-format';
@@ -45,6 +45,8 @@ export function BrandPlanningPanel({ active, brand, year, expectedClasses }: Pro
   const [comparisonYears, setComparisonYears] = useState<number[]>([]);
   const [showToolboxReference, setShowToolboxReference] = useState(true);
   const [showToolboxMarginReference, setShowToolboxMarginReference] = useState(false);
+  const planningDataCache=usePlanningDataCache();
+  const planningFetch=planningDataCache.fetch;
   const revision = usePlanningRevision('all');
   const key = brand + '|' + String(year) + '|' + String(attempt) + '|' + revision;
   const sales2024 = useToolboxSales(active && year === 2027, brand, TOTAL_BRAND_VALUE, 2024);
@@ -74,7 +76,7 @@ export function BrandPlanningPanel({ active, brand, year, expectedClasses }: Pro
       .then((body) => { if (!controller.signal.aborted) { setSource(body); setLoadedKey(key); } })
       .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Error de lectura.'); });
     return () => controller.abort();
-  }, [active, brand, year, loadedKey, key]);
+  }, [active, brand, year, loadedKey, key,planningFetch]);
   if (year !== 2027) return <p className={styles.warning} role="status">Total marca está disponible para 2027 en esta versión. Selecciona 2027 o una clase individual.</p>;
   if (error) return <div className={styles.warning} role="alert">{error} <button type="button" className={styles.targetButton} onClick={() => setAttempt((value) => value + 1)}>Reintentar Total marca</button></div>;
   if (!plan || !source || loadedKey !== key) return <div className={styles.emptyState} role="status">Cargando las clases reales y sus bases de referencia...</div>;

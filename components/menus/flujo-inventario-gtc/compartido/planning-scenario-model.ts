@@ -1,3 +1,4 @@
+import type { TbxScenarioState } from './planning-tbx-scenario-model';
 import type { ScenarioReceiptAction } from './planning-scenario-receipts-model';
 import type { ScenarioAffected, ScenarioCommercialProtection, ScenarioMarginPolicy, ScenarioProtectionField } from './planning-scenario-commercial-operations-model';
 import type { ScenarioIndicatorStateModel } from './planning-scenario-indicators-model';
@@ -100,9 +101,11 @@ export interface PlanningScenario {
   version: number;
   /** Full content binding, separate from the caller's dataset label. */
   sourceIdentity: string;
-  originals: { commercial: JointCommercialDistribution; totals: ToolboxSalesResponse; businesses: ToolboxSalesResponse | null; months: ScenarioMonth[] };
+  originals: { commercial: JointCommercialDistribution | null; totals: ToolboxSalesResponse | null; businesses: ToolboxSalesResponse | null; months: ScenarioMonth[] };
   months: ScenarioMonth[];
   operations: ScenarioOperation[];
+  /** Direct TBX originals and evaluated views; legacy inventory sources remain absent. */
+  tbx?:TbxScenarioState;
   /** Explicit shadow constraints; never a separate scenario or a productive default. */
   commercialProtections?: ScenarioCommercialProtection[];
   /** Opt-in commercial sidecar. Inventory, Businesses and financial indicators remain unevaluated. */
@@ -130,9 +133,28 @@ export class PlanningScenarioError extends Error {
 export function scenarioAssert(condition: unknown, code: string, reason: string): asserts condition {
   if (!condition) throw new PlanningScenarioError(code, reason);
 }
+const frozenPlainGraphs=new WeakSet<object>();
+/** Reused source aliases are traversed once. Only fully frozen plain data earns reusable proof. */
 export function freezeScenario<T>(value: T): ScenarioReadonly<T> {
-  if (value && typeof value === 'object') { Object.values(value).forEach(v => freezeScenario(v)); Object.freeze(value); }
-  return value as ScenarioReadonly<T>;
+  const active=new WeakSet<object>(),visited=new WeakMap<object,boolean>();
+  const freeze=(item:unknown):boolean=>{
+    if(item===null||typeof item!=='object')return typeof item!=='function';
+    if(frozenPlainGraphs.has(item))return true;
+    if(active.has(item))return false;
+    const held=visited.get(item);if(held!==undefined)return held;
+    active.add(item);
+    let plain=[Object.prototype,Array.prototype,null].includes(Object.getPrototypeOf(item));
+    const descriptors=Object.getOwnPropertyDescriptors(item);
+    for(const key of Reflect.ownKeys(descriptors)){
+      const descriptor=descriptors[key as keyof typeof descriptors];if(typeof key!=='string')plain=false;
+      if(!('value'in descriptor))plain=false;
+    }
+    for(const child of Object.values(item))plain=freeze(child)&&plain;
+    Object.freeze(item);active.delete(item);visited.set(item,plain);
+    if(plain)frozenPlainGraphs.add(item);
+    return plain;
+  };
+  freeze(value);return value as ScenarioReadonly<T>;
 }
 export function scenarioCanonical(value: unknown): string {
   if (value === undefined) return 'null';

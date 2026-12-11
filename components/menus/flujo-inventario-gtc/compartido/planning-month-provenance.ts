@@ -1,7 +1,7 @@
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import { selectV2CommercialMonths } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
 import { hasPublishedReceiptZero } from './original-receipt-evidence';
-import { observedPlanningRevision } from './observed-inventory-planning';
+import { observedPlanningSnapshotRevision } from './observed-inventory-planning';
 import type { ToolboxSalesResponse } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
 import type { InventoryMonth } from './demo-data';
 import type { CalendarScenarioMonth } from './scenario-year';
@@ -74,7 +74,7 @@ export function intermediateMonthProvenance(scope:GtcHistoryFilters, snapshot:Ob
   const result = new Map<number,MonthlyColumnProvenance>();
   if(scope.year!==2026) return result;
   const compatible = snapshot && snapshot.brand===scope.brand && snapshot.className===scope.className && snapshot.year===scope.year
-    && snapshot.revision===observedPlanningRevision(snapshot.sources)
+    && snapshot.revision===observedPlanningSnapshotRevision(snapshot)
     && snapshot.study.input.context.financialRevision===snapshot.sources.financial.version
     && snapshot.study.input.context.commercialRevision===snapshot.sources.commercial.version;
   const distribution = compatible && commercial && commercial.brand===scope.brand && commercial.className===scope.className

@@ -29,7 +29,9 @@ export function createObservedPlanningCache(fetcher:typeof fetch=readOnlyFetch,n
         if(response.status===401||response.status===403)clear();
         if(!response.ok)throw Error(body&&typeof body==='object'&&'error' in body?String(body.error):'No se pudo consultar el inventario estimado.');
         if(epoch!==generation||contextEpoch!==(contextGenerations.get(contextKey)??0))throw Error('La sesión o la revisión cambió durante la lectura.');
-        const snapshot=validateObservedPlanningSnapshot(body,scope,now());entry.snapshot=structuredClone(snapshot);entry.checked=now();return snapshot;
+        const snapshot=validateObservedPlanningSnapshot(body,scope,now());
+        if(snapshot.hybridReceipts&&(identity.model!=='hybrid'||snapshot.hybridReceipts.source.identity.permissionScope!==identity.permissionScope))throw Error('Inventario derivado de otro modelo o permisos.');
+        entry.snapshot=structuredClone(snapshot);entry.checked=now();return snapshot;
       }finally{clearTimeout(timer);}
     })();entry.pending=task;entries.set(key,entry);
     try{return structuredClone(await task);}catch(error){if(entries.get(key)===entry){entry.snapshot=undefined;entry.error=error instanceof Error?error:Error('Inventario no disponible.');entry.checked=now();}throw error;}finally{entry.pending=undefined;}

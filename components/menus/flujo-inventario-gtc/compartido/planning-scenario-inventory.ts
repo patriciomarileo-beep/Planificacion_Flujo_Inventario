@@ -86,10 +86,10 @@ export function updateScenarioInventory(s:PlanningScenario){
   state.policy=state.receiptPlan?.budgets.length?'manual-effective-budget':'fixed-original-m2';
   if(!dirty.length&&!receiptMonths.length){
     state.distribution=structuredClone(state.originals.distribution);state.general=structuredClone(state.originals.general);
-    state.scopes=structuredClone(state.originals.scopes);state.engineCommercialInput=structuredClone(s.originals.commercial);
+    state.scopes=structuredClone(state.originals.scopes);state.engineCommercialInput=structuredClone(s.originals.commercial!);
     state.costFingerprint=fingerprint;state.changedFinancialGT=[];return;
   }
-  const effective=structuredClone(s.originals.commercial);
+  const effective=structuredClone(s.originals.commercial!);
   const revision=JSON.parse(effective.revision) as unknown[];
   // Keep the original October certificate's positions and final policy intact; bind shadow identity separately.
   revision.splice(revision.length-1,0,{mode:'shadow-effective-costs',scenario:s.identity.key,version:s.version});

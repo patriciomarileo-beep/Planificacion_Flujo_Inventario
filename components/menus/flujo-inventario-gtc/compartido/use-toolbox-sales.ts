@@ -4,10 +4,12 @@ import { useEffect, useState } from 'react';
 import { defaultToolboxSalesScenario, previousMonthBoundary, toolboxScenarioSales, toolboxScenarioCosts, toolboxScenarioMargins } from '@/lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
 import type { ToolboxSalesResponse } from '@/lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
 import { v2CommercialValues } from '@/lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
-import { planningFetch } from './planning-data-cache';
+import { usePlanningDataCache } from './planning-data-cache-context';
 import { usePlanningRevision } from './use-planning-cache';
 
 export function useToolboxSales(active: boolean, brand: string, className: string, year: number, monthlyPolicy=false) {
+  const planningDataCache=usePlanningDataCache();
+  const planningFetch=planningDataCache.fetch;
   const [responses, setResponses] = useState<Record<string, ToolboxSalesResponse>>({});
   const [selections, setSelections] = useState<Record<string, string>>({});
   const [requested, setRequested] = useState<Record<string, { brand: string; className: string; year: number }>>({});
@@ -43,7 +45,7 @@ export function useToolboxSales(active: boolean, brand: string, className: strin
         ...Object.fromEntries(bodies.map(body => [keyFor(body.year), body])) })); })
       .catch((reason: unknown) => { if (!controller.signal.aborted) setFailure({ key, message: reason instanceof Error ? reason.message : 'Error de lectura Toolbox.' }); });
     return () => controller.abort();
-  }, [active, applicable, brand, className, year, key, response, cached, attempt,monthlyPolicy,missingRequested]);
+  }, [active, applicable, brand, className, year, key, response, cached, attempt,monthlyPolicy,missingRequested,planningFetch]);
   const scenario = selections[key] ?? defaultToolboxSalesScenario(response);
   const collectValues = (selectValues: typeof toolboxScenarioSales) => {
     const values = Object.assign({}, ...Object.entries(responses)

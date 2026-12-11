@@ -1,5 +1,11 @@
 'use client';
 import { useEffect, useMemo } from 'react';
+import { currentRuntimeOriginalsMatch } from './planning-current-source-compatibility';
+import { usesCurrentPlanningSources } from './planning-data-model';
+import { hybridInventoryContextSupported } from './planning-hybrid-inventory-sources';
+import { deriveHybridStockSnapshot, hybridStockSource } from './planning-hybrid-stocks';
+import { deriveHybridReceiptSnapshot, hybridReceiptSource } from './planning-hybrid-receipts';
+import { usePlanningHybridInventory } from './use-planning-hybrid-inventory';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import type { GtcCatalog } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import { usePlanningScenarioRuntime } from './planning-scenario-runtime-provider';
@@ -27,12 +33,21 @@ export interface PlanningRuntimeSourceProps {
   budget:ScenarioIndicatorSource['budget'];accounting:ScenarioIndicatorSource['accounting'];reference:ScenarioIndicatorSource['reference'];
 }
 export function usePlanningScenarioRuntimeSources(p:PlanningRuntimeSourceProps) {
-  const runtime=usePlanningScenarioRuntime(),enabled=!!runtime?.enabled&&p.context.year===2026&&!!p.context.brand&&!!p.context.className
+  const runtime=usePlanningScenarioRuntime(),enabled=!!runtime?.enabled&&usesCurrentPlanningSources(runtime.selectedModel)&&p.context.year===2026&&!!p.context.brand&&!!p.context.className
     &&!p.context.brand.startsWith('__')&&!p.context.className.startsWith('__');
   const contextKey=planningRuntimeContextKey(p.context,runtime?.identity);
   const scope=useMemo(()=>({...p.context,collection:GTC_ALL,gender:GTC_ALL,type:GTC_ALL}),[contextKey]);
   const disabledScope=useMemo(()=>({...scope,year:0}),[scope]);
-  const finance=useObservedInventoryPlanning(enabled?scope:disabledScope,p.cache,p.sourceRevision,enabled);
+  const originalFinance=useObservedInventoryPlanning(enabled?scope:disabledScope,p.cache,p.sourceRevision,enabled);
+  const wantsHybrid=enabled&&runtime?.selectedModel==='hybrid'&&hybridInventoryContextSupported(p.context);
+  const supplement=usePlanningHybridInventory(wantsHybrid,p.context,runtime?.hybridInventorySources??null);
+  const hybridFinance=useMemo(()=>{
+    if(!wantsHybrid||!p.ready||!originalFinance.snapshot||!supplement.value)return {snapshot:null,error:null};
+    try{return {snapshot:deriveHybridStockSnapshot(deriveHybridReceiptSnapshot(originalFinance.snapshot,hybridReceiptSource(supplement.value,runtime!.identity.permissionScope),Date.now(),p.history),hybridStockSource(supplement.value,runtime!.identity.permissionScope),Date.now()),error:null};}
+    catch(error){return {snapshot:null,error:error instanceof Error?error.message:'Ingresos híbridos incompatibles.'};}
+  },[wantsHybrid,originalFinance.snapshot,supplement.value,runtime?.identity.permissionScope,p.ready,p.history]);
+  const finance=wantsHybrid?{...originalFinance,snapshot:hybridFinance.snapshot,error:originalFinance.error??supplement.error??hybridFinance.error,
+    loading:originalFinance.loading||supplement.loading}:originalFinance;
   const commercial=useIntermediateCommercial(enabled?scope:disabledScope,enabled?finance.snapshot:null,true);
   const detail=useSalesBusinessDetails(enabled,enabled?commercial.source:null,commercial.scenario);
   const error=p.error||finance.error||commercial.error||detail.readError;
@@ -55,12 +70,21 @@ export function usePlanningScenarioRuntimeSources(p:PlanningRuntimeSourceProps) 
       const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(signature));
       const key=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
       if(!live)return;
-      const validity=planningRuntimeValidity(finance.snapshot!,p.catalog!);
-      const retained=runtime.registry.observe(contextKey,key,validity);
-      if(retained){runtime.setActive({context:contextKey,key:retained.entry.key,...retained});return;}
       const s=finance.snapshot!,c=commercial.distribution!,now=Date.now();
+      const validity=planningRuntimeValidity(s,p.catalog!);
       const anchor=baseReceiptAnchor(s,p.anchor);
       if(!anchor)throw Error('Ancla financiera original no disponible.');
+      const held=runtime.registry.retained(contextKey);
+      // Older sessions used the whole presentation DTO as their key. Do not migrate or
+      // replace them: prove equality against their immutable originals before renewing.
+      const compatible=held&&held.key!==key&&currentRuntimeOriginalsMatch(held,{
+        identity:runtime.identity,context:p.context,snapshot:s,catalog:p.catalog!,commercial:commercial.source!,distribution:c,businesses:detail.response!,
+        historyVersion:p.historyVersion!,sourceModifiedAt:p.sourceModifiedAt!,history:p.history,anchor,generalMonths:p.generalMonths,
+        budget:p.budget,accounting:p.accounting,reference:p.reference},now,
+        fields=>console.warn('[V2 Modelo actual] Conflicto conservado; originales diferentes en:',fields.join(', ')));
+      if(compatible&&held!.sourceConflict)console.info('[V2 Modelo actual] Sesión recuperada: originales financieros idénticos; cambió únicamente la firma auxiliar.');
+      const retained=runtime.registry.observe(contextKey,compatible?held!.key:key,validity);
+      if(retained){runtime.setActive({context:contextKey,key:retained.entry.key,...retained});return;}
       const replenishment=replenishmentCache.read(s,c,anchor,{scenario:'base-september',allocationPolicy:'future-coverage'});
       const coverageHorizon=auxiliaryCoverageCosts(s,c,p.budget,now);
       const matrix=distributeIntermediateBusinesses({context:p.context,totals:commercial.source!,detail:detail.response!,commercial:c,

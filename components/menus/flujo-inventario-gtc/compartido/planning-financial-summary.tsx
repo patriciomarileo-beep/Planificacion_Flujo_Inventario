@@ -9,9 +9,9 @@ import styles from './planning-financial-summary.module.css';
 export function PlanningFinancialSummary({ summary }: { summary: Summary }) {
   const { moneyDecimals } = usePlanningDisplay();
   const context = [summary.context.brand, summary.context.className, ...[summary.context.gender, summary.context.type].filter(v => v !== GTC_ALL).map(gtcLabel)].join(' / ');
-  return <section className={styles.summary} aria-label={'Indicadores financieros anuales · ' + context + ' · ' + summary.period.year}
+  return <section className={styles.summary} aria-label={(summary.presentation === 'historical' ? 'Indicadores históricos · ' : 'Indicadores financieros anuales · ') + context + ' · ' + summary.period.year}
     data-financial-summary data-summary-state={summary.state} data-summary-context={JSON.stringify(summary.context)}>
-    <p className={styles.context}>{context} · {summary.period.year} · Indicadores anuales</p>
+    <p className={styles.context}>{context} · {summary.period.year} · {summary.presentation === 'historical' ? 'Acumulados históricos · Hipótesis CLP' : 'Indicadores anuales'}</p>
     {summary.reason && <p className={styles.notice} role={summary.state === 'error' || summary.state === 'incompatible' || summary.state === 'expired' ? 'alert' : 'status'}>{summary.reason}</p>}
     <div className={styles.grid}>
       {summary.indicators.map(indicator => <div key={indicator.id} className={styles.card} data-summary-indicator={indicator.id}
@@ -27,7 +27,7 @@ export function PlanningFinancialSummary({ summary }: { summary: Summary }) {
       </div>)}
     </div>
     <details className={styles.provenance} data-summary-provenance>
-      <summary>Procedencia de los indicadores anuales</summary>
+      <summary>{summary.presentation === 'historical' ? 'Procedencia y meses incluidos' : 'Procedencia de los indicadores anuales'}</summary>
       <p>La ausencia de una marca de parcialidad no certifica completitud. Cada indicador conserva su universo y procedencia; los importes de cierre no se suman.</p>
       {summary.indicators.map(indicator => <details key={indicator.id}><summary>{indicator.title}</summary>
         {indicator.pendingReason && <p>{indicator.pendingReason}</p>}

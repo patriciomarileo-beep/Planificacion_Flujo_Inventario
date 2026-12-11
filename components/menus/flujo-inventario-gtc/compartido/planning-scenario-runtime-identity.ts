@@ -1,5 +1,6 @@
 import type { GtcCatalog } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import type { ObservedPlanningSnapshot } from './observed-inventory-planning';
+import type { ScenarioReadonly } from './planning-scenario-model';
 
 export interface PlanningRuntimeValidity {
   snapshotCheckedAt: string;
@@ -7,13 +8,33 @@ export interface PlanningRuntimeValidity {
   catalogExpiresAt: string;
 }
 
-/** Keep financial content, revisions and provenance; renewal metadata is a separate lease. */
+type RuntimeSnapshotContent = Pick<ScenarioReadonly<ObservedPlanningSnapshot>, 'sources'>
+  & Partial<Pick<ScenarioReadonly<ObservedPlanningSnapshot>, 'checkedAt' | 'expiresAt' | 'hybridReceipts' | 'hybridStocks'>>;
+
+/** Project identity only. Preserve the original acquisition evidence and every financial field. */
+export function planningRuntimeSnapshotContent(snapshot: RuntimeSnapshotContent): Record<string, unknown> {
+  const sources = Object.fromEntries(Object.entries(snapshot.sources).map(([key, source]) => {
+    // Only known reader execution evidence is auxiliary, never arbitrary jobId/amount fields.
+    if (Object.getPrototypeOf(source) !== Object.prototype) return [key, source];
+    const { jobId: _execution, estimatedBytes: _estimated, detailEstimatedBytes: _detail,
+      processedBytes: _processed, billedBytes: _billed, ...content } = source;
+    return [key, content];
+  }));
+  return { ...snapshot, sources, checkedAt: undefined, expiresAt: undefined,
+    ...(snapshot.hybridReceipts ? { hybridReceipts: { ...snapshot.hybridReceipts,
+      base: planningRuntimeSnapshotContent(snapshot.hybridReceipts.base) } } : {}),
+    ...(snapshot.hybridStocks ? { hybridStocks: { ...snapshot.hybridStocks,
+      base: planningRuntimeSnapshotContent(snapshot.hybridStocks.base) } } : {}),
+  };
+}
+
+/** Keep financial content, revisions and semantic provenance; execution evidence stays in originals. */
 export function planningRuntimeOriginalSignature(value: {
   snapshot: ObservedPlanningSnapshot; catalog: GtcCatalog; [key: string]: unknown;
 }) {
   const { snapshot, catalog } = value;
   return JSON.stringify({ ...value,
-    snapshot: { ...snapshot, checkedAt: undefined, expiresAt: undefined },
+    snapshot: planningRuntimeSnapshotContent(snapshot),
     catalog: { source: catalog.source, table: catalog.table, brand: catalog.brand,
       sourceModifiedAt: catalog.sourceModifiedAt, combinations: catalog.combinations, years: catalog.years },
   });

@@ -1,7 +1,7 @@
 'use client';
 import { useMemo } from 'react';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
-import { planningDataCache } from './planning-data-cache';
+import { usePlanningDataCache } from './planning-data-cache-context';
 import { useSalesBusinessDetails } from './use-sales-business-details';
 import { createIntermediateBusinessSession } from './intermediate-business-session';
 import type { IntermediateBusinessPresentation } from './intermediate-business-session';
@@ -13,6 +13,7 @@ const session = createIntermediateBusinessSession();
 /** One shared existing detail request and one matrix, independent of Gender/Type, disclosures and display preferences. */
 export function useIntermediateBusinesses(scope: GtcHistoryFilters, snapshot: ObservedPlanningSnapshot | null,
   commercial: ReturnType<typeof useIntermediateCommercial>, requested: boolean, sourceLoading: boolean, sourceError: string | null): IntermediateBusinessPresentation {
+  const planningDataCache=usePlanningDataCache();
   const active = scope.year === 2026 && scope.collection === GTC_ALL;
   const details = useSalesBusinessDetails(active && requested && !sourceLoading && !sourceError && !commercial.loading && !commercial.error,
     active ? commercial.source : null, commercial.scenario);

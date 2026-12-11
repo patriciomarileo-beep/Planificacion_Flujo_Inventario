@@ -9,7 +9,7 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { GTC_ALL, gtcLabel } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import { TOTAL_BRAND_VALUE } from '../../../../lib/menus/flujo-inventario/compartido/inventory-brand-plan';
-import { planningDataCache } from './planning-data-cache';
+import { usePlanningDataCache } from './planning-data-cache-context';
 import { jointProjectedReceipts } from './intermediate-receipt-presentation';
 import type { ReceiptScenarioAnchor } from './intermediate-receipt-anchor';
 import { selectedCommercialCoverage } from './intermediate-commercial-distribution';
@@ -55,6 +55,7 @@ interface Props {
 const jointReplenishment = createReplenishmentCache();
 const comparisons={availableYears:[],selectedYears:[],onYearsChange:()=>{},toolbox:{enabled:false,visible:false,onChange:()=>{}},toolboxMargin:{enabled:false,visible:false,onChange:()=>{}}};
 export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,cache,observedCache,receiptScenario,sourceRevision=0,typeAnalysis}:Props) {
+  const planningDataCache=usePlanningDataCache();
   const runtime=usePlanningScenarioRuntime(),experimental=!!runtime?.enabled&&scope.year===2026;
   const heldEntry=experimental&&runtime?.active.context===planningRuntimeContextKey(scope,runtime?.identity)?runtime.active.entry:null;
   const currentEntry=planningRuntimeEntryCurrent(heldEntry)?heldEntry:null;

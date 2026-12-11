@@ -63,18 +63,18 @@ export function beginPlanningScenarioCellEdit(session: PlanningScenarioSession, 
   const m = d.candidate.months.find(m => m.month === input.month);
   const scope = input.scope;
   if(input.field==='receipt-budget'||input.field==='receipt-assignment'||input.field==='financial-days-target'){
-    if(!m?.editable||!d.candidate.inventory)return rejectScenarioSession(session,'cell-unavailable','Mes o inventario no editable.');
+    if(!m?.editable||!d.candidate.inventory&&!d.candidate.tbx)return rejectScenarioSession(session,'cell-unavailable','Mes o inventario no editable.');
     if(!input.receiptPolicy||!['preserve-manual','redistribute-unprotected'].includes(input.receiptPolicy))
       return rejectScenarioSession(session,'receipt-policy','Seleccionar la política financiera explícita.');
     if(input.field==='receipt-budget'&&scope.kind!=='general'||input.field==='receipt-assignment'&&scope.kind==='general')
       return rejectScenarioSession(session,'receipt-scope','Presupuesto y asignación tienen alcances diferentes.');
     const id=scope.kind==='general'?'general':JSON.stringify([scope.gender,scope.kind==='type'?scope.type:null]);
-    const flow=d.candidate.inventory.scopes.find(p=>p.id===id)?.months.find(p=>p.month===input.month);
-    const target=d.candidate.inventory.receiptPlan?.targets.find(p=>p.month===input.month&&receiptScopeKey(p.scope)===receiptScopeKey(scope));
+    const flow=d.candidate.inventory?.scopes.find(p=>p.id===id)?.months.find(p=>p.month===input.month);
+    const target=(d.candidate.tbx?.receipts??d.candidate.inventory?.receiptPlan)?.targets.find(p=>p.month===input.month&&receiptScopeKey(p.scope)===receiptScopeKey(scope));
     const df=d.candidate.indicators?.points.find(p=>p.key===indicatorKey(scope,'financial-days',{kind:'month',month:input.month}));
     const initialText=input.field==='receipt-budget'?scenarioReceiptBudget(d.candidate,input.month)??''
       :input.field==='financial-days-target'?df?.value===null||df?.value===undefined?'':String(df.value)
-      :target?.value??(flow?.receipts===null||flow?.receipts===undefined?'':quantizeInventorySource(flow.receipts,9).value);
+      :target?.value??(d.candidate.tbx?String(d.candidate.tbx.funding.scopes.find(p=>p.selection.gender===(scope.kind==='general'?'__GTC_ALL__':JSON.stringify(scope.gender))&&p.selection.type===(scope.kind==='type'?JSON.stringify(scope.type):'__GTC_ALL__'))?.months.find(p=>p.month===input.month)?.receipts??''):(flow?.receipts===null||flow?.receipts===undefined?'':quantizeInventorySource(flow.receipts,9).value));
     const generation=session.generation+1;
     const edit={...structuredClone(input),checkpoint:d.candidate,initialText,text:initialText,
       input:parsePlanningScenarioInput(initialText,input.field),preview:null,error:null};

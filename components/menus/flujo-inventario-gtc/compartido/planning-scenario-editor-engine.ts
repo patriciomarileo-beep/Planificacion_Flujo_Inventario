@@ -1,3 +1,5 @@
+import { assertTbxOriginalValidity } from './planning-tbx-originals';
+import type { PlanningFinancialOriginalValidity } from './planning-financial-originals';
 import { createPlanningScenarioSession, createPlanningDraft, appendPlanningDraftOperation, discardPlanningDraft } from './planning-scenario-session';
 import { scenarioDraftToken } from './planning-scenario-session-model';
 import { beginPlanningScenarioCellEdit, updatePlanningScenarioCellText, confirmPlanningScenarioCellEdit, cancelPlanningScenarioCellEdit } from './planning-scenario-edit';
@@ -16,19 +18,24 @@ export type PlanningEditorMessage = {kind:'text'|'commit';cell:PlanningEditorCel
   |{kind:'restore';cell:PlanningEditorCell}|{kind:'discard'}|{kind:'cancel'}|{kind:'apply';sources:ScenarioSessionSources};
 
 /** Orchestration only. The existing session, checkpoint and financial validator own every calculation. */
-export function createPlanningEditorEngine(original:FrozenPlanningScenario,sources:ScenarioSessionSources,policies:ScenarioPlanningPolicies) {
+export function createPlanningEditorEngine(original:FrozenPlanningScenario,sources:ScenarioSessionSources,policies:ScenarioPlanningPolicies,clock=()=>Date.now()) {
   let session=createPlanningScenarioSession(freezeScenario(original),sources),serial=0;
+  let validity=original.tbx?.packet.validity;
   const accept=(r:ScenarioSessionResult)=>{if(!r.ok)throw Error(r.reason);session=r.session;};
   const request=()=>({id:'experimental-apply-'+(++serial),token:scenarioDraftToken(session)!,currentSources:sources,policies});
   const draft=(cell:PlanningEditorCell)=>{
-    if(original.identity.year!==2026||!['general','gender','type'].includes(cell.scope.kind)||![11,12].includes(cell.month))throw Error('Solo contextos compatibles de 2026, noviembre y diciembre.');
+    if(original.identity.year!==2026||!['general','gender','type'].includes(cell.scope.kind)||!(original.tbx?[9,10,11,12]:[11,12]).includes(cell.month))throw Error(original.tbx?'Solo proyecciones compatibles de septiembre a diciembre de 2026.':'Solo contextos compatibles de 2026, noviembre y diciembre.');
     if(!session.draft)accept(createPlanningDraft(session,'experimental-draft-'+(++serial),cell.scope));
   };
   return {
     getSession:()=>session,
+    renewValidity(next:PlanningFinancialOriginalValidity){if(!validity)return;assertTbxOriginalValidity(next,clock());
+      if(Date.parse(next.checkedAt)<Date.parse(validity.checkedAt))throw Error('Vigencia TBX obsoleta.');validity=Object.freeze({...next});},
+
     run(message:PlanningEditorMessage){
       const start=performance.now();let error:string|null=null,canApply=false;
       try{
+        if(validity&&!['discard','cancel'].includes(message.kind))assertTbxOriginalValidity(validity,clock());
         if(message.kind==='discard') {if(session.draft)accept(discardPlanningDraft(session,scenarioDraftToken(session)!));}
         else if(message.kind==='cancel'){
           if(session.draft?.edit)accept(cancelPlanningScenarioCellEdit(session,scenarioDraftToken(session)!));
@@ -78,7 +85,7 @@ export function createPlanningEditorEngine(original:FrozenPlanningScenario,sourc
         }
       }catch(e){error=e instanceof Error?e.message:'Operación incompatible.';}
       const raw=session.draft?.edit?.preview??session.draft?.candidate??session.applied.commercial;
-      const evaluated=raw.version?evaluateScenarioAccounting(raw,policies):null;
+      const evaluated=raw.version&&!raw.tbx?evaluateScenarioAccounting(raw,policies):null;
       const candidate=evaluated?.scenario??raw;
       return {session,candidate,accounting:evaluated?.accounting??[],canApply,error,evaluationMs:performance.now()-start};
     },
