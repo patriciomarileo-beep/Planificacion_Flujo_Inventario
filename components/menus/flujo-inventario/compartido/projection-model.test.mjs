@@ -15,6 +15,28 @@ const history = [
 const inputs = { growth: 5, margin: 40, manualOpening: null, salesBases: {}, receipts: {}, adjustments: {} };
 const get = (months, year, month) => months.find((item) => item.year === year && item.month === month);
 
+test('REAL Toolbox values replace a saved manual plan and propagate the actual cost to closing stock', () => {
+  const context = buildProjectionContext(history);
+  const original = get(simulateInventory(context, inputs).months, 2026, 11);
+  const saved = { ...original, sales: 600, cost: 274.8, margin: 54.2, salesOrigin: 'Supuesto mensual', marginOrigin: 'Supuesto manual mensual' };
+  const key = '2026-11', sales = 564.000896, cost = 266.693864;
+  const source = value => ({ value, actual: true, origin: 'Toolbox · ORIGEN_DATO = REAL' });
+  const result = simulateInventory(context, { ...inputs, savedMonths: [saved],
+    monthlySales: { [key]: 800 }, monthlyMargins: { [key]: 80 }, monthlyCosts: { [key]: 100 },
+    sourcedSales: { [key]: source(sales) }, sourcedCosts: { [key]: source(cost) },
+    sourcedMargins: { [key]: source((sales - cost) / sales * 100) } });
+  const actual = get(result.months, 2026, 11);
+  assert.equal(actual.sales, sales);
+  assert.equal(actual.cost, cost);
+  assert.equal(actual.margin, (sales - cost) / sales * 100);
+  assert.equal(actual.actual, true);
+  assert.equal(actual.closing, Math.round((actual.opening + actual.receipts + actual.adjustments - cost + Number.EPSILON) * 100) / 100);
+  assert.equal(get(result.months, 2026, 12).opening, actual.closing);
+  const noReal = get(simulateInventory(context, { ...inputs, savedMonths: [saved] }).months, 2026, 11);
+  assert.equal(noReal.sales, 600);
+  assert.equal(noReal.margin, 54.2);
+});
+
 test('every planned year uses its own sourced monthly receipts with manual priority', () => {
   const context=buildProjectionContext(history),source={
     '2026-8':{value:234.123456789,origin:'CTO_ACUM_INGRESO / COMPRA'},

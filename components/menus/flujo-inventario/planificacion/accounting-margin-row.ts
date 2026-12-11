@@ -10,7 +10,7 @@ export function accountingMarginRow(response: AccountingMarginResponse | null, y
     const matches = sales.filter(row => row.month === month);
     return { month, value: matches.length === 1 ? matches[0].value : null };
   });
-  const description = `(SUM(MARGEN_CONTABILIDAD) / Venta neta proyectada) × 100 · Prioridad ORIGEN_DATO = REAL de ANO_2 = ${year}E; sin valor REAL del mes, ANO_2 = ${year}FR; sin ambos, ANO_2 = ${year}_E. FR y _E sin filtro de origen · Solo lectura`;
+  const description = `(SUM(MARGEN_CONTABILIDAD) / Venta neta proyectada) × 100 · Prioridad ORIGEN_DATO = REAL de ANO_2 = ${year}E; sin valor REAL del mes, ANO_2 = ${year}FR; sin ambos, ANO_2 = ${year}_E. FR y _E sin filtro de origen. Si se modifica Royalty, margen contable = margen estimado + royalty con signo · Solo lectura`;
   const origin = source ? `${source.brand} / ${source.className}. Fuente: ${source.table}.` : 'Consultando Toolbox.';
   const monthOrigin = (month: number) => accountingMarginMonthOrigin(source?.months.find(row => row.month === month), year, source?.executionDate ?? null);
   const finite = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -29,7 +29,7 @@ export function accountingMarginRow(response: AccountingMarginResponse | null, y
     return { ...result, provenance: result.provenance + ` Se utilizan ${total.count} de ${total.expected} meses con margen contable y venta disponibles. Meses incluidos: ${total.months.join(', ') || 'ninguno'}.` };
   };
   const cells = points.map((point, index) => cell(point?.value, monthlySales[index].value, `Mes ${months[index]}/${year}`, source ? 'Sin dato' : 'Pendiente', monthOrigin(months[index])));
-  if (!cells.some(point => finite(point.value) && point.value > 0)) return null;
+  if (!cells.some(point => finite(point.value) && point.value > 0) && !source?.months.some(point => point.manual)) return null;
   return { id: 'accounting-margin', label: 'Margen Contable (%)', unit: '%', hideUnit: true, kind: 'calculated', description, cells,
     periodCells: { 1: periodCell(1), 2: periodCell(2), year: periodCell('year') },
   };

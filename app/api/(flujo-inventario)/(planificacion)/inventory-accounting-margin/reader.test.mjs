@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readAccountingMargin, ACCOUNTING_MARGIN_QUERY, MAX_ACCOUNTING_MARGIN_BYTES } from './reader.ts';
+import { readAccountingMargin, ACCOUNTING_MARGIN_QUERY, ROYALTY_QUERY, MAX_ACCOUNTING_MARGIN_BYTES } from './reader.ts';
 
 const filters = { brand: 'CATERPILLAR', className: 'CALZADO', year: 2026 };
 function fixture(rows = []) {
@@ -34,6 +34,21 @@ test('query selects REAL, then exact ANOFR, then ANO_E per month, with the lates
   assert.match(ACCOUNTING_MARGIN_QUERY, /@className = @totalBrand OR UPPER\(TRIM\(CLASE\)\) = @className/);
   assert.match(ACCOUNTING_MARGIN_QUERY, /GROUP BY MES, ANO_2, FECHA_EJECUCION/);
   assert.ok(!/\b(INSERT|UPDATE|DELETE|MERGE|CREATE|DROP|ALTER|TRUNCATE)\b/.test(ACCOUNTING_MARGIN_QUERY));
+});
+
+test('royalty uses the Toolbox ROYALTY column with the same source precedence and filters', async () => {
+  const calls = [];
+  const client = { async createQueryJob(options) {
+    calls.push(options);
+    return options.dryRun ? [{ metadata: { statistics: { totalBytesProcessed: '100' } } }]
+      : [{ async getQueryResults() { return [[row(1, -2.5), row(2, 0)]]; } }];
+  } };
+  const result = await readAccountingMargin(client, 'us-east4', filters, 'royalty');
+  assert.match(ROYALTY_QUERY, /SUM\(ROYALTY\) \/ 1000000 AS value/);
+  assert.doesNotMatch(ROYALTY_QUERY, /SUM\(MARGEN_CONTABILIDAD\)/);
+  assert.equal(calls[1].query, ROYALTY_QUERY);
+  assert.equal(result.months[0].value, -2.5);
+  assert.equal(result.months[1].value, 0);
 });
 
 test('missing months and all-null sums stay null; zero, negative amounts and full precision survive reading', async () => {

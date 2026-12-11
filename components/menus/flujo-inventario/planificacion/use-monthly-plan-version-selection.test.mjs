@@ -38,6 +38,40 @@ const version = (id = 'f8319b85-283e-4329-8da1-f60cb9d3d30c', scope = {}) => ({
     accountingMarginAmount: 80, accountingMarginPct: 10, salesOrigin: 'Manual', receiptsOrigin: 'Toolbox', missing: [],
   })),
 });
+
+test('saved version displays its stored royalty and sales-weighted totals', () => {
+  const saved = version();
+  saved.months.forEach((month, index) => { month.royalty = index === 0 ? -10 : index === 1 ? 0 : null; });
+  saved.months.slice(2).forEach(month => { month.accountingMarginPct = null; });
+  saved.months[1].sales = 400;
+  const rows = monthlyPlanVersionGrid(saved), margin = rows.findIndex(row => row.id === 'margin');
+  assert.equal(rows[margin + 1].id, 'royalty');
+  const royalty = rows[margin + 1];
+  assert.equal(royalty.cells[0].value, -10);
+  assert.equal(royalty.cells[1].value, 0);
+  assert.equal(royalty.cells[2].value, null);
+  assert.ok(Math.abs(royalty.periodCells[1].value - (-8000 / 1200)) < 1e-10);
+  assert.equal(royalty.periodCells[2].value, null);
+});
+
+test('older versions calculate missing royalty from their saved margins and retain the stored royalty when present', () => {
+  const saved = version();
+  saved.months[0].margin = 58.517950349680895;
+  saved.months[0].accountingMarginPct = 49.35003622079259;
+  saved.months[0].royalty = null;
+  saved.months[1].royalty = 0;
+  saved.months[2].margin = null;
+  saved.months[3].accountingMarginPct = null;
+  saved.months.slice(4).forEach(point => { point.accountingMarginPct = null; });
+  const royalty = monthlyPlanVersionGrid(saved).find(row => row.id === 'royalty');
+  assert.ok(Math.abs(royalty.cells[0].value - (-9.1679141288883)) < 1e-10);
+  assert.match(royalty.cells[0].provenance, /margen contable menos margen estimado/);
+  assert.equal(royalty.cells[1].value, 0);
+  assert.equal(royalty.cells[2].value, null);
+  assert.equal(royalty.cells[3].value, null);
+  assert.ok(Math.abs(royalty.periodCells[1].value - royalty.cells[0].value / 2) < 1e-10);
+  assert.equal(royalty.periodCells[2].value, null);
+});
 function harness(t) {
   const previousFetch = globalThis.fetch;
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');

@@ -23,6 +23,7 @@ export interface MonthlyValueCell {
   provenance: string;
   originData?: 'REAL';
   emptyLabel?: string;
+  showEmptyLabel?: boolean;
   warning?: string;
   negative?: boolean;
   focusable?: boolean;
@@ -104,12 +105,12 @@ export function MonthlyReadonlyCell({ cell, reference = false, period, month }: 
   const displayedValue = valid ? cell.value! : 0;
   const text = cell.unit === 'margin' ? formatPlanningMargin(displayedValue) : cell.unit === 'percent' ? formatPlanningPercent(displayedValue) : cell.unit === 'ratio' ? formatPlanningRatio(displayedValue) : cell.unit === 'days' ? formatPlanningDays(displayedValue, cell.dayDecimals) : formatPlanningMoney(displayedValue, moneyDecimals);
   const unit = cell.unit === 'percent' || cell.unit === 'margin' ? '%' : cell.unit === 'days' ? 'días' : cell.unit === 'ratio' ? 'veces' : 'MM CLP';
-  const display = text + (cell.unit === 'percent' ? '%' : '');
+  const display = !valid && cell.showEmptyLabel ? cell.emptyLabel ?? '—' : text + (cell.unit === 'percent' ? '%' : '');
   const actual = valid && !period && cell.originData === 'REAL';
-  const help = (actual ? 'Dato real · ORIGEN_DATO = REAL. ' : '') + (period === 'year' ? 'TOTAL ANUAL. ' : period ? 'TOTAL H' + period + '. ' : month ? MONTHS[month - 1] + '. ' : '') + display + (unit !== '%' || cell.unit === 'margin' ? ' ' + unit : '') + '. ' + (!valid ? 'Sin datos suficientes para calcular: se muestra 0 por criterio de Hoja mensual. ' : '') + cell.provenance;
+  const help = (actual ? 'Dato real · ORIGEN_DATO = REAL. ' : '') + (period === 'year' ? 'TOTAL ANUAL. ' : period ? 'TOTAL H' + period + '. ' : month ? MONTHS[month - 1] + '. ' : '') + display + (valid && (unit !== '%' || cell.unit === 'margin') ? ' ' + unit : '') + '. ' + (!valid ? cell.showEmptyLabel ? 'Sin datos suficientes para calcular. ' : 'Sin datos suficientes para calcular: se muestra 0 por criterio de Hoja mensual. ' : '') + cell.provenance;
   const valueClass = !valid ? styles.planHistoryUnavailable : reference ? styles.planHistoryValue : styles.planCalculatedValue;
   const number = cell.unit === 'days' ? <PlanningFitNumber text={display} className={valueClass} /> : <span className={valueClass}>{display}</span>;
-  return <td data-planning-cell data-defaulted-zero={!valid || undefined} data-period-label={period === 'year' ? 'Total anual' : period ? 'Total H' + period : month ? MONTHS[month - 1] : undefined} tabIndex={-1} data-origin-data={actual ? 'REAL' : undefined} title={help} aria-label={help} className={[actual ? styles.planActualCell : '', cell.negative ? styles.planNegative : '', period === 'year' ? styles.planAnnualCell : period ? styles.planSemesterCell : ''].filter(Boolean).join(' ')} data-semester={period && period !== 'year' ? 'H' + period : undefined} data-annual={period === 'year' ? true : undefined}>
+  return <td data-planning-cell data-defaulted-zero={!valid && !cell.showEmptyLabel || undefined} data-period-label={period === 'year' ? 'Total anual' : period ? 'Total H' + period : month ? MONTHS[month - 1] : undefined} tabIndex={-1} data-origin-data={actual ? 'REAL' : undefined} title={help} aria-label={help} className={[actual ? styles.planActualCell : '', cell.negative ? styles.planNegative : '', period === 'year' ? styles.planAnnualCell : period ? styles.planSemesterCell : ''].filter(Boolean).join(' ')} data-semester={period && period !== 'year' ? 'H' + period : undefined} data-annual={period === 'year' ? true : undefined}>
     {cell.unit === 'days' ? <span className={styles.planDaysValue} tabIndex={cell.focusable ? 0 : undefined}
       title={help} aria-label={help} data-testid={cell.testId}>
       {number}
