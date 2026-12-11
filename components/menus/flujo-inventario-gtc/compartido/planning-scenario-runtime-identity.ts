@@ -1,6 +1,7 @@
 import type { GtcCatalog } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import type { ObservedPlanningSnapshot } from './observed-inventory-planning';
 import type { ScenarioReadonly } from './planning-scenario-model';
+import { hybridTableFinancialContent } from './planning-hybrid-inventory-sources';
 
 export interface PlanningRuntimeValidity {
   snapshotCheckedAt: string;
@@ -22,8 +23,10 @@ export function planningRuntimeSnapshotContent(snapshot: RuntimeSnapshotContent)
   }));
   return { ...snapshot, sources, checkedAt: undefined, expiresAt: undefined,
     ...(snapshot.hybridReceipts ? { hybridReceipts: { ...snapshot.hybridReceipts,
+      source:{...snapshot.hybridReceipts.source,table:hybridTableFinancialContent(snapshot.hybridReceipts.source.table)},
       base: planningRuntimeSnapshotContent(snapshot.hybridReceipts.base) } } : {}),
     ...(snapshot.hybridStocks ? { hybridStocks: { ...snapshot.hybridStocks,
+      source:{...snapshot.hybridStocks.source,table:hybridTableFinancialContent(snapshot.hybridStocks.source.table)},
       base: planningRuntimeSnapshotContent(snapshot.hybridStocks.base) } } : {}),
   };
 }

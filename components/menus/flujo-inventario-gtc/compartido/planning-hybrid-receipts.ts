@@ -4,8 +4,11 @@ import { reconstructObservedInventory, validateObservedInventory, assessInventor
 import { validateObservedPlanningSnapshot } from './observed-inventory-planning';
 import { financialGraphEqual } from './planning-scenario-financial-integrity';
 import { planningModelIdentity } from './planning-data-model';
+import { hybridInventoryContextSupported, hybridTableFinancialContent, hybridInventoryExpiry, validateHybridInventorySources } from './planning-hybrid-inventory-sources';
+import { hybridPilotPolicy, hybridReceiptEvidence, possibleHybridScale } from './planning-hybrid-compatibility';
 import type { ObservedPlanningSnapshot } from './observed-inventory-planning';
 import type { HybridInventorySources, HybridInventoryTable } from './planning-hybrid-inventory-sources';
+import type { HybridAvailabilityState } from './planning-hybrid-inventory-sources';
 import type { ObservedInventoryInput } from './observed-inventory-distribution';
 import type { MonthlyGridRow } from './monthly-planning-grid';
 import type { InventoryMonth } from './demo-data';
@@ -17,7 +20,7 @@ export interface HybridReceiptSource {
 }
 export interface HybridReceiptDecision {
   month:number;accepted:boolean;reason:string;originalControl:string;engineControl:string;directTotal:string|null;differenceClp:string|null;
-  materialityAccepted:boolean;engineBudget:string;remaining:string;direct:Record<string,string>;
+  materialityAccepted:boolean;engineBudget:string;remaining:string;direct:Record<string,string>;availability:HybridAvailabilityState;backedZero:boolean;
 }
 export interface HybridReceiptFrame {
   method:typeof HYBRID_RECEIPTS_METHOD;source:HybridReceiptSource;
@@ -25,25 +28,29 @@ export interface HybridReceiptFrame {
   base:Omit<ObservedPlanningSnapshot,'checkedAt'|'expiresAt'|'hybridReceipts'>;decisions:HybridReceiptDecision[];
 }
 export function hybridReceiptSource(bundle:HybridInventorySources,permissionScope:string):HybridReceiptSource {
+  if(bundle.verification==='bigquery-verified')validateHybridInventorySources(bundle,bundle.context,{model:'hybrid',permissionScope});
   if(bundle.model!=='hybrid'||bundle.identity.model!=='hybrid'||bundle.identity.permissionScope!==permissionScope
-    ||bundle.context.brand!=='CATERPILLAR'||bundle.context.className!=='CALZADO'||bundle.context.year!==2026
+    ||!hybridInventoryContextSupported(bundle.context)
     ||bundle.tables.receipts.revisionState!=='unchanged-in-record')throw Error('Recepciones híbridas de otro contexto, permisos o revisión.');
   const {sourceCheckedAt:_checked,...capture}=bundle.tables.receipts.capture;
   return {identity:{model:'hybrid',permissionScope},context:{...bundle.context},table:{...structuredClone(bundle.tables.receipts),capture:structuredClone(capture)}};
 }
 export const hybridReceiptIdentity=(source:HybridReceiptSource)=>JSON.stringify([HYBRID_RECEIPTS_METHOD,source.identity,source.context,
-  source.table.table,source.table.revision,source.table.recordedRevision,source.table.capture]);
+  source.table.table,source.table.revision,source.table.recordedRevision,hybridTableFinancialContent(source.table).capture]);
 export function hybridReceiptBase(snapshot:ObservedPlanningSnapshot):ObservedPlanningSnapshot {
   if(!snapshot.hybridReceipts)return snapshot;
   return {...snapshot.hybridReceipts.base,checkedAt:snapshot.checkedAt,expiresAt:snapshot.expiresAt} as ObservedPlanningSnapshot;
 }
-function prepareInput(base:ObservedPlanningSnapshot,source:HybridReceiptSource,controls:HybridReceiptFrame['controls']){
+function prepareInput(base:ObservedPlanningSnapshot,source:HybridReceiptSource,controls:HybridReceiptFrame['controls'],now:number){
+  hybridInventoryExpiry(source.table,base.expiresAt,now);
   planningModelIdentity(source.identity);
-  if(base.hybridReceipts||base.brand!=='CATERPILLAR'||base.className!=='CALZADO'||base.year!==2026
-    ||source.identity.model!=='hybrid'||!source.identity.permissionScope||source.context.brand!==base.brand||source.context.className!==base.className||source.context.year!==2026
+  if(base.hybridReceipts||!hybridInventoryContextSupported(base)
+    ||source.identity.model!=='hybrid'||!source.identity.permissionScope||source.context.brand!==base.brand||source.context.className!==base.className||source.context.year!==base.year
     ||source.table.table!=='forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_RECEPCION_TBX'
     ||source.table.revisionState!=='unchanged-in-record'||source.table.revision!==source.table.recordedRevision
-    ||source.table.originalUnit!=='unknown'||!source.table.capture.jobId)throw Error('Origen híbrido incompatible.');
+    ||source.table.originalUnit!=='unknown'||!source.table.capture.jobId
+    ||source.table.capture.parameters.marca!==base.brand||source.table.capture.parameters.clase!==base.className
+    ||source.table.capture.parameters.anio!==base.year||source.table.capture.parameters.primer_anio!==base.year)throw Error('Origen híbrido incompatible.');
   const input=structuredClone(base.study.input),groups=input.composition.groups;
   const oldRows=new Map(base.study.reconstruction.rows.map(row=>[JSON.stringify([row.month,row.groupId]),row]));
   if(controls.length!==input.months.length)throw Error('Control general histórico incompleto.');
@@ -51,10 +58,12 @@ function prepareInput(base:ObservedPlanningSnapshot,source:HybridReceiptSource,c
   for(const month of input.months){
     const matches=controls.filter(c=>c.month===month.month),control=matches[0];
     if(matches.length!==1||!financialGraphEqual(quantizeInventorySource(Number(control.original),9),{original:control.original,value:control.value,difference:control.difference})||control.value!==month.receipts)throw Error('El control general no conserva su importe original.');
-    const rows=source.table.rows.filter(row=>Number(row.ANO)===2026&&Number(row.MES)===month.month),direct=new Map<string,bigint>();
-    let reason='',complete=true;
-    if([4,7,8,9].includes(month.month))reason=[7,8].includes(month.month)?'Escala incompatible: método original conservado.':'Método original conservado en este mes.';
+    const rows=source.table.rows.filter(row=>Number(row.ANO)===base.year&&Number(row.MES)===month.month),direct=new Map<string,bigint>();
+    const evidence=hybridReceiptEvidence(rows),policy=hybridPilotPolicy(source.context,month.month);
+    let reason='',complete=true,availability:HybridAvailabilityState=evidence.absent?'absent':evidence.invalid?'incompatible':!evidence.known?'null':evidence.nulls?'partial':'available';
+    if(policy.originalOnly)reason=policy.scale?'Escala incompatible del piloto aprobado: método original conservado.':'Excepción del piloto aprobado: método original conservado en este mes.';
     else if(!rows.length)reason='Sin registros directos; método original, no cero observado.';
+    if(evidence.invalid){complete=false;reason||='Conteos o precision monetaria incompatibles; metodo original conservado.';}
     for(const row of rows){
       const id=JSON.stringify([row.GENERO_NAME,row.TIPO_NAME]);
       if(!groups.some(g=>g.id===id)){complete=false;reason||='Existe un Tipo sin correspondencia compatible.';continue;}
@@ -67,9 +76,12 @@ function prepareInput(base:ObservedPlanningSnapshot,source:HybridReceiptSource,c
       }catch{complete=false;reason||='Importe o precisión directa incompatible; no se corrige ni redondea.';}
     }
     const parent=inventoryUnits(month.receipts,9),sum=[...direct.values()].reduce((n,v)=>n+v,0n),difference=sum-parent;
+    if(evidence.known>0&&!evidence.invalid&&evidence.nulls===0&&(policy.scale||complete&&possibleHybridScale(sum,parent,groups.every(g=>direct.has(g.id))))){
+      availability='possible-scale';reason||='Posible diferencia de unidad/escala con el control original; sin corregir importes, método original conservado.';
+    }
     // The 11 CLP cap compares original FLOAT64 evidence, independently of the ledger's existing boundary rounding.
     const rawDifferenceClp=Number(inventoryMoney(difference,3))+Number(control.difference)*1e6;
-    const materiality=!reason&&difference>0n&&[1,2,5].includes(month.month)&&rawDifferenceClp<=11;
+    const materiality=!reason&&difference>0n&&policy.materialityClp>0&&rawDifferenceClp<=policy.materialityClp;
     if(!reason&&difference>0n&&!materiality)reason='El directo supera el control fuera de la materialidad aprobada; no se recorta.';
     const missing=groups.filter(g=>!direct.has(g.id));
     if(!reason&&difference<0n&&!missing.length)reason='Saldo compatible sin destinatarios: método original conservado.';
@@ -83,7 +95,7 @@ function prepareInput(base:ObservedPlanningSnapshot,source:HybridReceiptSource,c
     decisions.push({month:month.month,accepted,reason:reason||'Directos fijos; únicamente el saldo compatible se atribuye con el motor original.',
       originalControl:control.original,engineControl:inventoryMoney(parent,9),directTotal:rows.length&&complete?inventoryMoney(sum,9):null,
       differenceClp:rows.length&&complete?String(Number(rawDifferenceClp.toFixed(9))):null,materialityAccepted:materiality,engineBudget:inventoryMoney(budget,9),
-      remaining:accepted&&parent>sum?inventoryMoney(parent-sum,9):'0',direct:Object.fromEntries([...direct].map(([id,v])=>[id,inventoryMoney(v,9)]))});
+      remaining:accepted&&parent>sum?inventoryMoney(parent-sum,9):'0',direct:Object.fromEntries([...direct].map(([id,v])=>[id,inventoryMoney(v,9)])),availability,backedZero:evidence.backedZero});
   }
   input.redistributionReference+=' · '+HYBRID_RECEIPTS_METHOD+'; control general original preservado fuera del reparto; diferencia de materialidad explícita, no movimiento ni tolerancia técnica.';
   return {input,decisions};
@@ -91,16 +103,16 @@ function prepareInput(base:ObservedPlanningSnapshot,source:HybridReceiptSource,c
 export function deriveHybridReceiptSnapshot(base:ObservedPlanningSnapshot,source:HybridReceiptSource,now:number,history:readonly InventoryMonth[]):ObservedPlanningSnapshot {
   validateObservedPlanningSnapshot(base,{brand:base.brand,className:base.className,year:base.year},now);
   const controls=base.study.input.months.map(m=>{
-    const rows=history.filter(r=>r.year===2026&&r.month===m.month&&r.source==='bigquery'&&r.quality==='observed');
+    const rows=history.filter(r=>r.year===base.year&&r.month===m.month&&r.source==='bigquery'&&r.quality==='observed');
     if(rows.length!==1)throw Error('No se dispone del control general histórico original.');
     return {month:m.month,...quantizeInventorySource(rows[0].receipts,9)};
   });
-  const {input,decisions}=prepareInput(base,source,controls),reconstruction=reconstructObservedInventory(input);
+  const {input,decisions}=prepareInput(base,source,controls,now),reconstruction=reconstructObservedInventory(input);
   if(!['feasible','unreconciled'].includes(reconstruction.status))throw Error('Los ingresos directos no producen una reconstrucción compatible: '+reconstruction.issues.map(x=>x.message).join(' '));
   const {checkedAt:_checked,expiresAt:_expires,hybridReceipts:_hybrid,...original}=base;
   const frame:HybridReceiptFrame={method:HYBRID_RECEIPTS_METHOD,controls,base:structuredClone(original),source:structuredClone(source),decisions};
   const snapshot:ObservedPlanningSnapshot={...base,kind:'hybrid-inventory-planning-2026',method:HYBRID_RECEIPTS_METHOD,
-    revision:JSON.stringify([HYBRID_RECEIPTS_METHOD,base.revision,hybridReceiptIdentity(source)]),hybridReceipts:frame,
+    revision:JSON.stringify([HYBRID_RECEIPTS_METHOD,base.revision,hybridReceiptIdentity(source)]),hybridReceipts:frame,expiresAt:hybridInventoryExpiry(source.table,base.expiresAt,now),
     study:{...base.study,input,reconstruction,validation:validateObservedInventory(input,reconstruction),technical:assessInventoryTechnically(input,reconstruction)}};
   return validateObservedPlanningSnapshot(snapshot,{brand:base.brand,className:base.className,year:base.year},now);
 }
@@ -110,7 +122,7 @@ export function validateHybridReceiptFrame(snapshot:ObservedPlanningSnapshot,now
   if(!proof||proof.method!==HYBRID_RECEIPTS_METHOD||snapshot.kind!=='hybrid-inventory-planning-2026'||snapshot.method!==HYBRID_RECEIPTS_METHOD
     ||proof.base.kind!=='observed-inventory-planning-2026'||'hybridReceipts' in proof.base)throw Error('Contrato derivado híbrido inválido.');
   const base=hybridReceiptBase(snapshot);validateObservedPlanningSnapshot(base,{brand:base.brand,className:base.className,year:base.year},now);
-  const expected=prepareInput(base,proof.source,proof.controls);
+  const expected=prepareInput(base,proof.source,proof.controls,now);
   if(snapshot.revision!==JSON.stringify([HYBRID_RECEIPTS_METHOD,base.revision,hybridReceiptIdentity(proof.source)])
     ||!financialGraphEqual(expected.input,snapshot.study.input)||!financialGraphEqual(expected.decisions,proof.decisions)
     ||!financialGraphEqual(snapshot.sources,base.sources)||!financialGraphEqual(snapshot.commercial,base.commercial)

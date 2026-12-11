@@ -16,7 +16,8 @@ export function createHybridInventorySourceCache(scope:PlanningModelIdentity,fet
   },async read(context:TbxContext,force=false):Promise<HybridInventorySources>{
     const key=hybridInventorySourceKey(identity,context),held=entries.get(key);
     if(held?.pending)return structuredClone(await held.pending);
-    if(!force&&held?.value&&now()-held.at<300000)return structuredClone(held.value);
+    const maxAge=held?.value?.verification==='bigquery-verified'?60000:300000;
+    if(!force&&held?.value&&now()-held.at<maxAge&&(held.value.verification!=='bigquery-verified'||Date.parse(held.value.expiresAt!)>now()))return structuredClone(held.value);
     const epoch=generation,entry={...held,at:held?.at??0};
     const task=(async()=>{
       const params=new URLSearchParams({modelo:'hybrid',marca:context.brand,clase:context.className,anio:String(context.year)});
@@ -25,7 +26,7 @@ export function createHybridInventorySourceCache(scope:PlanningModelIdentity,fet
       if(epoch!==generation)throw Error('La identidad complementaria cambió durante la carga.');
       if(response.status===401||response.status===403){generation++;entries.clear();}
       if(!response.ok)throw Error(body&&typeof body==='object'&&'error' in body?String(body.error):'Capturas complementarias no disponibles.');
-      const value=validateHybridInventorySources(body,context,identity);
+      const value=validateHybridInventorySources(body,context,identity,now());
       entry.value=structuredClone(value);entry.at=now();return value;
     })();
     entry.pending=task;entries.set(key,entry);

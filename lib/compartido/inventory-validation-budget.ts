@@ -4,9 +4,10 @@ import { promises as fs, readFileSync } from 'node:fs';
 import type { BigQuery, Job, Query } from '@google-cloud/bigquery';
 
 interface Rule { hash:string; sql:string; endpoint:string; maximumBytesBilled:number; scope:'context'|'catalog'|'corporate'|'auxiliary'|'tbx'; years?:number[]; parameters?:Record<string,string|number>; maximumExecutions?:number; estimateMaxAgeMs?:number }
-interface Ticket { id:string; fingerprint:string; endpoint:string; phase:'estimating'|'estimated'|'running'|'done'|'failed'; estimate:number; maximum:number; jobId?:string }
+interface Ticket { epoch?:number; id:string; fingerprint:string; endpoint:string; phase:'estimating'|'estimated'|'running'|'done'|'failed'; estimate:number; maximum:number; jobId?:string }
 interface Estimate { bytes:number; metadata:Record<string,unknown>; jobId:string; tables:string[]; at:number; epoch:number; elapsedMs?:number }
 export interface InventoryValidationState {
+  hybridRevalidation?:{model:'hybrid';brand:'CATERPILLAR';className:'CALZADO';year:2026;maximumBytesBilled:number};
   runId:string; estimatedLimit:number; billedLimit:number; halted:string|null; closed:boolean;
   rules:Rule[]; allowedTables:string[]; tickets:Ticket[]; estimates:Record<string,Estimate>;
   versions:Record<string,string>; epoch:number; audit:Record<string,unknown>[]; captureDirectory?:string;
@@ -17,10 +18,27 @@ const total=(s:InventoryValidationState)=>({estimated:s.tickets.reduce((n,t)=>n+
 export type InventoryValidationFailureReason = 'budget'|'context'|'validation';
 export class InventoryValidationBudgetError extends Error { readonly reason:InventoryValidationFailureReason;constructor(message:string,reason:InventoryValidationFailureReason='validation'){super(message);this.name='InventoryValidationBudgetError';this.reason=reason;} }
 
+/** Explicit temporary authorization applies only to the two Hybrid inventory readers. */
+function hybridRevalidationAuthorized(s:InventoryValidationState):boolean {
+  const a=s.hybridRevalidation;
+  if(!a||a.model!=='hybrid'||a.brand!=='CATERPILLAR'||a.className!=='CALZADO'||a.year!==2026||a.maximumBytesBilled!==5_000_000_000)return false;
+  const sources=[
+    {endpoint:'tbx:stock',table:'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_TOTAL_STOCK_TBX',maximum:389_021_696,params:{marca:a.brand,clase:a.className,anio:a.year,anio_anterior:a.year-1}},
+    {endpoint:'tbx:receipts',table:'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_RECEPCION_TBX',maximum:10_485_760,params:{marca:a.brand,clase:a.className,primer_anio:a.year,anio:a.year}},
+  ];
+  return s.allowedTables.length===sources.length&&s.rules.length===sources.length&&sources.every(source=>{
+    const rule=s.rules.find(r=>r.endpoint===source.endpoint),params=rule?.parameters;
+    return s.allowedTables.includes(source.table)&&rule?.scope==='tbx'&&rule.maximumBytesBilled===source.maximum&&rule.maximumExecutions===1&&params
+      &&Object.keys(params).length===Object.keys(source.params).length&&Object.entries(source.params).every(([k,v])=>params[k]===v)
+      &&rule.hash===sha(rule.sql)&&rule.sql.includes(String.fromCharCode(96)+source.table+String.fromCharCode(96));
+  });
+}
+
 /** One external ledger and exclusive file lock cover concurrent routes, HMR and Node processes. No reset or refund API. */
 export function createInventoryValidationLedger(file:string) {
   const checked=(s:InventoryValidationState)=>{
-    if(!s.runId||!(s.estimatedLimit>0&&s.estimatedLimit<=2_000_000_000)||!(s.billedLimit>0&&s.billedLimit<=2_500_000_000)||!Array.isArray(s.tickets)||!Array.isArray(s.rules))throw new InventoryValidationBudgetError('Control acumulado inválido; no se ejecutó la lectura.');
+    const hybrid=Array.isArray(s.rules)&&Array.isArray(s.allowedTables)&&hybridRevalidationAuthorized(s);
+    if(!s.runId||!Number.isSafeInteger(s.estimatedLimit)||!Number.isSafeInteger(s.billedLimit)||!(s.estimatedLimit>0&&s.estimatedLimit<=(hybrid?5_000_000_000:2_000_000_000))||!(s.billedLimit>0&&s.billedLimit<=(hybrid?5_000_000_000:2_500_000_000))||!Array.isArray(s.tickets)||!Array.isArray(s.rules))throw new InventoryValidationBudgetError('Control acumulado inválido; no se ejecutó la lectura.');
     const n=total(s);if(n.estimated>s.estimatedLimit||n.billed>s.billedLimit)throw new InventoryValidationBudgetError('El registro de reservas excede los límites autorizados.','budget');return s;
   };
   checked(JSON.parse(readFileSync(file,'utf8')) as InventoryValidationState);
@@ -29,7 +47,19 @@ export function createInventoryValidationLedger(file:string) {
     while(!lock){try{lock=await fs.open(file+'.lock','wx');}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST'||Date.now()>deadline)throw new InventoryValidationBudgetError('No se pudo reservar el presupuesto acumulado; lectura detenida.');await new Promise(resolve=>setTimeout(resolve,15));}}
     try{
       const state=checked(JSON.parse(await fs.readFile(file,'utf8')) as InventoryValidationState),result=change(state);checked(state);
-      const pending=file+'.'+process.pid+'.'+randomUUID()+'.tmp';await fs.writeFile(pending,JSON.stringify(state));await fs.rename(pending,file);return result;
+      const pending=file+'.'+process.pid+'.'+randomUUID()+'.tmp';await fs.writeFile(pending,JSON.stringify(state));
+      // Windows readers/antivirus can briefly deny replacement. Keep the ledger lock,
+      // reserve/change once, and retry only the local atomic rename, never SQL.
+      const retryReplacement=process.platform==='win32'&&hybridRevalidationAuthorized(state);
+      for(let attempt=0;;attempt++){
+        try{await fs.rename(pending,file);break;}
+        catch(error){
+          const code=(error as NodeJS.ErrnoException).code;
+          if(!retryReplacement||!['EPERM','EACCES','EBUSY'].includes(code??'')||attempt>=7)throw error;
+          await new Promise(resolve=>setTimeout(resolve,Math.min(25*2**attempt,400)));
+        }
+      }
+      return result;
     }finally{await lock.close();await fs.unlink(file+'.lock');}
   }
   const available=(s:InventoryValidationState)=>{if(s.closed||s.halted)throw new InventoryValidationBudgetError(s.halted??'La prueba controlada está cerrada.');};
@@ -50,11 +80,11 @@ export function createInventoryValidationLedger(file:string) {
       // An old TBX estimate is reusable only after this client verified identical table revisions.
       const unchangedTbx=endpoint?.startsWith('tbx:')&&value?.tables.length>0&&value.tables.every(table=>verifiedTables.has(table));
       return value&&value.epoch===s.epoch&&(Date.now()-value.at<Math.min(maxAge,1_800_000)||unchangedTbx)?value:null;});},
-    completed(fingerprint:string){return transaction(s=>{available(s);const ticket=s.tickets.find(t=>t.fingerprint===fingerprint&&t.phase==='done'&&t.endpoint.startsWith('tbx:'));return ticket?.jobId?{id:ticket.id,jobId:ticket.jobId}:null;});},
+    completed(fingerprint:string){return transaction(s=>{available(s);const ticket=s.tickets.find(t=>t.fingerprint===fingerprint&&t.phase==='done'&&t.endpoint.startsWith('tbx:')&&(!hybridRevalidationAuthorized(s)||(t.epoch??0)===s.epoch));return ticket?.jobId?{id:ticket.id,jobId:ticket.jobId}:null;});},
     reserveDry(fingerprint:string,rule:Rule,maximum:number){return transaction(s=>{available(s);const n=total(s);
       if(rule.maximumExecutions&&s.tickets.some(t=>t.fingerprint===fingerprint&&t.phase==='estimating'))throw new InventoryValidationBudgetError('Ya existe una estimación concurrente para esta consulta.');
       if(n.estimated+maximum>s.estimatedLimit)throw new InventoryValidationBudgetError('No hay reserva acumulada suficiente para estimar esta lectura.','budget');
-      const ticket:Ticket={id:randomUUID(),fingerprint,endpoint:rule.endpoint,phase:'estimating',estimate:maximum,maximum:0};s.tickets.push(ticket);
+      const ticket:Ticket={id:randomUUID(),fingerprint,epoch:s.epoch,endpoint:rule.endpoint,phase:'estimating',estimate:maximum,maximum:0};s.tickets.push(ticket);
       s.audit.push({event:'reserve-dry',at:Date.now(),id:ticket.id,endpoint:rule.endpoint,reservedEstimated:maximum,...total(s)});return ticket.id;
     });},
     finishDry(id:string,value:Estimate){return transaction(s=>{const ticket=s.tickets.find(t=>t.id===id)!;
@@ -63,11 +93,13 @@ export function createInventoryValidationLedger(file:string) {
       s.audit.push({event:'dry-run',at:Date.now(),id,endpoint:ticket.endpoint,jobId:value.jobId,estimatedBytes:value.bytes,tables:value.tables,elapsedMs:value.elapsedMs,...total(s)});return true;
     });},
     reserveExecution(fingerprint:string,value:Estimate,maximum:number,endpoint:string){return transaction(s=>{available(s);const rule=s.rules.find(r=>r.endpoint===endpoint);
-      if(rule?.maximumExecutions&&s.tickets.filter(t=>t.endpoint===endpoint&&t.maximum>0).length>=rule.maximumExecutions)throw new InventoryValidationBudgetError('La consulta ya utilizó su ejecución autorizada; se requiere reutilizar la caché.','budget');
+      const hybrid=hybridRevalidationAuthorized(s);
+      if(hybrid&&s.tickets.some(t=>t.endpoint===endpoint&&t.phase==='running'))throw new InventoryValidationBudgetError('Ya existe una lectura concurrente de esta fuente; no se duplica la consulta.','budget');
+      if(rule?.maximumExecutions&&s.tickets.filter(t=>t.endpoint===endpoint&&t.maximum>0&&(!hybrid||(t.epoch??0)===s.epoch)).length>=rule.maximumExecutions)throw new InventoryValidationBudgetError('La consulta ya utilizó su ejecución autorizada; se requiere reutilizar la caché.','budget');
       let ticket=s.tickets.find(t=>t.fingerprint===fingerprint&&t.phase==='estimated');
-      if(!ticket){if(total(s).estimated+value.bytes>s.estimatedLimit)throw new InventoryValidationBudgetError('La ejecución excedería el presupuesto estimado acumulado.','budget');ticket={id:randomUUID(),fingerprint,endpoint,phase:'estimated',estimate:value.bytes,maximum:0};s.tickets.push(ticket);}
+      if(!ticket){if(total(s).estimated+value.bytes>s.estimatedLimit)throw new InventoryValidationBudgetError('La ejecución excedería el presupuesto estimado acumulado.','budget');ticket={id:randomUUID(),fingerprint,epoch:s.epoch,endpoint,phase:'estimated',estimate:value.bytes,maximum:0};s.tickets.push(ticket);}
       if(total(s).billed+maximum>s.billedLimit)throw new InventoryValidationBudgetError('La ejecución excedería la suma máxima reservada para facturación.','budget');
-      ticket.maximum=maximum;ticket.phase='running';s.audit.push({event:'reserve-execution',at:Date.now(),id:ticket.id,endpoint,estimatedBytes:value.bytes,maximumBytesBilled:maximum,...total(s)});return ticket.id;
+      ticket.epoch=s.epoch;ticket.maximum=maximum;ticket.phase='running';s.audit.push({event:'reserve-execution',at:Date.now(),id:ticket.id,endpoint,estimatedBytes:value.bytes,maximumBytesBilled:maximum,...total(s)});return ticket.id;
     });},
     async capture(id:string,jobId:string,rows:unknown){
       const settings=await transaction(s=>{const ticket=s.tickets.find(t=>t.id===id);return s.captureDirectory&&ticket?.endpoint.startsWith('tbx:')?{directory:s.captureDirectory,endpoint:ticket.endpoint}:null;});
@@ -94,7 +126,11 @@ export function createInventoryValidationLedger(file:string) {
     note(event:Record<string,unknown>){return transaction(s=>{s.audit.push({at:Date.now(),...event});});},
     fail(id:string|undefined,code:unknown){return transaction(s=>{s.halted='La prueba se detuvo por un error de lectura; no se autorizan nuevos trabajos.';const t=s.tickets.find(t=>t.id===id);if(t)t.phase='failed';s.audit.push({event:'query-error',at:Date.now(),id,code:typeof code==='number'?code:'read-error'});});},
     metadata(table:string,version:string){return transaction(s=>{available(s);if(!s.allowedTables.includes(table))throw new InventoryValidationBudgetError('Metadatos de una tabla fuera del alcance autorizado.','context');
-      if(s.versions[table]&&s.versions[table]!==version){s.halted='Cambió una revisión de las fuentes durante la prueba; se detienen nuevas lecturas.';s.epoch++;}
+      if(s.versions[table]&&s.versions[table]!==version){
+        if(hybridRevalidationAuthorized(s))s.audit.push({event:'hybrid-source-revalidation',at:Date.now(),table,previous:s.versions[table],version});
+        else s.halted='Cambió una revisión de las fuentes durante la prueba; se detienen nuevas lecturas.';
+        s.epoch++;
+      }
       s.versions[table]=version;s.audit.push({event:'table-metadata',at:Date.now(),table,version});return !s.halted;
     });},
     allowedTable(table:string){return transaction(s=>{available(s);if(!s.allowedTables.includes(table))throw new InventoryValidationBudgetError('Tabla fuera del alcance autorizado.','context');});},

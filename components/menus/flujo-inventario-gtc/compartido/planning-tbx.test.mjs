@@ -195,6 +195,8 @@ test('client historical contract namespaces isolate legacy and reference package
 });
 test('production reference extraction remains disabled by default and unavailable as an arbitrary client query parameter',()=>{
  const route=readFileSync(new URL('../../../../app/api/(flujo-inventario-gtc)/flujo-inventario-gtc/tbx/route.ts',import.meta.url),'utf8');
- assert(route.includes("process.env.V2_TBX_REFERENCE_DATA_READS_ENABLED==='true'"));
+ assert(route.includes('tbxReaderServices.read(context,permissionScope,refresh)'));
+ const service=readFileSync(new URL('../../../../app/api/(flujo-inventario-gtc)/flujo-inventario-gtc/tbx/service.ts',import.meta.url),'utf8');
+ assert(service.includes("model==='tbx'&&process.env.V2_TBX_REFERENCE_DATA_READS_ENABLED==='true'"));
  assert(readFileSync(new URL('../../../../.env.example',import.meta.url),'utf8').includes('V2_TBX_REFERENCE_DATA_READS_ENABLED=false'));
 });

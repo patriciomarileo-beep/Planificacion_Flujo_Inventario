@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { types } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { tbxParameters, tbxWireRows } from '../tbx/reader';
 import { TBX_QUERIES } from '../tbx/queries';
@@ -12,16 +13,28 @@ const ids=['stock','receipts'] as const;
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const sameParameters=(a:Record<string,unknown>,b:Record<string,unknown>)=>Object.keys(a).length===Object.keys(b).length&&Object.entries(a).every(([key,value])=>b[key]===value);
 export class HybridInventorySourceError extends Error {
+  readonly kind='hybrid-inventory-source-error-v1';
   readonly status:number;
-  constructor(message:string,status=422){super(message);this.status=status;}
+  readonly code:string;
+  constructor(message:string,status=422,code='hybrid-saved-sources-unavailable'){super(message);this.status=status;this.code=code;}
+}
+/** Preserve typed errors across route bundles and Fast Refresh, including retained pre-tag readers. */
+export function isHybridInventorySourceError(error:unknown):error is Error&{status:number;code:string} {
+  if(!types.isNativeError(error))return false;
+  const value=error as Error&{kind?:unknown;status?:unknown;code?:unknown};
+  return Number.isInteger(value.status)&&Number(value.status)>=400&&Number(value.status)<=599
+    &&typeof value.code==='string'&&/^hybrid-[a-z0-9-]+$/.test(value.code)
+    &&(value.kind==='hybrid-inventory-source-error-v1'||value.constructor?.name==='HybridInventorySourceError');
 }
 function proof(state:InventoryValidationState,id:HybridInventorySourceId,context:TbxContext){
   const query=TBX_QUERIES[id],params=Object.fromEntries(Object.entries(tbxParameters(id,context))
     .filter((entry):entry is [string,string|number]=>entry[1]!==undefined));
   const rule=state.rules?.find(r=>r.endpoint==='tbx:'+id&&r.scope==='tbx'&&r.sql===query&&r.hash===hash(query)
     &&r.parameters&&sameParameters(r.parameters,params));
-  const ticket=[...(state.tickets??[])].reverse().find(t=>t.endpoint==='tbx:'+id&&t.phase==='done'&&t.jobId);
-  const audit=state.audit??[],matches=(a:Record<string,unknown>)=>a.id===ticket?.id&&a.jobId===ticket?.jobId;
+  const audit=state.audit??[];
+  const ticket=[...(state.tickets??[])].reverse().find(t=>t.endpoint==='tbx:'+id&&t.phase==='done'&&t.jobId&&audit.some(a=>a.event==='validate-sql'
+    &&a.fingerprint===t.fingerprint&&a.endpoint==='tbx:'+id&&a.params&&typeof a.params==='object'&&sameParameters(a.params as Record<string,unknown>,params)));
+  const matches=(a:Record<string,unknown>)=>a.id===ticket?.id&&a.jobId===ticket?.jobId;
   const capture=[...audit].reverse().find(a=>matches(a)&&a.event==='original-result-captured'&&typeof a.file==='string'&&typeof a.sha256==='string');
   const complete=[...audit].reverse().find(a=>matches(a)&&a.event==='query-complete');
   const validation=audit.find(a=>a.event==='validate-sql'&&a.fingerprint===ticket?.fingerprint&&a.endpoint==='tbx:'+id

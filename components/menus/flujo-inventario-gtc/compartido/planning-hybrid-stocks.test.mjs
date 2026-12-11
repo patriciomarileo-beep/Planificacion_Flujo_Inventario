@@ -64,9 +64,14 @@ test('September carries the effective August close, preserving original receipts
  const n=stockDerived(),b=receiptBase();for(const r of n.study.reconstruction.rows.filter(r=>r.month===9)){
  assert.equal(r.opening,get(n,8,r.groupId).closing);for(const k of ['receipts','observedCost','adjustments'])assert.equal(r[k],get(b,9,r.groupId)[k]);}
 });
-test('a source that makes September infeasible fails atomically, without inventing stock or changing original data',()=>{
+test('an infeasible direct continuation keeps the original group path atomically and retains the rejected candidates',()=>{
  const b=receiptBase(),before=structuredClone(b),s=stocks();for(const r of s.table.rows.filter(r=>Number(r.ANO)===2026&&Number(r.MES)===8))r.STOCK_COST='0';
- assert.throws(()=>deriveHybridStockSnapshot(b,s,f.now),/Continuidad incompatible/);assert.deepEqual(b,before);
+ const n=deriveHybridStockSnapshot(b,s,f.now),rejected=n.hybridStocks.decisions.filter(d=>d.candidate!==undefined&&d.availability==='incompatible');
+ assert(rejected.length);for(const id of new Set(rejected.map(d=>d.groupId))){
+  assert.deepEqual(n.study.reconstruction.rows.filter(r=>r.groupId===id),b.study.reconstruction.rows.filter(r=>r.groupId===id));
+  assert(n.hybridStocks.decisions.filter(d=>d.groupId===id).every(d=>d.direct===null));
+ }
+ assert.deepEqual(n.hybridStocks.source.table.rows,s.table.rows);assert.deepEqual(b,before);
 });
 test('future allocation conserves original monthly budgets and uses the effective September stock',async()=>{
  const p=await runtimeSource();for(const m of p.replenishment.months){const old=capture.c.original.inventory.distribution.months.find(x=>x.month===m.month);assert.equal(m.budget,old.budget);

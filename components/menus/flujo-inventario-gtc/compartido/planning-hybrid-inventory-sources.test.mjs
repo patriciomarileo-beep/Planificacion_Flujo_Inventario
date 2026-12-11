@@ -73,7 +73,7 @@ test('the auxiliary cache issues one full-context GET and reuses it while naviga
  const [a,second]=await Promise.all([cache.read(context),cache.read(context)]);assert.equal(calls,1);
  a.tables.stock.rows[0].STOCK_COST='999';assert.notEqual(second.tables.stock.rows[0].STOCK_COST,'999');
  assert.notEqual(cache.peek(context).tables.stock.rows[0].STOCK_COST,'999');await cache.read(context);assert.equal(calls,1);
- for(const change of [{brand:'KEDS'},{year:2025},{year:2027}])await assert.rejects(cache.read({...context,...change}),/reservadas/);
+ for(const change of [{year:2025},{year:2027}])await assert.rejects(cache.read({...context,...change}),/reservadas/);
  assert.equal(calls,1);
 });
 test('late responses from a disposed permission identity cannot resurrect the auxiliary cache',async()=>{
