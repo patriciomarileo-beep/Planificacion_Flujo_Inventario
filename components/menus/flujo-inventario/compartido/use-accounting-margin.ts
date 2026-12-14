@@ -5,11 +5,11 @@ import type { AccountingMarginResponse } from '@/lib/menus/flujo-inventario/plan
 import { planningFetch } from './planning-data-cache';
 import { usePlanningRevision } from './use-planning-cache';
 
-export function useAccountingMargin(active: boolean, brand: string, className: string, year: number) {
+export function useAccountingMargin(active: boolean, brand: string, className: string, year: number, metric: 'accounting-margin' | 'royalty' = 'accounting-margin') {
   const revision = usePlanningRevision('toolbox');
   const [attempt, setAttempt] = useState(0);
-  const selection = JSON.stringify([brand, className, year]);
-  const key = JSON.stringify(['real-fr-estimate-value', brand, className, year, revision, attempt]);
+  const selection = JSON.stringify([brand, className, year, metric]);
+  const key = JSON.stringify(['real-fr-estimate-value', brand, className, year, metric, revision, attempt]);
   const [entry, setEntry] = useState<{ selection: string; key: string; response: AccountingMarginResponse } | null>(null);
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
   const response = entry?.selection === selection ? entry.response : null;
@@ -19,6 +19,7 @@ export function useAccountingMargin(active: boolean, brand: string, className: s
     const controller = new AbortController();
     setFailure(null);
     const params = new URLSearchParams({ marca: brand, clase: className, anio: String(year), fuente: 'real-fr-estimate-value' });
+    if (metric === 'royalty') params.set('metrica', 'royalty');
     planningFetch(`/api/inventory-accounting-margin?${params}`, attempt > 0)
       .then(async result => {
         const body = await result.json();
@@ -31,6 +32,6 @@ export function useAccountingMargin(active: boolean, brand: string, className: s
       })
       .catch((reason: unknown) => { if (!controller.signal.aborted) setFailure({ key, message: reason instanceof Error ? reason.message : 'Error al leer el margen contable.' }); });
     return () => controller.abort();
-  }, [active, brand, className, year, revision, attempt, key, selection]);
+  }, [active, brand, className, year, metric, revision, attempt, key, selection]);
   return { response, error, loading: active && !response && !error, retry: () => setAttempt(value => value + 1) };
 }

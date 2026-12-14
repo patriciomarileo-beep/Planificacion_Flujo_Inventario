@@ -6,6 +6,8 @@ export const ANNUAL_PLAN_TABLE = 'forus-analitica-test-datalake.silver.ft_cl_pla
 
 export interface AnnualPlanFilters { year: number; brand: string; className: string }
 export interface AnnualPlanMonth extends ScenarioMonth {
+  royalty?: number | null;
+  royaltyOverride?: number | null;
   businessDetails?: BusinessPlanEntry[];
   readOnly?: boolean;
   sourceLabel?: string;
@@ -69,6 +71,8 @@ export function validateAnnualPlanMonths(raw: unknown, year: number): AnnualPlan
     try { businessDetails = validateBusinessPlan(item.businessDetails); }
     catch (error) { throw new AnnualPlanValidationError(error instanceof Error ? error.message : 'Detalle por negocio inválido.'); }
     const result: AnnualPlanMonth = { year, month: item.month, phase: item.phase, readOnly: item.readOnly ?? false,
+      royalty: item.royalty === undefined ? null : number('royalty'),
+      ...(item.royaltyOverride !== undefined ? { royaltyOverride: number('royaltyOverride') } : {}),
       ...(businessDetails ? { businessDetails } : {}),
       opening: number('opening'), sales: number('sales'),
       margin: number('margin'), receipts: number('receipts', item.readOnly ? -Number.MAX_VALUE : 0),

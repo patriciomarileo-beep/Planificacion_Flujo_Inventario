@@ -49,6 +49,26 @@ export function monthlyPlanVersionGrid(version: AnnualPlanVersion): MonthlyGridR
     row('variation', 'Variación vs. referencia', 'percent', { rule: 'variation', sales: series('sales'), reference: series('previousYearSales') }),
     row('margin', 'Margen estimado (%)', 'margin', { rule: 'margin', sales: series('sales'), cost: series('cost') }),
   ];
+  const royaltyValue = (point: typeof months[number]) => {
+    if (finite(point.royalty)) return point.royalty;
+    if (!finite(point.accountingMarginPct) || !finite(point.margin)) return null;
+    const result = point.accountingMarginPct - point.margin;
+    return finite(result) ? result : null;
+  };
+  const royaltySource = { ...versionAccountingSource(version), months: months.map(point => {
+    const royalty = royaltyValue(point);
+    return { month: point.month, value: finite(royalty) && finite(point.sales) ? royalty * point.sales / 100 : null,
+      records: finite(royalty) && finite(point.sales) ? 1 : 0 };
+  }) };
+  rows.push({ id: 'royalty', label: 'Royalty %', unit: '%', hideUnit: true, kind: 'reference',
+    cells: months.map(point => ({ ...cell(royaltyValue(point), 'margin', finite(point.royalty) ? 'Royalty guardado en la versión.'
+      : 'Sin royalty guardado: se calcula como margen contable menos margen estimado de la versión.'), showEmptyLabel: true, emptyLabel: '—' })),
+    periodCells: periods(period => {
+      const result = accountingMarginPeriod(royaltySource, version.year, series('sales'), period);
+      return { ...cell(result.value, 'margin', `Royalty ponderado por venta. ${result.count}/${result.expected} meses comparables.`),
+        showEmptyLabel: true, emptyLabel: '—' };
+    }),
+  });
   if (months.some(point => point.accountingMarginAmount !== null || point.accountingMarginPct !== null)) {
     rows.push({ id: 'accounting-margin', label: 'Margen Contable (%)', unit: '%', hideUnit: true, kind: 'reference',
       cells: months.map(point => cell(point.accountingMarginPct, 'margin')),

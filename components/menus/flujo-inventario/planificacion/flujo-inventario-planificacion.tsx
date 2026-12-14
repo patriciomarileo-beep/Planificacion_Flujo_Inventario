@@ -41,6 +41,7 @@ import { useMonthlyPlanVersionSelection } from './use-monthly-plan-version-selec
 import type { MonthlyPlanVersionSelection } from './use-monthly-plan-version-selection';
 import { MonthlyPlanVersionBrowser } from './monthly-plan-version-browser';
 import { monthlyPlanVersionGrid, versionAccountingSource } from './monthly-plan-version-grid';
+import { royaltyRow } from './royalty-row';
 
 interface PlanningSheetProps {
   readOnly?: boolean;
@@ -49,6 +50,13 @@ interface PlanningSheetProps {
   variationReferences?: SourcedSalesValues;
   commercialData?: MonthlySheetCommercialData;
   accountingMargin?: AccountingMarginResponse | null;
+  royalty?: AccountingMarginResponse | null;
+  royaltyRequired?: boolean;
+  savedRoyalties?: Record<string, number | null>;
+  royaltyOverrides?: Record<string, string>;
+  royaltyDrafts?: Record<string, string>;
+  royaltyEditable?: boolean;
+  onRoyaltyChange?: (key: string, value: string) => void;
   businessMonths: BusinessMonthPlans;
   editedBusinessMonths: string[];
   onBusinessChange: (key: string, name: string | null, field: BusinessField, raw: string, entries: BusinessPlanEntry[]) => void;
@@ -130,15 +138,19 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     ...Object.entries(props.businessMonths).filter(([key]) => key.startsWith(year + '-')).flatMap(([, entries]) => entries.map(entry => entry.name)),
   ])].sort((a, b) => (a ?? 'Sin negocio informado').localeCompare(b ?? 'Sin negocio informado', 'es-CL'));
   const businessFigures = (key: string): BusinessPlanEntry[] => businessNames.map(name => {
+    const actual = rows.some(row => `${row.year}-${row.month}` === key && row.actual);
     const saved = props.businessMonths[key];
-    if (saved) return saved.find(entry => entry.name === name) ?? { name, sales: 0, cost: 0, margin: null };
+    if (saved && !actual) return saved.find(entry => entry.name === name) ?? { name, sales: 0, cost: 0, margin: null };
     const fromSource = (details: typeof adjustedBusinessDetails) => {
       const detail = details.find(detail => detail.businessDetail === name);
       return detail ? detail.months[key]?.value ?? null
         : details.length && details.every(item => typeof item.months[key]?.value === 'number' && Number.isFinite(item.months[key].value)) ? 0 : null;
     };
-    return { name, sales: fromSource(adjustedBusinessDetails), cost: fromSource(costDetails),
-      margin: marginDetails.find(detail => detail.businessDetail === name)?.months[key]?.value ?? null };
+    const sales = fromSource(actual ? businessDetails.rows : adjustedBusinessDetails);
+    const cost = fromSource(actual ? businessDetails.costs : costDetails);
+    return { name, sales, cost,
+      margin: actual ? sales !== null && sales !== 0 && cost !== null ? (sales - cost) / sales * 100 : null
+        : marginDetails.find(detail => detail.businessDetail === name)?.months[key]?.value ?? null };
   });
   const displayedMonths = viewingVersion ? selectedVersion?.months ?? [] : rows;
   const summary = summarizePlan(displayedMonths, year);
@@ -213,7 +225,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
         const bothReal = field !== 'margin' || (planningActualOrigin(entry.sales, marginSource?.sales[key]?.origin ?? '') === 'REAL'
           && planningActualOrigin(entry.cost, marginSource?.cost[key]?.origin ?? '') === 'REAL');
         const originData = bothReal ? planningActualOrigin(entry[field], origin, entry.drafts?.[field] !== undefined) : undefined;
-        if (props.readOnly || row.readOnly) return value(entry[field], origin + ' · Solo lectura', { unit: field === 'margin' ? 'margin' : 'money', originData });
+        if (props.readOnly || row.readOnly || row.actual) return value(entry[field], origin + ' · Solo lectura', { unit: field === 'margin' ? 'margin' : 'money', originData });
         const derivedOutsideRange = entry.drafts?.[field] === undefined && entry[field] !== null
           && (entry[field]! < 0 || (field === 'margin' && entry[field]! > 100));
         return { kind: 'editable', props: { label: `${concept} ${name ?? 'Sin negocio informado'} ${MONTHS[row.month - 1]} ${year}`,
@@ -330,6 +342,16 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   for (const gridRow of gridRows) {
     gridRow.cells = gridRow.cells.map((cell, index) => {
       const row = rows[index];
+      if (row.actual && ['sales', 'margin', 'cost', 'variation'].includes(gridRow.id)) {
+        if (gridRow.id === 'variation') {
+          const reference = variationReferenceFor(row.month);
+          return value(variationFromSales(reference?.value, row.sales), 'Calculado con venta REAL de Toolbox.', { unit: 'percent' });
+        }
+        const field = gridRow.id as 'sales' | 'margin' | 'cost';
+        const origin = field === 'sales' ? row.salesOrigin : field === 'cost' ? row.costOrigin : row.marginOrigin;
+        return value(row[field], (origin ?? 'Toolbox · REAL') + ' · Solo lectura', { unit: field === 'margin' ? 'margin' : 'money',
+          originData: planningActualOrigin(row[field], origin ?? 'Toolbox · REAL') });
+      }
       if (!props.readOnly && !row.readOnly) {
         if (cell.kind === 'editable' && ['sales', 'margin', 'cost'].includes(gridRow.id)) {
           return { ...cell, props: { ...cell.props, originData: planningActualOrigin(cell.props.value, cell.props.origin, cell.props.manual) } };
@@ -367,6 +389,28 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   });
   const accountingRow = accountingMarginRow(props.accountingMargin ?? null, year, rows.map(row => row.month), series('sales'));
   if (accountingRow) semesterRows.splice(semesterRows.findIndex(row => row.id === 'margin') + 1, 0, accountingRow);
+  const royaltySource = props.royalty ? { ...props.royalty, months: props.royalty.months.map(point => {
+    const key = `${year}-${point.month}`;
+    const row = rows.find(item => item.month === point.month), raw = props.royaltyOverrides?.[key];
+    if (!row || row.actual) return point;
+    if (raw === undefined && Object.hasOwn(props.savedRoyalties ?? {}, key)) {
+      const derived = props.savedRoyalties![key];
+      return { ...point, value: derived !== null && row.sales !== null ? derived * row.sales / 100 : null,
+        derived: true, records: 1 };
+    }
+    if (raw === undefined) return point;
+    const number = raw.trim() === '' ? NaN : Number(raw);
+    return { ...point, value: Number.isFinite(number) && row.sales !== null ? number * row.sales / 100 : null, manual: true, records: 1 };
+  }) } : null;
+  const royalty = royaltyRow(royaltySource, year, series('sales'));
+  const royaltyCells: MonthlyGridCell[] = royalty.cells.map((cell, index) => {
+    const row = rows[index], key = `${row.year}-${row.month}`, raw = props.royaltyOverrides?.[key];
+    if (props.readOnly || row.readOnly || row.actual || !props.royaltyEditable || !props.onRoyaltyChange) return cell;
+    return { kind: 'editable', props: { unit: 'margin', label: `Royalty ${row.month}/${row.year} en porcentaje`,
+      value: raw ?? cell.value ?? '', manual: raw !== undefined, origin: raw !== undefined ? 'Royalty manual; margen contable = margen estimado + royalty' : cell.provenance,
+      onChange: value => props.onRoyaltyChange!(key, value) } };
+  });
+  semesterRows.splice(semesterRows.findIndex(row => row.id === 'margin') + 1, 0, { ...royalty, kind: 'editable', cells: royaltyCells });
   const financialDays = (month: number) => calculatePlanningFinancialDays(rows, year, month);
   const financialDaysRow: MonthlyGridRow = {
     id: 'financial-days', label: 'Días Financieros', unit: 'Días · Acumulado enero–mes', kind: props.readOnly ? 'calculated' : 'editable',
@@ -420,9 +464,15 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
 
   const snapshotSheet = (): AnnualPlanVersionMonth[] | null => {
     if (props.readOnly) return null;
+    if (props.royaltyRequired && !props.royalty) { setValidationError('Espera la carga de royalty o reintenta antes de guardar.'); return null; }
     if (financialDaysErrors.length) { setValidationError('Corrige los objetivos de Días Financieros antes de guardar.'); return null; }
+    if (rows.some(row => !row.actual && props.royaltyDrafts?.[`${row.year}-${row.month}`] !== undefined
+      && (props.royaltyDrafts![`${row.year}-${row.month}`].trim() === '' || !Number.isFinite(Number(props.royaltyDrafts![`${row.year}-${row.month}`]))))) {
+      setValidationError('Ingresa un porcentaje de royalty válido antes de guardar.'); return null;
+    }
     try {
-      Object.entries(props.businessMonths).filter(([key]) => key.startsWith(year + '-')).forEach(([, entries]) => validateBusinessPlan(entries));
+      Object.entries(props.businessMonths).filter(([key]) => key.startsWith(year + '-')
+        && !rows.some(row => row.actual && `${row.year}-${row.month}` === key)).forEach(([, entries]) => validateBusinessPlan(entries));
     } catch (error) { setValidationError(error instanceof Error ? error.message : 'Corrige el detalle por negocio antes de guardar.'); return null; }
     const invalid = [
       { values: monthlySales, min: 0, max: Number.MAX_VALUE }, { values: monthlyMargins, min: 0, max: 100 },
@@ -432,8 +482,11 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     if (invalid) { setValidationError('Corrige los valores inválidos antes de guardar. Ventas e ingresos deben ser no negativos y el margen debe estar entre 0% y 100%.'); return null; }
     setValidationError(null);
     const accountingSource = props.accountingMargin?.year === year && props.accountingMargin.scenario === `${year}E` ? props.accountingMargin : null;
-    return rows.map((row) => ({ ...row,
-      businessDetails: props.businessMonths[`${row.year}-${row.month}`],
+    return rows.map((row, index) => ({ ...row,
+      royalty: royalty.cells[index]?.value ?? null,
+      royaltyOverride: !row.actual && props.royaltyOverrides?.[`${row.year}-${row.month}`] !== undefined
+        ? Number(props.royaltyOverrides[`${row.year}-${row.month}`]) : null,
+      businessDetails: row.actual ? undefined : props.businessMonths[`${row.year}-${row.month}`],
       previousYearSales: variationReferenceFor(row.month)?.value ?? null,
       variation: variationFromSales(variationReferenceFor(row.month)?.value, row.sales),
       inventoryDays: financialDays(row.month).value,
@@ -487,7 +540,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
         const actual = [props.sourcedSales, props.sourcedCosts, props.sourcedMargins].some(source =>
           source?.[key] && planningActualOrigin(source[key].value, source[key].origin) === 'REAL');
         return { month: row.month, originData: !viewingVersion && actual ? 'REAL' as const : undefined,
-          edited: !viewingVersion && (props.editedBusinessMonths.includes(key) || [monthlySales, monthlyMargins, monthlyCosts, receipts].some(values => values[key] !== undefined)) };
+          edited: !viewingVersion && (props.editedBusinessMonths.includes(key) || [monthlySales, monthlyMargins, monthlyCosts, receipts, props.royaltyDrafts ?? {}].some(values => values[key] !== undefined)) };
       })}
       regionLabel={(viewingVersion ? 'Hoja mensual de versión guardada ' : props.readOnly || rows.every(row => row.readOnly) ? 'Hoja mensual de consulta ' : 'Hoja mensual editable ') + year}
       onRestoreMonth={(month) => { const key = year + '-' + month; onResetMonth(key); forgetDraft(key); forgetFinancialDaysDraft(key); setValidationError(null); }}

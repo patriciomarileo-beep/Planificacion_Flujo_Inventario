@@ -10,13 +10,13 @@ export const ANNUAL_PLAN_NUMBERS = {
   opening: 'STOCK_INICIAL', sales: 'VENTA_NETA', margin: 'MARGEN_PCT', receipts: 'INGRESOS_PREVISTOS',
   adjustments: 'AJUSTES_PREVISTOS', cost: 'SALIDAS_COSTO', closing: 'STOCK_FINAL',
   previousYearSales: 'VENTA_REFERENCIA_ANTERIOR', variation: 'VARIACION_PCT', inventoryDays: 'DIAS_INVENTARIO',
-  coverageDays: 'DIAS_COBERTURA', gmroi: 'GMROI',
+  coverageDays: 'DIAS_COBERTURA', gmroi: 'GMROI', royalty: 'ROYALTY',
 } as const;
 export const ANNUAL_PLAN_SCHEMA = [
   { name: 'ANIO', type: 'INTEGER', mode: 'REQUIRED' }, { name: 'MES', type: 'INTEGER', mode: 'REQUIRED' },
   { name: 'MARCA', type: 'STRING', mode: 'REQUIRED' }, { name: 'CLASE', type: 'STRING', mode: 'REQUIRED' },
   ...Object.entries(ANNUAL_PLAN_NUMBERS).map(([key, name]) => ({ name, type: 'FLOAT', mode: 'NULLABLE',
-    description: key === 'margin' || key === 'variation' ? 'Porcentaje; se conservan márgenes derivados fuera de 0-100.' : key === 'inventoryDays' ? 'Días Financieros de Hoja mensual, acumulados enero-mes.' : key === 'coverageDays' ? 'Stock final / (salidas a costo de los 12 meses siguientes / 360); NULL si faltan datos o no es calculable.' : key === 'gmroi' ? 'Margen contable anualizado / stock final promedio, acumulados enero-mes; veces; NULL si faltan datos o no es calculable.' : 'MM CLP; NULL representa un valor pendiente.' })),
+    description: key === 'royalty' ? 'Royalty de la hoja mensual expresado como porcentaje con signo; NULL pendiente.' : key === 'margin' || key === 'variation' ? 'Porcentaje; se conservan márgenes derivados fuera de 0-100.' : key === 'inventoryDays' ? 'Días Financieros de Hoja mensual, acumulados enero-mes.' : key === 'coverageDays' ? 'Stock final / (salidas a costo de los 12 meses siguientes / 360); NULL si faltan datos o no es calculable.' : key === 'gmroi' ? 'Margen contable anualizado / stock final promedio, acumulados enero-mes; veces; NULL si faltan datos o no es calculable.' : 'MM CLP; NULL representa un valor pendiente.' })),
   { name: 'DETALLE_JSON', type: 'STRING', mode: 'REQUIRED', description: 'Fase, procedencia, solo lectura y motivos de valores pendientes.' },
   { name: 'ID_GUARDADO', type: 'STRING', mode: 'REQUIRED' },
   { name: 'ACTUALIZADO_EN', type: 'TIMESTAMP', mode: 'REQUIRED' },
@@ -78,7 +78,7 @@ export function createAnnualPlanStore(client: Pick<BigQuery, 'query'>, location 
     }
     const months = validateAnnualPlanMonths(rows.map(row => ({
       ...JSON.parse(String(row.DETALLE_JSON)), year: Number(row.ANIO), month: Number(row.MES),
-      ...Object.fromEntries(Object.entries(ANNUAL_PLAN_NUMBERS).map(([key, column]) => [key, row[column] === null ? null : Number(row[column])])),
+      ...Object.fromEntries(Object.entries(ANNUAL_PLAN_NUMBERS).map(([key, column]) => [key, row[column] == null ? null : Number(row[column])])),
     })), filters.year);
     return { ...filters, id: first.ID_GUARDADO, updatedAt, updatedBy: first.ACTUALIZADO_POR, months };
   }
@@ -91,7 +91,7 @@ export function createAnnualPlanStore(client: Pick<BigQuery, 'query'>, location 
     const rowsJson = JSON.stringify(months.map(({ year: _year, month, ...detail }) => ({ month, ...detail,
       detail: JSON.stringify({ phase: detail.phase, readOnly: detail.readOnly, sourceLabel: detail.sourceLabel,
         salesOrigin: detail.salesOrigin, receiptsOrigin: detail.receiptsOrigin, marginOrigin: detail.marginOrigin, costOrigin: detail.costOrigin,
-        businessDetails: detail.businessDetails, missing: detail.missing }),
+        businessDetails: detail.businessDetails, royaltyOverride: detail.royaltyOverride, missing: detail.missing }),
     })));
     try {
       await client.query({ ...options, query: `

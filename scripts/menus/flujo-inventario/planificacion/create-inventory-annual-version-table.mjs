@@ -23,9 +23,15 @@ if (!exists) {
   const fields = new Map(metadata.schema.fields.map(field => [field.name, field]));
   const aliases = { INTEGER: 'INT64', FLOAT: 'FLOAT64' };
   const type = value => aliases[value] ?? value;
-  if (ANNUAL_PLAN_VERSION_SCHEMA.some(field => !fields.has(field.name)
-    || type(fields.get(field.name).type) !== type(field.type) || (fields.get(field.name).mode ?? 'NULLABLE') !== field.mode)) {
+  if (ANNUAL_PLAN_VERSION_SCHEMA.some(field => fields.has(field.name)
+    && (type(fields.get(field.name).type) !== type(field.type) || (fields.get(field.name).mode ?? 'NULLABLE') !== field.mode))) {
     throw new Error('La tabla existente tiene un esquema diferente; no se modificó.');
+  }
+  const missing = ANNUAL_PLAN_VERSION_SCHEMA.filter(field => !fields.has(field.name));
+  if (missing.some(field => field.mode === 'REQUIRED')) throw new Error('Faltan columnas obligatorias; no se modificó la tabla existente.');
+  if (missing.length) {
+    await table.setMetadata({ schema: { fields: [...metadata.schema.fields, ...missing] } });
+    console.log('Columnas opcionales agregadas: ' + missing.map(field => field.name).join(', '));
   }
   console.log('Tabla existente verificada: ' + ANNUAL_PLAN_VERSION_TABLE);
 }

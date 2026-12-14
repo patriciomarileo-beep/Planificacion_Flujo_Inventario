@@ -16,7 +16,7 @@ export function useToolboxSales(active: boolean, brand: string, className: strin
   const key = `${brand}|${className}|${year}|v${revision}`;
   const error = failure?.key === key ? failure.message : null;
   const boundary = previousMonthBoundary();
-  const applicable = year === 2024 || year === 2025 || year >= boundary.year;
+  const applicable = year === 2024 || year === 2025 || year >= 2026;
   const selection = `${brand}|${className}|${year}`;
   const cached = responses[key];
   const validScenarios = (scenarios: ToolboxSalesResponse['scenarios'] | undefined) => Array.isArray(scenarios)

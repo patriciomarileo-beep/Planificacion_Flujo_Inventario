@@ -55,9 +55,13 @@ export function createAnnualPlanVersionStore(client: Pick<BigQuery, 'query'>, lo
       throw new Error('Los registros de la versión son inconsistentes con los filtros.');
     }
     return confirmedAnnualVersion({ ...filters, id, createdAt, createdBy: first.CREADO_POR, description: first.DESCRIPCION,
-      months: rows.map(row => ({ ...JSON.parse(String(row.DETALLE_JSON)), year: Number(row.ANIO), month: Number(row.MES),
-        ...Object.fromEntries(Object.entries(ANNUAL_VERSION_NUMBERS).map(([key, column]) => [key, row[column] === null ? null : Number(row[column])])),
-      })),
+      months: rows.map(row => {
+        const detail = JSON.parse(String(row.DETALLE_JSON));
+        return { ...detail, year: Number(row.ANIO), month: Number(row.MES),
+          ...Object.fromEntries(Object.entries(ANNUAL_VERSION_NUMBERS).map(([key, column]) => [key,
+            row[column] == null ? key === 'royalty' ? detail.royalty ?? null : null : Number(row[column])])),
+        };
+      }),
     }, filters);
   }
   async function save(filters: AnnualPlanFilters, raw: unknown, rawDescription: unknown, actor: SaveActor): Promise<AnnualPlanVersion> {
@@ -71,7 +75,7 @@ export function createAnnualPlanVersionStore(client: Pick<BigQuery, 'query'>, lo
     const rowsJson = JSON.stringify(months.map(({ year: _year, month, ...detail }) => ({ month, ...detail,
       detail: JSON.stringify({ phase: detail.phase, readOnly: detail.readOnly, sourceLabel: detail.sourceLabel,
         salesOrigin: detail.salesOrigin, receiptsOrigin: detail.receiptsOrigin, marginOrigin: detail.marginOrigin,
-        costOrigin: detail.costOrigin, businessDetails: detail.businessDetails, missing: detail.missing }),
+        costOrigin: detail.costOrigin, businessDetails: detail.businessDetails, royalty: detail.royalty, royaltyOverride: detail.royaltyOverride, missing: detail.missing }),
     })));
     // One INSERT commits all twelve months atomically and preserves every prior version.
     await client.query({ ...options, params: { ...filters, ...audit, rowsJson, id, createdAt, createdBy, description }, query: `

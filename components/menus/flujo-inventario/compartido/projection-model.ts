@@ -54,6 +54,7 @@ export interface SimulationInputs {
 }
 
 export interface ScenarioMonth {
+  actual?: boolean;
   readOnly?: boolean;
   sourceLabel?: string;
   year: number;
@@ -277,6 +278,26 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
       if (saved.readOnly && (replaceAutomaticReceipt || recoverEmptyCost)) item.adjustments = calculateInventoryAdjustment(item.closing, item.opening, item.receipts, item.cost);
       if ((!editedMargin && costOverride === undefined) || saved.readOnly) item.marginOrigin = storedOrigin(saved.marginOrigin ?? 'Margen de la hoja');
       item.costOrigin = recoverEmptyCost ? sourcedCost!.origin : !saved.readOnly && (costOverride !== undefined || editedCost) ? item.costOrigin : storedOrigin(saved.costOrigin ?? 'Salidas a costo de la hoja');
+      closing = item.closing;
+    }
+    if (sourced?.actual && sourcedCost?.actual && inputs.sourcedMargins?.[key]?.actual && !saved?.readOnly) {
+      const actualMargin = inputs.sourcedMargins[key];
+      item.actual = true;
+      item.sales = sourced.value;
+      item.cost = sourcedCost.value;
+      item.margin = actualMargin.value;
+      item.salesOrigin = sourced.origin;
+      item.costOrigin = sourcedCost.origin;
+      item.marginOrigin = actualMargin.origin;
+      item.closing = item.opening !== null && item.receipts !== null && item.adjustments !== null && item.cost !== null
+        ? finiteRound(item.opening + item.receipts + item.adjustments - item.cost) : null;
+      item.missing = [
+        ...(item.opening === null ? ['stock inicial o mes anterior'] : []),
+        ...(item.sales === null ? ['venta REAL pendiente'] : []),
+        ...(item.cost === null ? ['costo REAL pendiente'] : []),
+        ...(item.receipts === null ? ['ingresos previstos'] : []),
+        ...(item.adjustments === null ? ['ajustes'] : []),
+      ];
       closing = item.closing;
     }
     months.push(item);
