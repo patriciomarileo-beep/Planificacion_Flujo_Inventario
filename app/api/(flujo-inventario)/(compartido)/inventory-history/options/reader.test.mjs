@@ -7,7 +7,7 @@ registerHooks({ resolve(specifier, context, next) {
   }
   return next(specifier, context);
 } });
-const { inventoryCatalogQuery, inventoryCatalogResponse } = await import('./reader.ts');
+const { inventoryCatalogQuery, inventoryCatalogResponse, EXCLUDED_FILTER_BRANDS } = await import('./reader.ts');
 
 test('brands use Toolbox from 2024 onward; class, year and movements remain historical', () => {
   const { query, params } = inventoryCatalogQuery(null);
@@ -19,8 +19,20 @@ test('brands use Toolbox from 2024 onward; class, year and movements remain hist
   assert.match(history, /TB_PLAN_FLUJO_INVENTARIO/);
   assert.match(history, /UPPER\(TRIM\(CLASE\)\) AS className, ANIO AS year/);
   assert.match(history, /CTO_ACUM_INGRESO != 0 OR COSTO != 0/);
+  assert.match(history, /UPPER\(TRIM\(CLASE\)\) NOT IN \('SERVICIOS', 'UNIFORMES'\)/);
   assert.match(query, /FROM brands INNER JOIN history ON history.brand = brands.brand/);
-  assert.deepEqual(params, { blank: '', minBrandYear: 2024 });
+  assert.match(brands, /UPPER\(TRIM\(MARCA\)\) NOT IN UNNEST\(@excludedBrands\)/);
+  assert.deepEqual(params, { blank: '', minBrandYear: 2024, excludedBrands: [...EXCLUDED_FILTER_BRANDS] });
+});
+
+test('the nine requested brands are excluded even from assigned-brand scopes', () => {
+  const expected = ['BROOKS', 'CAPSLAB', 'CEBE', 'CHURCHS', 'JUST SMILE', 'PASQUALINI', 'SPERRY TOP SIDER', 'STANCE', 'WE LOVE SHOES'];
+  assert.deepEqual([...EXCLUDED_FILTER_BRANDS], expected);
+  for (const scope of [null, ['BROOKS', 'CATERPILLAR'], []]) {
+    const { query, params } = inventoryCatalogQuery(scope);
+    assert.match(query, /NOT IN UNNEST\(@excludedBrands\)/);
+    assert.deepEqual(params.excludedBrands, expected);
+  }
 });
 
 test('authorized brands are parameterized before joining history; an empty assignment returns no brands', () => {
@@ -42,6 +54,10 @@ test('only brands with selectable historical classes and years are returned, eve
     { brand: 'NEW BRAND', className: null, year: null, rowCount: 0, monthsWithMovements: 0 },
     { brand: 'BLANK CLASS', className: '   ', year: 2026, rowCount: 12, monthsWithMovements: 0 },
     { brand: 'NO YEAR', className: 'CALZADO', year: null, rowCount: 0, monthsWithMovements: 0 },
+    { brand: 'CATERPILLAR', className: ' servicios ', year: 2026, rowCount: 12, monthsWithMovements: 5 },
+    { brand: 'SOLO SERVICIOS', className: 'SERVICIOS', year: 2026, rowCount: 12, monthsWithMovements: 5 },
+    { brand: 'CATERPILLAR', className: ' uniformes ', year: 2026, rowCount: 12, monthsWithMovements: 5 },
+    { brand: 'SOLO UNIFORMES', className: 'UNIFORMES', year: 2026, rowCount: 12, monthsWithMovements: 5 },
   ];
   const before = structuredClone(rows), result = inventoryCatalogResponse(rows);
   assert.deepEqual(result.brands, ['CATERPILLAR', 'ROCKFORD']);

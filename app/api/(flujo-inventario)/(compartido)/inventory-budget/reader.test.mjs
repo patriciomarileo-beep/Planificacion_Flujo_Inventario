@@ -64,13 +64,14 @@ test('cost guard rejects over-budget and unknown estimates without submitting a 
   }
 });
 
-test('all classes removes only the class restriction and keeps the brand, snapshot, scenario and monthly grouping', async () => {
+test('all classes excludes services and keeps the brand, snapshot, scenario and monthly grouping', async () => {
   const {state,read}=fixture();
   const consolidated=await read('CATERPILLAR','__TOTAL_BRAND__');
   const totalQuery=state.calls.find(call=>!call.dryRun&&call.params.brand==='CATERPILLAR');
   assert.equal(consolidated.className,'__TOTAL_BRAND__');
   assert.equal(consolidated.rows.length,12);
   assert.ok(totalQuery.query.includes('UPPER(TRIM(MARCA)) = @brand'));
+  assert.ok(totalQuery.query.includes("COALESCE(UPPER(TRIM(CLASE)), '') NOT IN ('SERVICIOS', 'UNIFORMES')"));
   assert.ok(totalQuery.query.includes('GROUP BY MES ORDER BY MES'));
   assert.ok(!totalQuery.query.includes('@className'));
   assert.equal(totalQuery.params.className,undefined);
@@ -78,6 +79,7 @@ test('all classes removes only the class restriction and keeps the brand, snapsh
   await read('CATERPILLAR','CALZADO');
   const individualQuery=state.calls.find(call=>!call.dryRun&&call.params.className==='CALZADO');
   assert.ok(individualQuery.query.includes('UPPER(TRIM(CLASE)) = @className'));
+  assert.ok(!individualQuery.query.includes("NOT IN ('SERVICIOS', 'UNIFORMES')"));
 });
 
 test('expired caches select the latest execution and monthly query failures remain retryable', async () => {

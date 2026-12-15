@@ -31,6 +31,7 @@ function salesQuery(includeBusinessDetails: boolean, includeClasses = false) { r
   FROM eligible
   WHERE UPPER(TRIM(MARCA)) = @brand
     AND (@className = @totalBrand OR UPPER(TRIM(CLASE)) = @className)
+    AND (@className != @totalBrand OR COALESCE(UPPER(TRIM(CLASE)), '') NOT IN ('SERVICIOS', 'UNIFORMES'))
     AND MES BETWEEN 1 AND 12
   GROUP BY ${includeBusinessDetails ? 'GROUPING SETS ((ANO_2, MES, FECHA_EJECUCION), (ANO_2, MES, FECHA_EJECUCION, businessDetail))' : includeClasses ? 'GROUPING SETS ((ANO_2, MES, FECHA_EJECUCION), (ANO_2, MES, FECHA_EJECUCION, className))' : 'ANO_2, MES, FECHA_EJECUCION'}
   ORDER BY ANO_2, MES${includeBusinessDetails ? ', isTotal DESC, businessDetail' : includeClasses ? ', isTotal DESC, className' : ''}

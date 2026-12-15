@@ -49,6 +49,8 @@ test('query groups monthly SUM by ANO_2, uses selected filters, and selects one 
  assert.match(SALES_QUERY,/SUM\(VENTA_NETA\) \/ 1000000 AS totalSales/);
  assert.match(SALES_QUERY,/SUM\(VENTA_COSTO\) \/ 1000000/);
  assert.match(SALES_QUERY,/COUNTIF\(VENTA_COSTO IS NULL\)/);
+ assert.match(SALES_QUERY,/@className != @totalBrand OR COALESCE\(UPPER\(TRIM\(CLASE\)\), ''\) NOT IN \('SERVICIOS', 'UNIFORMES'\)/);
+ assert.match(SALES_CLASSES_QUERY,/@className != @totalBrand OR COALESCE\(UPPER\(TRIM\(CLASE\)\), ''\) NOT IN \('SERVICIOS', 'UNIFORMES'\)/);
  assert.match(SALES_QUERY,/GROUP BY ANO_2, MES, FECHA_EJECUCION/);
  assert.ok(!SALES_QUERY.includes('NEGOCIO_DETALLE'));
  assert.ok(!SALES_QUERY.includes('GROUPING SETS'));

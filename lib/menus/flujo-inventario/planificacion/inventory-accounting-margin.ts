@@ -40,6 +40,7 @@ export function accountingMarginMonthOrigin(point: AccountingMarginMonth | undef
   if (point?.derived) return 'Royalty del plan guardado; si no existe un valor guardado, se calcula como margen contable menos margen estimado.';
   if (!point || point.records === 0) return `Sin valor utilizable en REAL, FR ni ${year}_E para este mes.`;
   const scenario = point.scenario ?? `${year}E`;
+  if (scenario === String(year)) return `ANO_2 = ${scenario} · Sin filtro ORIGEN_DATO · Ejecución ${point.executionDate ?? executionDate ?? 'no disponible'}.`;
   const selection = scenario === `${year}_E` ? 'Sin valor REAL ni FR del mes; sin filtro ORIGEN_DATO'
     : scenario === `${year}FR` ? 'Sin valor REAL del mes; sin filtro ORIGEN_DATO' : 'ORIGEN_DATO = REAL';
   return `ANO_2 = ${scenario} · ${selection} · Ejecución ${point.executionDate ?? executionDate ?? 'no disponible'}.`;

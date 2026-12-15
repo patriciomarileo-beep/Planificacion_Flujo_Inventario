@@ -40,7 +40,7 @@ const version = (id = 'f8319b85-283e-4329-8da1-f60cb9d3d30c', scope = {}) => ({
 });
 
 test('saved version displays its stored royalty and sales-weighted totals', () => {
-  const saved = version();
+  const saved = version(undefined, { brand: 'CATERPILLAR' });
   saved.months.forEach((month, index) => { month.royalty = index === 0 ? -10 : index === 1 ? 0 : null; });
   saved.months.slice(2).forEach(month => { month.accountingMarginPct = null; });
   saved.months[1].sales = 400;
@@ -54,8 +54,19 @@ test('saved version displays its stored royalty and sales-weighted totals', () =
   assert.equal(royalty.periodCells[2].value, null);
 });
 
+test('saved versions only display royalty for the specified brand and class pairs', () => {
+  const allowed = [['CATERPILLAR', 'CALZADO'], ['MERRELL', 'CALZADO'], ['HUSH PUPPIES', 'CALZADO'],
+    ['HUSH PUPPIES KIDS', 'VESTUARIO'], ['UNDER ARMOUR', 'ACCESORIOS']];
+  const denied = [['KEDS', 'CALZADO'], ['MERRELL', 'VESTUARIO'], ['HUSH PUPPIES KIDS', 'CALZADO'],
+    ['UNDER ARMOUR', 'CALZADO'], ['CATERPILLAR', '__TOTAL_BRAND__']];
+  for (const [brand, className] of [...allowed, ...denied]) {
+    const rows = monthlyPlanVersionGrid(version(undefined, { brand, className }));
+    assert.equal(rows.some(row => row.id === 'royalty'), allowed.some(([b, c]) => b === brand && c === className), `${brand} ${className}`);
+  }
+});
+
 test('older versions calculate missing royalty from their saved margins and retain the stored royalty when present', () => {
-  const saved = version();
+  const saved = version(undefined, { brand: 'CATERPILLAR' });
   saved.months[0].margin = 58.517950349680895;
   saved.months[0].accountingMarginPct = 49.35003622079259;
   saved.months[0].royalty = null;

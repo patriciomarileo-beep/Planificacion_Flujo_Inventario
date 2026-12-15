@@ -7,6 +7,7 @@ import { AnnualPlanConflictError, createAnnualPlanStore } from '@/lib/menus/fluj
 import { inventoryBigQuery, inventoryLocation } from '@/lib/compartido/inventory-bigquery';
 import { applicationOrigin } from '@/lib/compartido/google-login';
 import { TOTAL_BRAND_VALUE } from '@/lib/menus/flujo-inventario/compartido/inventory-brand-plan';
+import { isIncludedInventoryClass } from '@/lib/menus/flujo-inventario/compartido/inventory-class-filter';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
       const years = [...new Set([filters.year, ...rawYears.map(year => parseAnnualPlanFilters({ ...filters, year }).year)])];
       if (years.length > 10) throw new AnnualPlanValidationError('Se permiten hasta 10 años para el consolidado.');
       return NextResponse.json({ source: 'bigquery', brand: filters.brand, className: TOTAL_BRAND_VALUE,
-        plans: await store.readBrand({ brand: filters.brand, years }) }, { headers });
+        plans: (await store.readBrand({ brand: filters.brand, years })).filter(plan => isIncludedInventoryClass(plan.className)) }, { headers });
     }
     return NextResponse.json({ source: 'bigquery', plan: await store.read(filters) }, { headers });
   } catch (error) { return failure(error); }

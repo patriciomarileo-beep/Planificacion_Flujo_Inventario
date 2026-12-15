@@ -35,11 +35,11 @@ export const MONTHLY_BUDGET_QUERY = `
 
 export const MONTHLY_BRAND_BUDGET_QUERY = MONTHLY_BUDGET_QUERY
   .replace('SELECT MES AS month', 'SELECT UPPER(TRIM(CLASE)) AS className, MES AS month')
-  .replace(' AND UPPER(TRIM(CLASE)) = @className', '')
+  .replace(' AND UPPER(TRIM(CLASE)) = @className', " AND COALESCE(UPPER(TRIM(CLASE)), '') NOT IN ('SERVICIOS', 'UNIFORMES')")
   .replace('GROUP BY MES ORDER BY MES', 'GROUP BY className, MES ORDER BY className, MES');
 
 export const MONTHLY_ALL_CLASSES_BUDGET_QUERY = MONTHLY_BUDGET_QUERY
-  .replace(' AND UPPER(TRIM(CLASE)) = @className', '');
+  .replace(' AND UPPER(TRIM(CLASE)) = @className', " AND COALESCE(UPPER(TRIM(CLASE)), '') NOT IN ('SERVICIOS', 'UNIFORMES')");
 
 export class BudgetReadError extends Error {
   public status: number;

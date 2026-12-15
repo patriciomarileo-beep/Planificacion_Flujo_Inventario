@@ -10,11 +10,11 @@ import styles from './flujo-inventario.module.css';
 
 interface BrandComboboxProps {
   brands: readonly string[];
-  value: string;
+  value: readonly string[];
   disabled: boolean;
   placeholder: string;
   includeAllBrands?: boolean;
-  onChange: (brand: string) => void;
+  onChange: (brands: string[]) => void;
 }
 
 export function BrandCombobox({ brands, value, disabled, placeholder, includeAllBrands = false, onChange }: BrandComboboxProps) {
@@ -35,6 +35,8 @@ export function BrandCombobox({ brands, value, disabled, placeholder, includeAll
     return term ? options.filter((option) => normalizeBrandSearch(option.label).includes(term)) : options;
   }, [options, search]);
   const listId = `${id}-brands`;
+  const allSelected = brands.length > 0 && brands.every(brand => value.includes(brand));
+  const isSelected = (option: string) => option === ALL_BRANDS_VALUE ? allSelected : value.includes(option);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -64,19 +66,19 @@ export function BrandCombobox({ brands, value, disabled, placeholder, includeAll
   function open() {
     if (disabled) return;
     setSearch('');
-    setActiveIndex(includeAllBrands ? 0 : Math.max(0, options.findIndex((option) => option.value === value)));
+    setActiveIndex(includeAllBrands ? 0 : Math.max(0, options.findIndex((option) => isSelected(option.value))));
     setIsOpen(true);
   }
 
   function select(brand: string) {
-    onChange(brand);
-    close(true);
+    onChange(brand === ALL_BRANDS_VALUE ? allSelected ? [] : [...brands]
+      : value.includes(brand) ? value.filter(item => item !== brand) : [...value, brand]);
   }
 
   function onSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((index) => Math.min(index + 1, results.length - 1));
+      setActiveIndex((index) => Math.max(0, Math.min(index + 1, results.length - 1)));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setActiveIndex((index) => Math.max(index - 1, 0));
@@ -110,7 +112,7 @@ export function BrandCombobox({ brands, value, disabled, placeholder, includeAll
             if (!isOpen) open();
           }
         }}>
-        <span id={`${id}-value`} className={styles.brandValue}>{value === ALL_BRANDS_VALUE ? ALL_BRANDS_LABEL : value || placeholder}</span>
+        <span id={`${id}-value`} className={styles.brandValue}>{includeAllBrands && allSelected ? ALL_BRANDS_LABEL : value.length === 1 ? value[0] : value.length > 1 ? `${value.length} marcas seleccionadas` : placeholder}</span>
         <ChevronDown size={16} aria-hidden={'true'} />
       </button>
       {isOpen && <div className={styles.brandPopover}>
@@ -123,15 +125,16 @@ export function BrandCombobox({ brands, value, disabled, placeholder, includeAll
             onChange={(event) => { setSearch(event.target.value); setActiveIndex(0); }}
             onKeyDown={onSearchKeyDown} />
         </div>
-        <ul ref={listRef} id={listId} className={styles.brandOptions} role={'listbox'} aria-label={'Marcas disponibles'}>
+        <ul ref={listRef} id={listId} className={styles.brandOptions} role={'listbox'} aria-multiselectable={true} aria-label={'Marcas disponibles'}>
           {results.map((option, index) => <li key={option.value} id={`${id}-option-${index}`} role={'option'}
-            aria-selected={option.value === value} className={index === activeIndex ? styles.activeBrandOption : undefined}
+            aria-selected={isSelected(option.value)} className={index === activeIndex ? styles.activeBrandOption : undefined}
             onMouseEnter={() => setActiveIndex(index)} onMouseDown={(event) => event.preventDefault()}
             onClick={() => select(option.value)}>
-            <span>{option.label}</span>{option.value === value && <Check size={15} aria-hidden={'true'} />}
+            <span>{option.label}</span>{isSelected(option.value) && <Check size={15} aria-hidden={'true'} />}
           </li>)}
           {results.length === 0 && <li className={styles.brandNoResults}>No se encontraron marcas</li>}
         </ul>
+        <button type="button" className="secondary-button" onClick={() => close(true)}>Listo</button>
       </div>}
     </div>
   </div>;

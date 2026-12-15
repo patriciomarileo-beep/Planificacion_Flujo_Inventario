@@ -53,7 +53,24 @@ const { calculatePlanningFinancialDays } = await import('../compartido/planning-
 const { MonthlyPlanVersions } = await import('./monthly-plan-versions.tsx');
 const { simulateInventory, buildProjectionContext } = await import('../compartido/projection-model.ts');
 const { deriveSavedRoyalties, withRoyaltyOverrides } = await import('./royalty-override.ts');
+const { historicalRoyaltySource } = await import('./royalty-history-rows.tsx');
+const { royaltyRow } = await import('./royalty-row.ts');
+const { accountingMarginRow } = await import('./accounting-margin-row.ts');
+const { AccountingMarginHistoryRow } = await import('./accounting-margin-history-row.tsx');
 const noop = () => {};
+test('royalty comparisons retain actuals, use saved values and weight period totals by sales', () => {
+  const source = { source: 'bigquery', brand: 'KEDS', className: 'CALZADO', year: 2026, scenario: '2026E',
+    months: [{ month: 1, value: -10, records: 1 }, { month: 2, value: -99, records: 1 }, { month: 3, value: -99, records: 1 }] };
+  const accounting = { ...source, months: [{ month: 3, value: 80, records: 1 }] };
+  const calendar = [{ month: 1, actual: true, margin: 30 }, { month: 2, actual: false, margin: 30 }, { month: 3, actual: false, margin: 30 }];
+  const saved = [{ year: 2026, month: 1, royalty: -50 }, { year: 2026, month: 2, royalty: -5 }, { year: 2026, month: 3, royalty: null }];
+  const amounts = { 1: 100, 2: 200, 3: 200 };
+  const effective = historicalRoyaltySource(source, accounting, 2026, calendar, month => amounts[month] ?? null, saved);
+  const row = royaltyRow(effective, 2026, [1, 2, 3].map(month => ({ month, value: amounts[month] })));
+  assert.deepEqual(row.cells.map(cell => cell.value), [-10, -5, 10]);
+  assert.equal(row.periodCells[1].value, 0);
+  assert.equal(historicalRoyaltySource(null, accounting, 2026, calendar, () => 100, saved), null);
+});
 function props() {
   return { year: 2027, rows: Array.from({ length: 12 }, (_, index) => ({ year: 2027, month: index + 1, phase: 'projection',
     sales: 400, cost: 270, margin: 32.5, receipts: 270, adjustments: 0, opening: 1000, closing: 1000,
@@ -66,6 +83,43 @@ function props() {
     onSalesChange: noop, onMarginChange: noop, onCostChange: noop, onResetCost: noop, onResetMargin: noop, onReceiptChange: noop, onResetMonth: noop };
 }
 const gridFor = value => PlanificacionFlujoInventario(value).props.children.find(child => child?.type === MonthlyPlanningGrid);
+
+test('royalty and its historical comparisons appear only for the specified brand and class pairs', () => {
+  const allowed = [['CATERPILLAR', 'CALZADO'], ['MERRELL', 'CALZADO'], ['HUSH PUPPIES', 'CALZADO'],
+    ['HUSH PUPPIES KIDS', 'VESTUARIO'], ['UNDER ARMOUR', 'ACCESORIOS']];
+  const denied = [['KEDS', 'CALZADO'], ['CATERPILLAR', 'VESTUARIO'], ['HUSH PUPPIES', 'VESTUARIO'],
+    ['HUSH PUPPIES KIDS', 'CALZADO'], ['UNDER ARMOUR', 'CALZADO'], ['CATERPILLAR', '__TOTAL_BRAND__']];
+  for (const [brand, className] of [...allowed, ...denied]) {
+    const value = props(); value.versionScope = { brand, className };
+    const royalty = gridFor(value).props.rows.find(row => row.id === 'royalty');
+    assert.equal(Boolean(royalty), allowed.some(([b, c]) => b === brand && c === className), `${brand} ${className}`);
+  }
+});
+
+test('selected years show accounting margin comparisons even when the current year has no margin', () => {
+  const value = props();
+  value.versionScope = { brand: 'KEDS', className: 'CALZADO' };
+  value.scenarioMonths = value.rows.map(row => ({ ...row, year: 2026 }));
+  value.comparisonYears = [2026];
+  const row = gridFor(value).props.rows.find(item => item.id === 'accounting-margin');
+  assert.ok(row);
+  assert.equal(row.references.length, 1);
+  assert.equal(row.references[0].type, AccountingMarginHistoryRow);
+  assert.equal(row.references[0].props.year, 2026);
+  value.comparisonYears = [];
+  assert.equal(gridFor(value).props.rows.some(item => item.id === 'accounting-margin'), false);
+});
+
+test('historical accounting margins preserve zero and negative values and weight totals by sales', () => {
+  const source = { source: 'bigquery', brand: 'KEDS', className: 'CALZADO', table: 'Toolbox', year: 2025, scenario: '2025E',
+    months: [{ month: 1, value: 10, records: 1, scenario: '2025' }, { month: 2, value: -5, records: 1, scenario: '2025' },
+      { month: 3, value: 0, records: 1, scenario: '2025' }] };
+  const row = accountingMarginRow(source, 2025, [1, 2, 3, 4], [{ month: 1, value: 100 }, { month: 2, value: 200 },
+    { month: 3, value: 100 }, { month: 4, value: 0 }], true);
+  assert.deepEqual(row.cells.map(cell => cell.value), [10, -2.5, 0, null]);
+  assert.equal(row.periodCells[1].value, 1.25);
+  assert.match(row.cells[0].provenance, /ANO_2 = 2025.*Sin filtro ORIGEN_DATO/);
+});
 
 test('read-only access shows current plans, comparisons and versions without editable totals or business details', () => {
   const value = props(); value.readOnly = true;
@@ -412,6 +466,7 @@ test('business detail marks REAL only from its selected sources and removes it f
 
 test('Royalty uses Toolbox amounts over visible sales, preserving signs, zero and partial totals', () => {
   const value = props();
+  value.versionScope = { brand: 'CATERPILLAR', className: 'CALZADO' };
   value.royalty = { source: 'bigquery', table: 'Toolbox', brand: 'CATERPILLAR', className: 'CALZADO', year: 2027,
     scenario: '2027E', executionDate: '2026-11-13', months: Array.from({ length: 12 }, (_, i) => ({
       month: i + 1, value: i === 0 ? -20 : i === 1 ? 0 : null, records: i < 2 ? 1 : 0, scenario: i < 2 ? '2027E' : null,
@@ -461,6 +516,7 @@ test('manual royalty is editable only without REAL, recalculates accounting and 
 
 test('saved months infer royalty from accounting minus estimated margin, keeping REAL and manual edits', () => {
   const value = props();
+  value.versionScope = { brand: 'CATERPILLAR', className: 'CALZADO' };
   value.rows[1] = { ...value.rows[1], sales: 2126, margin: 57.3 };
   const source = { source: 'bigquery', table: 'Toolbox', brand: 'CATERPILLAR', className: 'CALZADO', year: 2027,
     scenario: '2027E', executionDate: '2026-11-13', months: Array.from({ length: 12 }, (_, i) => ({
@@ -486,6 +542,7 @@ test('saved months infer royalty from accounting minus estimated margin, keeping
 
 test('MARGEN CONTABLE divides Toolbox amounts by visible projected sales and weights period totals by their amounts', () => {
   const value = props(), before = structuredClone(value.rows);
+  value.versionScope = { brand: 'CATERPILLAR', className: 'CALZADO' };
   value.accountingMargin = { source: 'bigquery', table: 'Toolbox', brand: 'CATERPILLAR', className: 'CALZADO', year: 2027,
     scenario: '2027E', executionDate: '2026-11-13', months: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, value: i === 0 ? -123.456789 : 100, records: 2 })) };
   const rows = gridFor(value).props.rows;

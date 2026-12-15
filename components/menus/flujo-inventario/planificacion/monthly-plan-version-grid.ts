@@ -4,6 +4,7 @@ import { calculateAnnual, calculateSemester } from '../compartido/semester-total
 import type { PlanningPeriod, SemesterRule } from '../compartido/semester-totals';
 import type { MonthlyGridRow, MonthlyValueCell } from './monthly-planning-grid';
 import { planningActualOrigin } from '../compartido/planning-actuals';
+import { showRoyalty } from '@/lib/menus/flujo-inventario/planificacion/royalty-visibility';
 
 const finite = (raw: number | null | undefined): raw is number => typeof raw === 'number' && Number.isFinite(raw);
 export function versionAccountingSource(version: AnnualPlanVersion) {
@@ -60,7 +61,7 @@ export function monthlyPlanVersionGrid(version: AnnualPlanVersion): MonthlyGridR
     return { month: point.month, value: finite(royalty) && finite(point.sales) ? royalty * point.sales / 100 : null,
       records: finite(royalty) && finite(point.sales) ? 1 : 0 };
   }) };
-  rows.push({ id: 'royalty', label: 'Royalty %', unit: '%', hideUnit: true, kind: 'reference',
+  if (showRoyalty(version.brand, version.className)) rows.push({ id: 'royalty', label: 'Royalty %', unit: '%', hideUnit: true, kind: 'reference',
     cells: months.map(point => ({ ...cell(royaltyValue(point), 'margin', finite(point.royalty) ? 'Royalty guardado en la versión.'
       : 'Sin royalty guardado: se calcula como margen contable menos margen estimado de la versión.'), showEmptyLabel: true, emptyLabel: '—' })),
     periodCells: periods(period => {

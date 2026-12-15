@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-export const PLANNING_FILTER_DELAY_MS = 500;
+export const PLANNING_FILTER_DELAY_MS = 300;
 
 export function usePlanningFiltersReady(active: boolean, brand: string, className: string, year: number) {
   const key = JSON.stringify([brand, className, year]);

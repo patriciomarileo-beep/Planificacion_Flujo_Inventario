@@ -11,7 +11,7 @@ import { createInventoryReceiptsReader, InventoryReceiptReadError } from './read
 
 export const runtime = 'nodejs';
 const read = createInventoryReceiptsReader(inventoryBigQuery, inventoryLocation);
-const cached = createInventoryResponseCache(readInventoryVersions, ['history', 'purchases'], 150, createInventoryDiskStore('receipts-calendar-classes-v3'));
+const cached = createInventoryResponseCache(readInventoryVersions, ['history', 'purchases'], 150, createInventoryDiskStore('receipts-calendar-classes-v5'));
 const headers = { 'Cache-Control': 'private, no-store' };
 export async function GET(request: NextRequest) {
   const access = await getSessionAccess(request.cookies.get(SESSION_COOKIE_NAME)?.value);

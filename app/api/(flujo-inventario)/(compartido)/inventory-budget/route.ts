@@ -12,7 +12,7 @@ import { inventoryBigQuery, inventoryLocation } from './service';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'private, no-store' };
-const cached = createInventoryResponseCache(readInventoryVersions, ['toolbox'], 150, createInventoryDiskStore('budget-all-classes-v2'));
+const cached = createInventoryResponseCache(readInventoryVersions, ['toolbox'], 150, createInventoryDiskStore('budget-all-classes-v4'));
 const reader = createVersionedReader(() => createBudgetReader(inventoryBigQuery, inventoryLocation));
 
 export async function GET(request: NextRequest) {

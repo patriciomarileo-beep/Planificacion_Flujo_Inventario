@@ -16,6 +16,11 @@ globalThis.__backgroundHooks = {
       h.effects.push(() => { h.slots[i].cleanup = effect(); });
     }
   },
+  useMemo(read, deps) {
+    const h = current, i = h.index++, previous = h.slots[i];
+    if (!previous || deps.some((value, j) => !Object.is(value, previous.deps[j]))) h.slots[i] = { deps, value: read() };
+    return h.slots[i].value;
+  },
   revision: () => current.revision,
   fetch: (url, force) => {
     const h = current;
@@ -26,7 +31,7 @@ globalThis.__backgroundHooks = {
 const dataUrl = source => 'data:text/javascript,' + encodeURIComponent(source);
 registerHooks({ resolve(specifier, context, next) {
   if (/\/(use-toolbox-sales|use-accounting-margin|use-inventory-budget)\.ts$/.test(context.parentURL ?? '')) {
-    if (specifier === 'react') return { url: dataUrl('export const {useState,useEffect}=globalThis.__backgroundHooks;'), shortCircuit: true };
+    if (specifier === 'react') return { url: dataUrl('export const {useState,useEffect,useMemo}=globalThis.__backgroundHooks;'), shortCircuit: true };
     if (specifier === './use-planning-cache') return { url: dataUrl('export const usePlanningRevision=globalThis.__backgroundHooks.revision;'), shortCircuit: true };
     if (specifier === './planning-data-cache') return { url: dataUrl('export const planningFetch=globalThis.__backgroundHooks.fetch;'), shortCircuit: true };
   }
@@ -130,4 +135,50 @@ test('opening a later planned year fetches all requested preceding sources witho
   h.render({ revision: '1' });
   assert.equal(h.value.loading, false);
   for (const selectedYear of [year, year + 1, year + 2, year + 3]) assert.equal(h.value.values[`${selectedYear}-1`].value, selectedYear);
+});
+
+test('the selected year becomes available before slower preceding years without declaring the full load complete', async t => {
+  const h = harness(t, 'sales');
+  h.render({ year: year + 2, additionalYears: [year, year + 1] });
+  const requestFor = selectedYear => h.requests.find(request => Number(new URL(request.url, 'http://local').searchParams.get('anio')) === selectedYear);
+  requestFor(year + 2).finish(body('sales', 300, h.brand, h.className, year + 2));
+  await settle();
+  h.render();
+  assert.equal(h.value.response.year, year + 2);
+  assert.equal(h.value.values[`${year + 2}-1`].value, 300);
+  assert.equal(h.value.loading, true);
+  assert.equal(h.value.values[`${year}-1`].value, null);
+  requestFor(year).finish(body('sales', 100, h.brand, h.className, year));
+  requestFor(year + 1).finish(body('sales', 200, h.brand, h.className, year + 1));
+  await settle(); h.render();
+  assert.equal(h.value.loading, false);
+  assert.equal(h.value.values[`${year}-1`].value, 100);
+  assert.equal(h.value.values[`${year + 1}-1`].value, 200);
+});
+
+test('a failed prior year does not discard a later successful selected-year response', async t => {
+  const h = harness(t, 'sales');
+  h.render({ year: year + 1, additionalYears: [year] });
+  const requestFor = selectedYear => h.requests.find(request => Number(new URL(request.url, 'http://local').searchParams.get('anio')) === selectedYear);
+  requestFor(year).reject(Error('Histórico no disponible'));
+  await settle(); h.render();
+  assert.equal(h.value.error, 'Histórico no disponible');
+  requestFor(year + 1).finish(body('sales', 300, h.brand, h.className, year + 1));
+  await settle(); h.render();
+  assert.equal(h.value.response.year, year + 1);
+  assert.equal(h.value.values[`${year + 1}-1`].value, 300);
+  assert.equal(h.value.error, 'Histórico no disponible');
+});
+
+test('sales responses keep their identity until source data or filters change', async t => {
+  const h = harness(t, 'sales'); h.render();
+  h.requests[0].finish(body('sales', 200)); await settle();
+  const loaded = h.render().responses;
+  assert.equal(h.render().responses, loaded);
+  h.render({ revision: '1' });
+  assert.equal(h.value.responses, loaded);
+  h.requests.at(-1).finish(body('sales', 300)); await settle();
+  const refreshed = h.render().responses;
+  assert.notEqual(refreshed, loaded);
+  assert.equal(refreshed[0].scenarios[0].months[0].sales, 300);
 });

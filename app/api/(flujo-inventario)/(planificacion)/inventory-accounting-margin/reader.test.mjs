@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readAccountingMargin, ACCOUNTING_MARGIN_QUERY, ROYALTY_QUERY, MAX_ACCOUNTING_MARGIN_BYTES } from './reader.ts';
+import { readAccountingMargin, ACCOUNTING_MARGIN_QUERY, ROYALTY_QUERY, HISTORICAL_ROYALTY_QUERY, HISTORICAL_ACCOUNTING_MARGIN_QUERY, MAX_ACCOUNTING_MARGIN_BYTES } from './reader.ts';
 
 const filters = { brand: 'CATERPILLAR', className: 'CALZADO', year: 2026 };
 function fixture(rows = []) {
@@ -32,6 +32,8 @@ test('query selects REAL, then exact ANOFR, then ANO_E per month, with the lates
   assert.match(ACCOUNTING_MARGIN_QUERY, /FECHA_EJECUCION = MAX\(FECHA_EJECUCION\) OVER \(PARTITION BY ANO_2\)/);
   assert.match(ACCOUNTING_MARGIN_QUERY, /UPPER\(TRIM\(MARCA\)\) = @brand/);
   assert.match(ACCOUNTING_MARGIN_QUERY, /@className = @totalBrand OR UPPER\(TRIM\(CLASE\)\) = @className/);
+  assert.match(ACCOUNTING_MARGIN_QUERY, /@className != @totalBrand OR COALESCE\(UPPER\(TRIM\(CLASE\)\), ''\) NOT IN \('SERVICIOS', 'UNIFORMES'\)/);
+  assert.match(HISTORICAL_ACCOUNTING_MARGIN_QUERY, /@className != @totalBrand OR COALESCE\(UPPER\(TRIM\(CLASE\)\), ''\) NOT IN \('SERVICIOS', 'UNIFORMES'\)/);
   assert.match(ACCOUNTING_MARGIN_QUERY, /GROUP BY MES, ANO_2, FECHA_EJECUCION/);
   assert.ok(!/\b(INSERT|UPDATE|DELETE|MERGE|CREATE|DROP|ALTER|TRUNCATE)\b/.test(ACCOUNTING_MARGIN_QUERY));
 });
@@ -49,6 +51,44 @@ test('royalty uses the Toolbox ROYALTY column with the same source precedence an
   assert.equal(calls[1].query, ROYALTY_QUERY);
   assert.equal(result.months[0].value, -2.5);
   assert.equal(result.months[1].value, 0);
+});
+
+test('historical royalty uses the same plain year scenario and execution selection as historical sales', async () => {
+  for (const year of [2024, 2025]) {
+    const calls = [];
+    const client = { async createQueryJob(options) {
+      calls.push(options);
+      return options.dryRun ? [{ metadata: { statistics: { totalBytesProcessed: '100' } } }]
+        : [{ async getQueryResults() { return [[{ ...row(1, -12.5), scenario: String(year) }, { ...row(2, 0), scenario: String(year) }]]; } }];
+    } };
+    const result = await readAccountingMargin(client, 'us-east4', { ...filters, year }, 'royalty');
+    assert.equal(calls[1].query, HISTORICAL_ROYALTY_QUERY);
+    assert.equal(calls[1].params.scenario, String(year));
+    assert.equal(calls[1].params.year, year);
+    assert.match(HISTORICAL_ROYALTY_QUERY, /SAFE_CAST\(ANO AS INT64\) = @year AND ANO_2 = @scenario/);
+    assert.doesNotMatch(HISTORICAL_ROYALTY_QUERY, /ORIGEN_DATO/);
+    assert.equal(result.months[0].scenario, String(year));
+    assert.equal(result.months[0].value, -12.5);
+    assert.equal(result.months[1].value, 0);
+    assert.equal(result.months[2].value, null);
+  }
+});
+
+test('historical accounting comparisons read plain 2024 and 2025 scenarios', async () => {
+  for (const year of [2024, 2025]) {
+    const calls = [];
+    const client = { async createQueryJob(options) {
+      calls.push(options);
+      return options.dryRun ? [{ metadata: { statistics: { totalBytesProcessed: '100' } } }]
+        : [{ async getQueryResults() { return [[{ ...row(1, 25), scenario: String(year) }]]; } }];
+    } };
+    const result = await readAccountingMargin(client, 'us-east4', { ...filters, year }, 'accounting-margin', true);
+    assert.equal(calls[1].query, HISTORICAL_ACCOUNTING_MARGIN_QUERY);
+    assert.equal(calls[1].params.scenario, String(year));
+    assert.match(calls[1].query, /SUM\(MARGEN_CONTABILIDAD\)/);
+    assert.equal(result.months[0].value, 25);
+    assert.equal(result.months[0].scenario, String(year));
+  }
 });
 
 test('missing months and all-null sums stay null; zero, negative amounts and full precision survive reading', async () => {

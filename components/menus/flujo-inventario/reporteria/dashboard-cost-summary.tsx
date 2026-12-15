@@ -16,13 +16,14 @@ interface Props {
   previousRows: CalendarScenarioMonth[];
   olderRows: CalendarScenarioMonth[];
   budgetSource: ToolboxSalesResponse | null;
+  budgetMonths?: ReadonlyArray<{ year: number; month: number; cost: number | null }>;
 }
 
-export function DashboardCostSummary({ year, rows, previousRows, olderRows, budgetSource }: Props) {
+export function DashboardCostSummary({ year, rows, previousRows, olderRows, budgetSource, budgetMonths }: Props) {
   const headingId = useId(), noteId = useId();
   const { moneyDecimals } = usePlanningDisplay();
   const summary = buildDashboardCostSummary({ year, current: rows, previous: previousRows, older: olderRows,
-    budget: dashboardBudgetCosts(budgetSource, year) });
+    budget: budgetMonths ?? dashboardBudgetCosts(budgetSource, year) });
   const columns = [
     { label: String(year), description: `Salidas a costo de Hoja mensual ${year}, incluidas sus ediciones.` },
     { label: String(year - 1), description: `Salidas a costo del calendario ${year - 1}.` },

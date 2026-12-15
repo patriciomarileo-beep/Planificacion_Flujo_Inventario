@@ -8,6 +8,24 @@
   overflow-wrap: anywhere;
 }
 
+.loadingCard { padding: 22px; border: 1px solid var(--border); border-radius: 14px; background: var(--paper); box-shadow: 0 8px 28px rgba(20, 35, 55, .06); }
+.loadingCompact { padding: 14px 18px; margin-bottom: 16px; }
+.loadingHeader { display: flex; align-items: center; gap: 14px; }
+.loadingSpinner { width: 27px; height: 27px; flex: 0 0 auto; border: 3px solid var(--accent-soft); border-top-color: var(--accent-strong); border-radius: 50%; animation: inventorySpin .8s linear infinite; }
+.loadingCopy { display: grid; gap: 4px; min-width: 0; }
+.loadingCopy strong { color: var(--ink); font-size: 14px; }
+.loadingCopy span { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.loadingCount { margin-left: auto; color: var(--accent-strong); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.loadingTrack { height: 6px; overflow: hidden; margin-top: 15px; border-radius: 999px; background: var(--accent-soft); }
+.loadingTrack > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-strong); transition: width .25s ease; }
+.loadingTrack > .loadingIndeterminate { width: 35%; animation: inventorySweep 1.3s ease-in-out infinite; }
+.loadingSkeleton { display: grid; gap: 9px; margin-top: 20px; }
+.loadingSkeleton span { height: 11px; border-radius: 6px; background: var(--accent-soft); opacity: .55; }
+.loadingSkeleton span:nth-child(2) { width: 82%; }.loadingSkeleton span:nth-child(3) { width: 61%; }
+@keyframes inventorySpin { to { transform: rotate(360deg); } }
+@keyframes inventorySweep { from { transform: translateX(-110%); } to { transform: translateX(320%); } }
+@media (prefers-reduced-motion: reduce) { .loadingSpinner, .loadingTrack > .loadingIndeterminate { animation: none; } .loadingTrack > span { transition: none; } }
+
 .sectionHeading p {
   margin: 0;
   color: var(--muted);

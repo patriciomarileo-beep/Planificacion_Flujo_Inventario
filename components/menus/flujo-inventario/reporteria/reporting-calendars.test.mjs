@@ -22,6 +22,7 @@ const {DashboardFlujoInventario}=await import('./flujo-inventario-dashboard.tsx'
 const {DashboardFinancialSummary}=await import('./dashboard-financial-summary.tsx');
 const {ReportingPresentationDownload}=await import('./reporting-presentation-download.tsx');
 const {PlanningCharts}=await import('../compartido/planning-charts.tsx');
+const {DashboardCostSummary}=await import('./dashboard-cost-summary.tsx');
 const find=(node,type)=>{if(node?.type===type)return node;if(!node?.props)return null;return [node.props.children].flat(Infinity).map(child=>find(child,type)).find(Boolean);};
 const months=year=>Array.from({length:12},(_,i)=>({year,month:i+1,phase:'projection',opening:400,closing:400,sales:300,cost:180,receipts:180,
   margin:40,adjustments:0,salesOrigin:'Guardado',receiptsOrigin:'Supuesto manual',missing:[]}));
@@ -44,4 +45,15 @@ test('a failed historical comparison stays pending instead of silently reverting
   const history=[{year:2025,month:12,source:'bigquery',quality:'observed',opening:400,closing:400,cost:180,sales:300,receipts:180,adjustments:0,margin:40}];
   const tree=DashboardFlujoInventario({brand:'KEDS',className:'CALZADO',year:2026,rows:months(2026),scenarioMonths:months(2025),history,unavailableYears:[2025]});
   assert.ok(find(tree,DashboardFinancialSummary).props.previous.every(row=>row.closing===null&&row.cost===null));
+});
+
+test('consolidated reporting shares historical and budget calendars across dashboard and presentation',()=>{
+  const year=2026,current=months(year),previous=months(year-1),older=months(year-2);
+  const budget=current.map(row=>({year,month:row.month,cost:77}));
+  const tree=DashboardFlujoInventario({brand:'MARCAS SELECCIONADAS',className:'__TOTAL_BRAND__',year,rows:current,
+    scenarioMonths:current,history:[],comparisonCalendars:{previous,older},budgetMonths:budget});
+  assert.equal(find(tree,DashboardFinancialSummary).props.previous,previous);
+  assert.equal(find(tree,PlanningCharts).props.previousFinancialRows,previous);
+  assert.equal(find(tree,DashboardCostSummary).props.budgetMonths,budget);
+  assert.equal(find(tree,ReportingPresentationDownload).props.budgetMonths,budget);
 });

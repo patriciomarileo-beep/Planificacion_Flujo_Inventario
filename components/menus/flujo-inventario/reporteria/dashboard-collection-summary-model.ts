@@ -17,10 +17,15 @@ export function collectionPurchaseMonths(collection: string, fullYear = false): 
   const count = !fullYear && (summer || hasSeasonYear(collection, 'INVIERNO')) ? 6 : 12;
   return Array.from({ length: count }, (_, index) => start + index);
 }
+export function isCollectionForYear(collection: string, year: number): boolean {
+  const match = collection.trim().match(/(?:^|\D)(\d{4})$/);
+  return Number.isInteger(year) && match?.[1] === String(year);
+}
 export function defaultPurchaseCollection(collections: readonly CollectionPurchases[], year: number): string {
-  return collections.find(item => seasonSuffix(item.collection, 'VERANO') === String(year))?.collection
-    ?? collections.find(item => seasonSuffix(item.collection, 'INVIERNO') === String(year))?.collection
-    ?? collections.find(item => item.collection.endsWith(String(year)))?.collection ?? collections[0]?.collection ?? '';
+  const eligible = collections.filter(item => isCollectionForYear(item.collection, year));
+  return eligible.find(item => seasonSuffix(item.collection, 'VERANO') === String(year))?.collection
+    ?? eligible.find(item => seasonSuffix(item.collection, 'INVIERNO') === String(year))?.collection
+    ?? eligible[0]?.collection ?? '';
 }
 const sum = (values: Array<number | null>) => {
   if (values.some(value => value === null || !Number.isFinite(value))) return null;

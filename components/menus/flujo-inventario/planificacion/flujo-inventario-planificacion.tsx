@@ -42,6 +42,9 @@ import type { MonthlyPlanVersionSelection } from './use-monthly-plan-version-sel
 import { MonthlyPlanVersionBrowser } from './monthly-plan-version-browser';
 import { monthlyPlanVersionGrid, versionAccountingSource } from './monthly-plan-version-grid';
 import { royaltyRow } from './royalty-row';
+import { showRoyalty } from '@/lib/menus/flujo-inventario/planificacion/royalty-visibility';
+import { RoyaltyHistoryRow } from './royalty-history-rows';
+import { AccountingMarginHistoryRow } from './accounting-margin-history-row';
 
 interface PlanningSheetProps {
   readOnly?: boolean;
@@ -51,6 +54,7 @@ interface PlanningSheetProps {
   commercialData?: MonthlySheetCommercialData;
   accountingMargin?: AccountingMarginResponse | null;
   royalty?: AccountingMarginResponse | null;
+  comparisonSavedMonths?: AnnualPlanMonth[];
   royaltyRequired?: boolean;
   savedRoyalties?: Record<string, number | null>;
   royaltyOverrides?: Record<string, string>;
@@ -387,8 +391,21 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     else if (gridRow.id === 'sales' || gridRow.id === 'cost' || gridRow.id === 'receipts' || gridRow.id === 'adjustments') semester = { rule: 'sum', values: series(gridRow.id) };
     return { ...gridRow, kind: props.readOnly && gridRow.kind === 'editable' ? 'calculated' : gridRow.kind, semester };
   });
-  const accountingRow = accountingMarginRow(props.accountingMargin ?? null, year, rows.map(row => row.month), series('sales'));
-  if (accountingRow) semesterRows.splice(semesterRows.findIndex(row => row.id === 'margin') + 1, 0, accountingRow);
+  const comparisonData = (historicalYear: number) => {
+    const calendar = scenarioYearMonths(scenarioMonths, history, historicalYear, props.sourcedSales, props.sourcedCosts, props.sourcedMargins, props.sourcedReceipts);
+    const sales = (month: number) => {
+      if (props.commercialData && (historicalYear === year - 1 || historicalYear === year - 2))
+        return monthlySheetComparison(props.commercialData, historicalYear, month, 'sales').value;
+      if (historicalYear === 2024 || historicalYear === 2025) return historicalToolboxSales(props.sourcedSales, historicalYear, month).value;
+      return calendar.find(row => row.month === month)?.sales ?? null;
+    };
+    return { calendar, sales };
+  };
+  const accountingRow = accountingMarginRow(props.accountingMargin ?? null, year, rows.map(row => row.month), series('sales'), visibleYears.length > 0);
+  if (accountingRow) semesterRows.splice(semesterRows.findIndex(row => row.id === 'margin') + 1, 0, { ...accountingRow,
+    references: props.versionScope && visibleYears.map(historicalYear => <AccountingMarginHistoryRow key={historicalYear} {...props.versionScope!}
+      year={historicalYear} months={rows.map(row => row.month)} {...comparisonData(historicalYear)} savedMonths={props.comparisonSavedMonths ?? []} />),
+  });
   const royaltySource = props.royalty ? { ...props.royalty, months: props.royalty.months.map(point => {
     const key = `${year}-${point.month}`;
     const row = rows.find(item => item.month === point.month), raw = props.royaltyOverrides?.[key];
@@ -410,7 +427,11 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       value: raw ?? cell.value ?? '', manual: raw !== undefined, origin: raw !== undefined ? 'Royalty manual; margen contable = margen estimado + royalty' : cell.provenance,
       onChange: value => props.onRoyaltyChange!(key, value) } };
   });
-  semesterRows.splice(semesterRows.findIndex(row => row.id === 'margin') + 1, 0, { ...royalty, kind: 'editable', cells: royaltyCells });
+  if (props.versionScope && showRoyalty(props.versionScope.brand, props.versionScope.className)) semesterRows.splice(semesterRows.findIndex(row => row.id === 'margin') + 1, 0, { ...royalty, kind: 'editable', cells: royaltyCells,
+    references: props.versionScope && visibleYears.map(historicalYear => {
+      return <RoyaltyHistoryRow key={historicalYear} {...props.versionScope!} year={historicalYear}
+        months={rows.map(row => row.month)} {...comparisonData(historicalYear)} savedMonths={props.comparisonSavedMonths ?? []} />;
+    }) });
   const financialDays = (month: number) => calculatePlanningFinancialDays(rows, year, month);
   const financialDaysRow: MonthlyGridRow = {
     id: 'financial-days', label: 'Días Financieros', unit: 'Días · Acumulado enero–mes', kind: props.readOnly ? 'calculated' : 'editable',

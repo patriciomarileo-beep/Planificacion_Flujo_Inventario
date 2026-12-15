@@ -12,7 +12,7 @@ import { readInventoryVersions } from '@/lib/menus/flujo-inventario/compartido/i
 import { createInventoryDiskStore } from '@/lib/menus/flujo-inventario/compartido/inventory-persistent-cache';
 
 export const runtime = 'nodejs';
-const cached = createInventoryResponseCache(readInventoryVersions, ['history', 'toolbox'], 40, createInventoryDiskStore('brand-plan-v1', 40));
+const cached = createInventoryResponseCache(readInventoryVersions, ['history', 'toolbox'], 40, createInventoryDiskStore('brand-plan-v3', 40));
 const reader = createVersionedReader(() => {
   const budget = createBudgetReader(inventoryBigQuery, inventoryLocation);
   return createBrandPlanReader(inventoryBigQuery, inventoryLocation, budget.readBrandBudget);

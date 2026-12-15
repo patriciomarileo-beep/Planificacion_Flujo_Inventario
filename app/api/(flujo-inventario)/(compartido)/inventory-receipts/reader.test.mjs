@@ -24,6 +24,7 @@ test('monthly 2026/2027 receipts prefer CTO, use exact-year purchases for gaps, 
  assert.equal(get(2027,2).value,null);assert.equal(get(2027,12).value,0);
  assert.ok(result.months.every(r=>r.year===2026||r.year===2027));
  const actual=state.calls.find(c=>!c.dryRun);assert.deepEqual(actual.params,{...filters,years:[2026,2027],totalBrand:'__TOTAL_BRAND__'});
+ assert.equal((actual.query.match(/@className != @totalBrand OR UPPER\(TRIM\(CLASE\)\) NOT IN \('SERVICIOS', 'UNIFORMES'\)/g) ?? []).length,2);
  assert.match(actual.query,/SAFE_CAST\(NULLIF\(CASE/);assert.match(actual.query,/REPLACE\(TRIM\(COMPRA\), ',', ''\)/);assert.match(actual.query,/FULL OUTER JOIN/);
  assert.equal(actual.maximumBytesBilled,String(MAX_RECEIPT_BYTES));
  assert.equal(inventoryReceiptValues(result)['2026-2'].value,234.567891234);

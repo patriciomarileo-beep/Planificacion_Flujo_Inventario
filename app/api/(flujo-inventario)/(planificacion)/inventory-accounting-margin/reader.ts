@@ -15,6 +15,7 @@ export const ACCOUNTING_MARGIN_QUERY = `
     WHERE ((ANO_2 = @scenario AND ORIGEN_DATO = 'REAL') OR ANO_2 IN (@forecastScenario, @estimateScenario))
       AND UPPER(TRIM(MARCA)) = @brand
       AND (@className = @totalBrand OR UPPER(TRIM(CLASE)) = @className)
+      AND (@className != @totalBrand OR COALESCE(UPPER(TRIM(CLASE)), '') NOT IN ('SERVICIOS', 'UNIFORMES'))
       AND MES BETWEEN 1 AND 12
     GROUP BY MES, ANO_2, FECHA_EJECUCION
   )
@@ -24,6 +25,24 @@ export const ACCOUNTING_MARGIN_QUERY = `
   ORDER BY month
 `;
 export const ROYALTY_QUERY = ACCOUNTING_MARGIN_QUERY.replace('SUM(MARGEN_CONTABILIDAD)', 'SUM(ROYALTY)');
+export const HISTORICAL_ROYALTY_QUERY = `
+  WITH latest AS (
+    SELECT * FROM \`${ACCOUNTING_MARGIN_TABLE}\`
+    WHERE SAFE_CAST(ANO AS INT64) = @year AND ANO_2 = @scenario
+    QUALIFY FECHA_EJECUCION = MAX(FECHA_EJECUCION) OVER (PARTITION BY ANO_2)
+  )
+  SELECT MES AS month, ANO_2 AS scenario, FECHA_EJECUCION AS executionDate,
+    SUM(ROYALTY) / 1000000 AS value, COUNT(*) AS records
+  FROM latest
+  WHERE UPPER(TRIM(MARCA)) = @brand
+    AND (@className = @totalBrand OR UPPER(TRIM(CLASE)) = @className)
+    AND (@className != @totalBrand OR COALESCE(UPPER(TRIM(CLASE)), '') NOT IN ('SERVICIOS', 'UNIFORMES'))
+    AND MES BETWEEN 1 AND 12
+  GROUP BY MES, ANO_2, FECHA_EJECUCION
+  HAVING value IS NOT NULL AND NOT IS_NAN(value) AND NOT IS_INF(value)
+  ORDER BY month
+`;
+export const HISTORICAL_ACCOUNTING_MARGIN_QUERY = HISTORICAL_ROYALTY_QUERY.replace('SUM(ROYALTY)', 'SUM(MARGEN_CONTABILIDAD)');
 interface QueryRow { month: number; scenario: string; executionDate: string | { value: string } | null; value: number | null; records: number }
 export class AccountingMarginReadError extends Error {
   public status: number;
@@ -31,12 +50,14 @@ export class AccountingMarginReadError extends Error {
 }
 
 export async function readAccountingMargin(client: Pick<BigQuery, 'createQueryJob'>, location: string,
-  filters: AccountingMarginFilters, metric: 'accounting-margin' | 'royalty' = 'accounting-margin'): Promise<AccountingMarginResponse> {
+  filters: AccountingMarginFilters, metric: 'accounting-margin' | 'royalty' = 'accounting-margin', historicalComparison = false): Promise<AccountingMarginResponse> {
   const scenario = `${filters.year}E`;
   const forecastScenario = `${filters.year}FR`;
   const estimateScenario = `${filters.year}_E`;
-  const options = { query: metric === 'royalty' ? ROYALTY_QUERY : ACCOUNTING_MARGIN_QUERY, location, maximumBytesBilled: String(MAX_ACCOUNTING_MARGIN_BYTES),
-    params: { brand: filters.brand, className: filters.className, scenario, forecastScenario, estimateScenario, totalBrand: '__TOTAL_BRAND__' } };
+  const historical = (metric === 'royalty' || historicalComparison) && (filters.year === 2024 || filters.year === 2025);
+  const options = { query: historical ? metric === 'royalty' ? HISTORICAL_ROYALTY_QUERY : HISTORICAL_ACCOUNTING_MARGIN_QUERY : metric === 'royalty' ? ROYALTY_QUERY : ACCOUNTING_MARGIN_QUERY, location, maximumBytesBilled: String(MAX_ACCOUNTING_MARGIN_BYTES),
+    params: historical ? { brand: filters.brand, className: filters.className, year: filters.year, scenario: String(filters.year), totalBrand: '__TOTAL_BRAND__' }
+      : { brand: filters.brand, className: filters.className, scenario, forecastScenario, estimateScenario, totalBrand: '__TOTAL_BRAND__' } };
   const [dry] = await client.createQueryJob({ ...options, dryRun: true });
   const bytes = Number(dry.metadata.statistics?.totalBytesProcessed);
   if (!Number.isFinite(bytes) || bytes > MAX_ACCOUNTING_MARGIN_BYTES) {
@@ -46,7 +67,7 @@ export async function readAccountingMargin(client: Pick<BigQuery, 'createQueryJo
   const [result] = await job.getQueryResults();
   const rows = result as QueryRow[];
   const dateOf = (row: QueryRow) => typeof row.executionDate === 'string' ? row.executionDate : row.executionDate?.value ?? null;
-  const allowedScenarios = [scenario, forecastScenario, estimateScenario];
+  const allowedScenarios = historical ? [String(filters.year)] : [scenario, forecastScenario, estimateScenario];
   if (rows.some(row => !allowedScenarios.includes(row.scenario))) {
     throw new AccountingMarginReadError('El margen contable corresponde a un escenario incompatible.', 502);
   }

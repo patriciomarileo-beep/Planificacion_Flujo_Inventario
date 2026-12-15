@@ -2,6 +2,7 @@ import type { AnnualInventoryPlan } from '../../../../lib/menus/flujo-inventario
 import { defaultToolboxSalesScenario, toolboxScenarioSales, toolboxScenarioCosts } from '../../../../lib/menus/flujo-inventario/compartido/flujo-inventario-sales';
 import type { SourcedSalesValues, ToolboxSalesResponse } from '../../../../lib/menus/flujo-inventario/compartido/flujo-inventario-sales';
 import { TOTAL_BRAND_VALUE } from '../../../../lib/menus/flujo-inventario/compartido/inventory-brand-plan';
+import { isIncludedInventoryClass } from '../../../../lib/menus/flujo-inventario/compartido/inventory-class-filter';
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const sum = (values: Array<number | null | undefined>): number | null => {
@@ -13,7 +14,7 @@ const sum = (values: Array<number | null | undefined>): number | null => {
 // Sum monetary amounts first. Saved percentages are never added or averaged.
 export function brandCommercialPlan(brand: string, plans: readonly AnnualInventoryPlan[], sources: readonly ToolboxSalesResponse[],
   boundary: { year: number; month: number }) {
-  const saved = plans.filter(plan => plan.brand === brand && !plan.className.startsWith('__'));
+  const saved = plans.filter(plan => plan.brand === brand && !plan.className.startsWith('__') && isIncludedInventoryClass(plan.className));
   const responses = new Map(sources.filter(source => source.brand === brand && source.className === TOTAL_BRAND_VALUE)
     .map(source => [source.year, source]));
   const sales: SourcedSalesValues = {}, costs: SourcedSalesValues = {}, margins: SourcedSalesValues = {}, references: SourcedSalesValues = {};
@@ -51,7 +52,7 @@ export function brandCommercialPlan(brand: string, plans: readonly AnnualInvento
       ...(responses.get(year)?.classes ?? []).map(group => group.className),
       ...(responses.get(year - 1)?.classes ?? []).map(group => group.className),
       ...saved.filter(plan => plan.year === year || plan.year === year - 1).map(plan => plan.className),
-    ])];
+    ])].filter(isIncludedInventoryClass);
     const savedCount = classes.filter(className => planFor(year, className)).length;
     const origin = `Consolidado por clase · ${savedCount}/${classes.length} clases con plan guardado en BigQuery · Importes sin redondear`;
     for (let month = 1; month <= 12; month++) {

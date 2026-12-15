@@ -28,6 +28,7 @@ export const BRAND_HISTORY_QUERY = [
   'FROM \u0060forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO\u0060',
   'WHERE ANIO BETWEEN @firstYear AND @lastYear AND MES BETWEEN 1 AND 12',
   'AND UPPER(TRIM(MARCA)) = @brand AND CLASE IS NOT NULL AND TRIM(CLASE) != @blank',
+  "AND UPPER(TRIM(CLASE)) NOT IN ('SERVICIOS', 'UNIFORMES')",
   'GROUP BY year, month, brand, className ORDER BY className, year, month',
 ].join('\n');
 

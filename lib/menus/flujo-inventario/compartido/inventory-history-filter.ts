@@ -1,5 +1,5 @@
 export const ALL_BRANDS_VALUE = '__ALL_BRANDS__';
-export const ALL_BRANDS_LABEL = 'Todas las marcas';
+export const ALL_BRANDS_LABEL = 'TODAS';
 export const ALL_CLASSES_VALUE = '__ALL_CLASSES__';
 export const ALL_CLASSES_LABEL = 'Todas las clases';
 

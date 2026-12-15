@@ -15,6 +15,7 @@ WITH history AS (
   WHERE ANIO IN UNNEST(@years) AND MES BETWEEN 1 AND 12 AND UPPER(TRIM(MARCA)) = @brand
     AND NULLIF(TRIM(CLASE), '') IS NOT NULL
     AND (@className = @totalBrand OR UPPER(TRIM(CLASE)) = @className)
+    AND (@className != @totalBrand OR UPPER(TRIM(CLASE)) NOT IN ('SERVICIOS', 'UNIFORMES'))
   GROUP BY year, month, className
 ), purchase_rows AS (
   SELECT ANIO AS year, MES AS month, UPPER(TRIM(CLASE)) AS className,
@@ -23,6 +24,7 @@ WITH history AS (
   WHERE ANIO IN UNNEST(@years) AND MES BETWEEN 1 AND 12 AND UPPER(TRIM(MARCA)) = @brand
     AND NULLIF(TRIM(CLASE), '') IS NOT NULL
     AND (@className = @totalBrand OR UPPER(TRIM(CLASE)) = @className)
+    AND (@className != @totalBrand OR UPPER(TRIM(CLASE)) NOT IN ('SERVICIOS', 'UNIFORMES'))
 ), purchases AS (
   SELECT year, month, className, SUM(amount) / 1000000 AS purchase,
     COUNT(*) AS purchaseRecords, COUNTIF(amount IS NULL) AS invalidPurchases
