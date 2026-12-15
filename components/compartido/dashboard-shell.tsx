@@ -118,7 +118,7 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
         {activeMenu !== 'resumen' && <div className="content">
           {activeMenu === 'administracion' && role === 'ADMINISTRADOR'
             ? <UserAdministration currentEmail={email} />
-            : <FlujoInventario readOnly={readOnly} />}
+            : <FlujoInventario readOnly={readOnly} role={role} />}
         </div>}
       </main>
     </div>

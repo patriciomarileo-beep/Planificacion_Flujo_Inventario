@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { defaultToolboxSalesScenario, previousMonthBoundary, toolboxScenarioSales, toolboxScenarioCosts, toolboxScenarioMargins } from '@/lib/menus/flujo-inventario/compartido/flujo-inventario-sales';
 import type { ToolboxSalesResponse } from '@/lib/menus/flujo-inventario/compartido/flujo-inventario-sales';
 import { planningFetch } from './planning-data-cache';
@@ -26,10 +26,14 @@ export function useToolboxSales(active: boolean, brand: string, className: strin
     && (className !== '__TOTAL_BRAND__' || Array.isArray(body?.classes)
       && body.classes.every(group => typeof group?.className === 'string' && validScenarios(group.scenarios)));
   const freshResponse = valid(cached) ? cached : null;
-  const latest = new Map<number, ToolboxSalesResponse>();
-  for (const body of Object.values(responses)) {
-    if (body.brand === brand && body.className === className && valid(body)) latest.set(body.year, body);
-  }
+  const latest = useMemo(() => {
+    const result = new Map<number, ToolboxSalesResponse>();
+    for (const body of Object.values(responses)) {
+      if (body.brand === brand && body.className === className && valid(body)) result.set(body.year, body);
+    }
+    return result;
+  }, [responses, brand, className]);
+  const latestResponses = useMemo(() => [...latest.values()], [latest]);
   const response = freshResponse ?? latest.get(year) ?? null;
   const additionalKey = [...new Set(additionalYears)].filter(value => Number.isInteger(value) && value !== year).sort().join(',');
   useEffect(() => {
@@ -48,15 +52,13 @@ export function useToolboxSales(active: boolean, brand: string, className: strin
       const body = await result.json();
       if (!result.ok) throw new Error(body.error || 'No se pudieron cargar las ventas y costos Toolbox.');
       if (body.source !== 'bigquery' || body.brand !== brand || body.className !== className || body.year !== selectedYear || !valid(body)) throw new Error('Ventas y costos Toolbox incompatibles con los filtros.');
-      return body as ToolboxSalesResponse;
-    }))
-      .then(bodies => { if (!controller.signal.aborted) setResponses(current => {
-        // One successful snapshot per filter/year keeps long sessions from accumulating revisions.
-        const refreshedYears = new Set(bodies.map(body => body.year));
+      if (!controller.signal.aborted) setResponses(current => {
+        // Publish each year as it arrives; a slow historical request must not hold the selected year.
         const retained = Object.fromEntries(Object.entries(current).filter(([, body]) =>
-          body.brand !== brand || body.className !== className || !refreshedYears.has(body.year)));
-        return { ...retained, ...Object.fromEntries(bodies.map(body => [`${brand}|${className}|${body.year}|v${revision}`, body])) };
-      }); })
+          body.brand !== brand || body.className !== className || body.year !== selectedYear));
+        return { ...retained, [`${brand}|${className}|${selectedYear}|v${revision}`]: body as ToolboxSalesResponse };
+      });
+    }))
       .catch((reason: unknown) => { if (!controller.signal.aborted) setFailure({ key, message: reason instanceof Error ? reason.message : 'Error de lectura Toolbox.' }); });
     return () => controller.abort();
   }, [active, applicable, brand, className, year, key, additionalKey, attempt]);
@@ -73,7 +75,8 @@ export function useToolboxSales(active: boolean, brand: string, className: strin
     if (active && applicable && !response) Object.assign(values, selectValues(null, '', year, boundary));
     return values;
   };
-  return { response, responses: [...latest.values()], scenario, values: collectValues(toolboxScenarioSales), costValues: collectValues(toolboxScenarioCosts), marginValues: collectValues(toolboxScenarioMargins), boundary, error, loading: active && applicable && !response && !error,
+  const additionalYearsPending = additionalKey.split(',').filter(Boolean).map(Number).some(selectedYear => !latest.has(selectedYear));
+  return { response, responses: latestResponses, scenario, values: collectValues(toolboxScenarioSales), costValues: collectValues(toolboxScenarioCosts), marginValues: collectValues(toolboxScenarioMargins), boundary, error, loading: active && applicable && (!response || additionalYearsPending) && !error,
     setScenario: (value: string) => setSelections(current => ({ ...current, [selection]: value })),
     retry: () => {
       setFailure(null);

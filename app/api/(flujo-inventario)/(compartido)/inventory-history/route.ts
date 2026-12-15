@@ -17,7 +17,7 @@ export const runtime = 'nodejs';
 
 const TABLE = 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO';
 const MAX_BYTES = 100_000_000;
-const cached = createInventoryResponseCache(readInventoryVersions, ['history'], 150, createInventoryDiskStore('history-class-calendars-v2'));
+const cached = createInventoryResponseCache(readInventoryVersions, ['history'], 150, createInventoryDiskStore('history-class-calendars-v4'));
 
 interface QueryRow extends HistoryDaysQueryEvidence {
   month: number;
@@ -111,6 +111,7 @@ export async function GET(request: NextRequest) {
   if (allBrands && scope !== null) { predicates.push('UPPER(TRIM(MARCA)) IN UNNEST(@allowedBrands)'); consolidatedParams.allowedBrands = scope; }
   if (!allBrands) { predicates.push('UPPER(TRIM(MARCA)) = @brand'); consolidatedParams.brand = brand; }
   if (!allClasses) { predicates.push('UPPER(TRIM(CLASE)) = @className'); consolidatedParams.className = className; }
+  if (allClasses) predicates.push("UPPER(TRIM(CLASE)) NOT IN ('SERVICIOS', 'UNIFORMES')");
   const options = {
     query: isConsolidated
       ? `${CONSOLIDATED_SELECT} WHERE ${predicates.join(' AND ')} GROUP BY month, brand, className ORDER BY month, brand, className`

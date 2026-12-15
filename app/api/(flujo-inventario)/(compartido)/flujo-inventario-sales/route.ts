@@ -11,7 +11,7 @@ import { createInventoryDiskStore } from '@/lib/menus/flujo-inventario/compartid
 
 export const runtime = 'nodejs';
 const reader = createVersionedReader(() => createToolboxSalesReader(inventoryBigQuery, inventoryLocation));
-const cached = createInventoryResponseCache(readInventoryVersions, ['toolbox'], 150, createInventoryDiskStore('sales-real-cost-v2'));
+const cached = createInventoryResponseCache(readInventoryVersions, ['toolbox'], 150, createInventoryDiskStore('sales-real-cost-v4'));
 const headers = { 'Cache-Control': 'private, no-store' };
 export async function GET(request: NextRequest) {
   const access = await getSessionAccess(request.cookies.get(SESSION_COOKIE_NAME)?.value);

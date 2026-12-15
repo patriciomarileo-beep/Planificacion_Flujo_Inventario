@@ -113,6 +113,24 @@ test('snapshot uses the current filters, exact commercial values, selected colle
   assert.equal(model.commercial.annual[0].values[0], buildReportingPresentation(before).commercial.annual[0].values[0]);
 });
 
+test('consolidated budget amounts are used in the PowerPoint cost comparison', () => {
+  const input = presentationFixture();
+  input.budgetMonths = Array.from({length:12}, (_,index) => ({ year:input.year, month:index+1, cost:77 }));
+  const model = buildReportingPresentation(input);
+  assert.equal(model.costs.months[0].values[2], 77);
+  assert.equal(model.costs.annual.values[2], 924);
+});
+
+test('presentation does not show a collection from another year', () => {
+  const input = presentationFixture();
+  input.purchases.collections.push({ ...input.purchases.collections[0], collection: 'INVIERNO 2027' });
+  input.collection = 'INVIERNO 2027';
+  const model = buildReportingPresentation(input);
+  assert.equal(model.purchases.summary, null);
+  assert.equal(model.purchases.collection, '');
+  assert.match(model.purchases.message, /Sin compras/);
+});
+
 test('missing purchases, monthly values and comparison bases never become artificial zeroes', () => {
   const input = presentationFixture();
   input.current[3].closing = null; input.current[4].cost = null;

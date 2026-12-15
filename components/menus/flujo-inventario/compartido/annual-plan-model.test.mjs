@@ -9,6 +9,7 @@ registerHooks({ resolve(specifier, context, next) {
 } });
 const { simulateInventory, buildProjectionContext } = await import('./projection-model.ts');
 const { scenarioYearMonths } = await import('./scenario-year.ts');
+const { allBrandsCalendars } = await import('./all-brands-calendars.ts');
 
 const history = Array.from({ length: 12 }, (_, i) => ({ year: 2026, month: i + 1, opening: 100, closing: 100, receipts: 60,
   sales: 100, cost: 60, adjustments: 0, margin: 40, source: 'bigquery', quality: 'observed', salesEvidence: 1, receiptsEvidence: 1 }));
@@ -34,6 +35,26 @@ test('stored values take precedence even if historical balances, Toolbox or gene
     for (const field of ['opening', 'closing', 'sales', 'cost', 'margin', 'receipts', 'adjustments']) assert.equal(row[field], original[field]);
   }
   assert.equal(get(result, 2028, 1).opening, saved().at(-1).closing);
+});
+
+test('a multiple-brand total combines a saved plan with source-based values for an unsaved brand', () => {
+  const source = (sales, cost) => ({
+    sourcedSales: { '2027-1': { value: sales, origin: 'Toolbox' } },
+    sourcedCosts: { '2027-1': { value: cost, origin: 'Toolbox' } },
+    sourcedMargins: { '2027-1': { value: (1 - cost / sales) * 100, origin: 'Toolbox' } },
+  });
+  const savedBrand = simulateInventory(context, { ...inputs, ...source(999, 999), savedMonths: saved(), throughYear: 2027 });
+  const unsavedBrand = simulateInventory(context, { ...inputs, ...source(300, 200), throughYear: 2027 });
+  const calendars = [
+    { brand: 'A', months: scenarioYearMonths(savedBrand.months, history, 2027) },
+    { brand: 'B', months: scenarioYearMonths(unsavedBrand.months, history, 2027) },
+  ];
+  const [total] = allBrandsCalendars(calendars, [2027]);
+  assert.equal(calendars[0].months[0].sales, 200);
+  assert.equal(calendars[1].months[0].sales, 300);
+  assert.equal(total.sales, 500);
+  assert.equal(total.cost, 280);
+  assert.ok(Math.abs(total.margin - 44) < 1e-10);
 });
 
 test('editing a stored month recalculates cost and all later balances; restoring returns to the snapshot', () => {

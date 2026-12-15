@@ -5,7 +5,8 @@ import { ShoppingBag } from 'lucide-react';
 import { MONTHS } from '../compartido/demo-data';
 import { PlanningDecimalsControl, usePlanningDisplay } from '../compartido/planning-display';
 import { formatPlanningMoney } from '../compartido/planning-number-format';
-import { buildCollectionPurchaseSummary, collectionPurchaseMonths, defaultPurchaseCollection } from './dashboard-collection-summary-model';
+import { LoadingStatus } from '../compartido/loading-status';
+import { buildCollectionPurchaseSummary, collectionPurchaseMonths, defaultPurchaseCollection, isCollectionForYear } from './dashboard-collection-summary-model';
 import type { CollectionPurchasesState } from '../compartido/use-collection-purchases';
 import styles from '../compartido/flujo-inventario.module.css';
 
@@ -15,7 +16,7 @@ export function DashboardCollectionPurchases({ year, state }: { year: number; st
   const [choices, setChoices] = useState<Record<string, { collection: string; fullYear: boolean }>>({});
   const response = state?.response?.year === year ? state.response : null;
   const scope = `${response?.brand}|${response?.className}|${year}`;
-  const collections = response?.collections ?? [];
+  const collections = (response?.collections ?? []).filter(item => isCollectionForYear(item.collection, year));
   const choice = choices[scope];
   const name = collections.some(item => item.collection === choice?.collection) ? choice!.collection : defaultPurchaseCollection(collections, year);
   const collection = collections.find(item => item.collection === name);
@@ -38,7 +39,7 @@ export function DashboardCollectionPurchases({ year, state }: { year: number; st
       <div><span className={styles.dashboardEyebrow}>Plan de compra · {year}</span><h3 id={headingId}>Compras por colección</h3><p>Distribución por clase y mes · MM CLP</p></div>
       <PlanningDecimalsControl />
     </div>
-    {state?.loading ? <p role="status" className={styles.collectionEmpty}>Consultando compras por colección...</p>
+    {state?.loading ? <LoadingStatus compact title="Preparando compras" detail="Consultando las colecciones del año seleccionado." />
       : state?.error ? <p role="alert" className={styles.collectionEmpty}>{state.error}{' '}<button type="button" className={styles.targetButton} onClick={state.retry}>Reintentar compras</button></p>
       : !collection || !summary ? <p className={styles.collectionEmpty}>Sin compras por colección para los filtros seleccionados.</p> : <>
         <div className={styles.collectionToolbar}>

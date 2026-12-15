@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 registerHooks({resolve(s,c,n){if(s.startsWith('.')&&!/\.[a-z]+$/i.test(s)&&!c.parentURL?.includes('/node_modules/')){try{return n(s+'.ts',c);}catch{}}return n(s,c);}});
 const { brandMonthlyCalendars } = await import('./brand-monthly-calendars.ts');
+const { allBrandsCalendars } = await import('./all-brands-calendars.ts');
 const { calculatePlanningFinancialDays } = await import('./planning-financial-days.ts');
 const { buildDashboardFinancialSummary } = await import('../reporteria/dashboard-financial-summary-model.ts');
 const { collectionPurchasesFromMonthlyPlan } = await import('../reporteria/collection-purchases-plan.ts');
@@ -80,4 +81,48 @@ test('null class balances or costs stay pending, genuine zero and negative value
  assert.equal(calculatePlanningFinancialDays(result.months,2030,6).value,0);
  assert.equal(find(result.months,2030,8).cost,null);
  assert.equal(calculatePlanningFinancialDays(result.months,2030,12).value,0);
+});
+
+test('multi-brand mode retains Vestuario amounts when a different class has no data', () => {
+ const clothing=plan('VESTUARIO',2026,300,120,120),accessories=plan('ACCESORIOS',2026,100,60,60);
+ accessories.months[0] = {...accessories.months[0], sales:null,cost:null,opening:null,receipts:null,closing:null};
+ const result=brandMonthlyCalendars(options({years:[2026], plans:[clothing,accessories], missingAsZero:true}));
+ const total=find(result.months,2026,1), vested=find(result.classes.find(item=>item.className==='VESTUARIO').months,2026,1);
+ assert.ok(total.sales>=vested.sales);
+ assert.equal(total.sales,vested.sales + (find(result.classes.find(item=>item.className==='CALZADO').months,2026,1).sales ?? 0));
+ assert.match(total.sourceLabel,/Datos faltantes considerados cero:.*ACCESORIOS/);
+ const [grandTotal] = allBrandsCalendars([{brand:'7VEINTE',months:result.months}, {brand:'ANON',months:[{...total,sales:null}]}],
+   [2026], {missingAsZero:true});
+ assert.equal(grandTotal.sales,total.sales);
+ assert.match(grandTotal.sourceLabel,/7VEINTE: Datos faltantes considerados cero: ACCESORIOS/);
+ assert.match(grandTotal.sourceLabel,/ANON: sales/);
+});
+
+test('all-class consolidation retains available plans across brands and planning years', () => {
+ for (const brand of ['KEDS', 'CATERPILLAR', 'MERRELL', 'OTRA MARCA']) {
+  for (const year of [2026, 2027, 2028, 2029]) {
+   const clothing = {...plan('VESTUARIO',year,300,120,120), brand};
+   const accessories = {...plan('ACCESORIOS',year,100,60,60), brand};
+   accessories.months = accessories.months.map(month => ({...month, sales:null, cost:null}));
+   const result = brandMonthlyCalendars(options({brand, years:[year],
+    history:[history('VESTUARIO',300,120),history('ACCESORIOS',100,60)], plans:[clothing,accessories], missingAsZero:true}));
+   for (let month=1; month<=12; month++) {
+    const total=find(result.months,year,month), available=find(result.classes.find(item=>item.className==='VESTUARIO').months,year,month);
+    assert.equal(total.sales,available.sales,`${brand} ${year} mes ${month}`);
+    assert.equal(total.cost,available.cost,`${brand} ${year} mes ${month}`);
+    assert.match(total.sourceLabel,/Datos faltantes considerados cero:.*ACCESORIOS/);
+   }
+  }
+ }
+});
+
+test('all-class calendars exclude services and uniforms from history, source classes and saved plans', () => {
+ const service = plan('SERVICIOS',2027,9000,6000,6000);
+ const uniforms = plan('UNIFORMES',2027,8000,5000,5000);
+ const clothes = plan('VESTUARIO',2027,300,120,120);
+ const result = brandMonthlyCalendars(options({years:[2027], plans:[service,uniforms,clothes],
+  history:[history('SERVICIOS',9000,6000),history('UNIFORMES',8000,5000),history('VESTUARIO',300,120)], missingAsZero:true}));
+ assert.deepEqual(result.classes.map(item => item.className), ['VESTUARIO']);
+ assert.equal(result.months[0].sales, clothes.months[0].sales);
+ assert.equal(result.months[0].opening, 300);
 });

@@ -48,6 +48,14 @@ test('TODAS combines saved class edits with untouched source classes using weigh
   assert.equal(simulation.months.find(row => row.year === 2027 && row.month === 1).cost, 672);
 });
 
+test('all-class sales and references exclude services and uniforms from saved plans and source classes', () => {
+  const result = brandCommercialPlan('KEDS', [saved('VESTUARIO', 200, 180), saved(' servicios ', 9000, 8000), saved(' uniformes ', 7000, 6000)],
+    [source(2026, { VESTUARIO: 180, SERVICIOS: 8000, UNIFORMES: 6000 }), source(2027, { VESTUARIO: 200, SERVICIOS: 9000, UNIFORMES: 7000 })], boundary);
+  assert.equal(result.sales['2027-1'].value, 200);
+  assert.equal(result.costs['2027-1'].value, 120);
+  assert.equal(result.references['2027-1'].value, 180);
+});
+
 test('all saved classes sum directly without Toolbox; stored references win over changed prior-year data', () => {
   const plans = [saved('CALZADO', 220, 100), saved('VESTUARIO', 810, 900), saved('CALZADO', 50, 40, 2026)];
   const result = brandCommercialPlan('KEDS', plans, [], boundary);

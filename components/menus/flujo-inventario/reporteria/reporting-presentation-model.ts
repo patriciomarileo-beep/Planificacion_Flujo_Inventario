@@ -11,7 +11,7 @@ import { buildDashboardCommercialSummary } from './dashboard-commercial-summary-
 import { buildDashboardFinancialSummary } from './dashboard-financial-summary-model';
 import type { FinancialSummaryMonth } from './dashboard-financial-summary-model';
 import { buildDashboardCostSummary, dashboardBudgetCosts } from './dashboard-cost-summary-model';
-import { buildCollectionPurchaseSummary, collectionPurchaseMonths } from './dashboard-collection-summary-model';
+import { buildCollectionPurchaseSummary, collectionPurchaseMonths, isCollectionForYear } from './dashboard-collection-summary-model';
 
 export const PRESENTATION_OWNER = 'Planificación Financiera Forus';
 export interface ReportingPresentationInput {
@@ -26,6 +26,7 @@ export interface ReportingPresentationInput {
   previousFinancial: readonly FinancialSummaryMonth[];
   olderFinancial: readonly FinancialSummaryMonth[];
   budgetSource: ToolboxSalesResponse | null;
+  budgetMonths?: ReadonlyArray<{ year: number; month: number; cost: number | null }>;
   purchases?: CollectionPurchasesResponse | null;
   purchaseError?: string | null;
   collection: string;
@@ -50,11 +51,13 @@ export function buildReportingPresentation(input: ReportingPresentationInput) {
   const financial = buildDashboardFinancialSummary({ year, current: input.current,
     previous: input.previousFinancial, older: input.olderFinancial });
   const costs = buildDashboardCostSummary({ year, current: input.current, previous: input.previous, older: input.older,
-    budget: dashboardBudgetCosts(input.budgetSource, year) });
+    budget: input.budgetMonths ?? dashboardBudgetCosts(input.budgetSource, year) });
   const purchaseResponse = input.purchases?.year === year && input.purchases.brand === brand && input.purchases.className === className
     ? input.purchases : null;
-  const collection = purchaseResponse?.collections.find(item => item.collection === input.collection);
-  const months = collectionPurchaseMonths(input.collection, input.fullYear);
+  const collection = isCollectionForYear(input.collection, year)
+    ? purchaseResponse?.collections.find(item => item.collection === input.collection) : undefined;
+  const selectedCollection = collection?.collection ?? '';
+  const months = collectionPurchaseMonths(selectedCollection, input.fullYear);
   const purchaseSummary = collection ? buildCollectionPurchaseSummary(collection, months) : null;
   const slug = (value: string) => Array.from(value.normalize('NFKD')).map(char => {
     const code = char.charCodeAt(0);
@@ -69,7 +72,7 @@ export function buildReportingPresentation(input: ReportingPresentationInput) {
     budgetExecutionDate: input.sheet.budgetExecutionDate,
     warnings: [...(input.warnings ?? [])],
     commercial, annualAccountingMargin, financial, costs,
-    purchases: { collection: input.collection, months, summary: purchaseSummary,
+    purchases: { collection: selectedCollection, months, summary: purchaseSummary,
       message: input.purchaseError ? 'Compras por colección no disponibles al generar la presentación.'
         : !purchaseSummary ? 'Sin compras por colección para los filtros seleccionados.' : null },
     charts: [
