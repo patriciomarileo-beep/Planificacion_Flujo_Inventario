@@ -133,6 +133,7 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
   const effectiveBusinessMonths = businessMonths;
   const showHistoricalRatios = active && view === 'planning' && (showPlanningSheet||experimental) && !collection && !reconstruction && selectedYear === 2026;
   const historicalAccounting = useHistoricalAccountingMargin(showHistoricalRatios, brand, className, selectedYear);
+  const hybridRoyalty = useHistoricalAccountingMargin(showHistoricalRatios && planningDataCache.identity.model==='hybrid', brand, className, selectedYear, 'royalty');
 
   const yearsKey = historicalYears.join(',');
   const historyRevision = usePlanningRevision('history');
@@ -246,7 +247,7 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
       &&!!historicalAccounting.response&&!sales2025.loading,
     error:error||catalogError||sourcedSales.error||toolbox.error||historicalAccounting.error||sales2025.error,
     history,historyVersion:receiptHistoryVersion,sourceModifiedAt:receiptSourceModifiedAt,generalMonths:selectedMonths,
-    anchor:receiptAnchor,sourceRevision:historyRevision,budget:toolbox.budget,accounting:historicalAccounting.response,reference:sales2025.response,
+    anchor:receiptAnchor,sourceRevision:historyRevision,royalty:hybridRoyalty.response,royaltyError:hybridRoyalty.error,budget:toolbox.budget,accounting:historicalAccounting.response,reference:sales2025.response,
   });
   const effectiveOpening = selectedMonths.find(month => month.month === 1)?.opening;
   const stockSource = collection && aggregateReference.ready && !loading && !error
@@ -699,7 +700,7 @@ export function ProyeccionesFlujoInventario({ active, navigation, navigationAdva
     </>}
     </div>
     {view === 'planning' ? <><PlanificacionFlujoInventario financialSummaryBinding={summaryBinding} scenarioInformation={summaryBinding ? historicalScenarioExplanation : undefined} historicalRatioScope={showHistoricalRatios ? { brand, className, year: selectedYear } : undefined}
-      historicalAccountingMargin={historicalAccounting.response} historicalAccountingError={historicalAccounting.error} navigation={navigation} planningTools={!reconstruction?collectionControls:undefined} planningSummary={planningSummary} year={selectedYear} rows={shownMonths} scenarioMonths={shownSimulation.months}
+      historicalAccountingMargin={historicalAccounting.response} historicalAccountingError={historicalAccounting.error} hybridRoyalty={hybridRoyalty.response} hybridRoyaltyError={hybridRoyalty.error} navigation={navigation} planningTools={!reconstruction?collectionControls:undefined} planningSummary={planningSummary} year={selectedYear} rows={shownMonths} scenarioMonths={shownSimulation.months}
       salesSourceResponse={collection ? null : sourcedSales.response} salesScenario={sourcedSales.scenario}
       businessMonths={collectionBridge?.businessMonths ?? effectiveBusinessMonths} editedBusinessMonths={collection ? Object.keys(collectionPlan.draft.months).filter(key => Boolean(collectionPlan.draft.months[key].edited)) : Object.keys(businessMonths)} onBusinessChange={updateBusiness}
       history={collection ? [] : history} context={collectionBridge?.context ?? context} sourcedSales={collection ? undefined : allSourcedSales} sourcedCosts={collection ? undefined : allSourcedCosts} monthlySales={collectionBridge?.monthlySales ?? monthlySales} monthlyMargins={collectionBridge?.monthlyMargins ?? monthlyMargins} monthlyCosts={collectionBridge?.monthlyCosts ?? monthlyCosts} salesMarginBases={salesMarginBases}

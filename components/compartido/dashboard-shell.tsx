@@ -1,10 +1,13 @@
 'use client';
+import { HYBRID_FROZEN_LABEL, HYBRID_LOCAL_CONTEXT, HYBRID_ROCKFORD_PREPARATION_LABEL, hybridLocalScope } from '@/lib/compartido/hybrid-local-mode';
 
 import { useEffect, useState } from 'react';
+import type { HybridLocalContext } from '@/lib/compartido/hybrid-local-mode';
 import Image from 'next/image';
 import { LayoutDashboard, LogOut, ShieldCheck, UserRound, Warehouse } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { CompanyRole } from '@/lib/compartido/company-policy';
+import { canEditCompanyData } from '@/lib/compartido/company-policy';
 import { UserAdministration } from '@/components/menus/usuarios-y-permisos/user-administration';
 import { FlujoInventario } from '@/components/menus/flujo-inventario/flujo-inventario';
 import { preloadInventoryEntry } from '@/components/menus/flujo-inventario/compartido/planning-preload';
@@ -17,6 +20,10 @@ import { InventoryModuleViews } from '@/components/menus/flujo-inventario-gtc/co
 type ActiveMenu = 'resumen' | 'flujo-inventario' | 'flujo-inventario-gtc' | 'administracion';
 
 interface DashboardShellProps {
+  localMerrell?: boolean;
+  localContext?: HybridLocalContext;
+  localCaptureId?: string | null;
+  localStartupError?: string | null;
   role: CompanyRole;
   permissionScope: string;
   scenarioPermissionScope: string;
@@ -25,12 +32,13 @@ interface DashboardShellProps {
 
 const MENU_ITEMS: Array<{ id: ActiveMenu; label: string; icon: LucideIcon }> = [
   { id: 'administracion', label: 'Usuarios y permisos', icon: ShieldCheck },
-  //{ id: 'resumen', label: 'Resumen ejecutivo', icon: LayoutDashboard },
+  { id: 'resumen', label: 'Resumen ejecutivo', icon: LayoutDashboard },
   { id: 'flujo-inventario', label: 'Flujo Inventario', icon: Warehouse },
   { id: 'flujo-inventario-gtc', label: 'Flujo Inventario (Género, Tipo, Colección)', icon: Warehouse },
 ];
-export function DashboardShell({ email, role, permissionScope, scenarioPermissionScope }: DashboardShellProps) {
-  const [activeMenu, setActiveMenu] = useState<ActiveMenu>('flujo-inventario');
+export function DashboardShell({ email, role, permissionScope, scenarioPermissionScope, localMerrell = false, localContext = HYBRID_LOCAL_CONTEXT, localCaptureId = null, localStartupError = null }: DashboardShellProps) {
+  const [activeMenu, setActiveMenu] = useState<ActiveMenu>(localMerrell ? 'flujo-inventario-gtc' : 'flujo-inventario');
+  const readOnly = !canEditCompanyData({ role });
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -58,15 +66,16 @@ export function DashboardShell({ email, role, permissionScope, scenarioPermissio
   }, [permissionScope]);
 
   useEffect(() => {
+    if (localMerrell) return;
     const requestedModule = new URLSearchParams(window.location.search).get('modulo');
-    if (requestedModule === 'flujo-inventario' || requestedModule === 'flujo-inventario-gtc' || (requestedModule === 'administracion' && role === 'ADMINISTRADOR')) {
+    if (requestedModule === 'flujo-inventario' || (requestedModule === 'flujo-inventario-gtc' && !readOnly) || (requestedModule === 'administracion' && role === 'ADMINISTRADOR')) {
       setActiveMenu(requestedModule);
       return;
     }
-    if (requestedModule === 'resumen') {
+    if (requestedModule === 'resumen' && role === 'EJECUTIVO COMERCIAL') {
       setActiveMenu('resumen');
     }
-  }, []);
+  }, [readOnly, role, localMerrell]);
 
   return (
     <div className="app-shell">
@@ -94,7 +103,9 @@ export function DashboardShell({ email, role, permissionScope, scenarioPermissio
         </div>
 
         <nav className="menu" aria-label="Menú principal">
-          {MENU_ITEMS.filter(item => item.id !== 'administracion' || role === 'ADMINISTRADOR').map((item) => {
+          {MENU_ITEMS.filter(item => (item.id !== 'administracion' || role === 'ADMINISTRADOR')
+            && (item.id !== 'resumen' || role === 'EJECUTIVO COMERCIAL')
+            && (item.id !== 'flujo-inventario-gtc' || !readOnly)).map((item) => {
             const Icon = item.icon;
             return (
               <button
@@ -102,8 +113,9 @@ export function DashboardShell({ email, role, permissionScope, scenarioPermissio
                 type="button"
                 className={`nav-button ${activeMenu === item.id ? 'active' : ''}`}
                 aria-current={activeMenu === item.id ? 'page' : undefined}
-                onMouseEnter={() => { if (item.id === 'flujo-inventario') void preloadInventoryEntry(); }}
-                onFocus={() => { if (item.id === 'flujo-inventario') void preloadInventoryEntry(); }}
+                disabled={localMerrell && item.id !== 'flujo-inventario-gtc'}
+                onMouseEnter={() => { if (!localMerrell && item.id === 'flujo-inventario') void preloadInventoryEntry(); }}
+                onFocus={() => { if (!localMerrell && item.id === 'flujo-inventario') void preloadInventoryEntry(); }}
                 onClick={() => {
                   setActiveMenu(item.id);
                 }}
@@ -116,14 +128,15 @@ export function DashboardShell({ email, role, permissionScope, scenarioPermissio
         </nav>
       </header>
 
-      <PlanningScenarioRuntimeProvider key={permissionScope} permissionScope={scenarioPermissionScope}><main className="main">
-        <ResumenEjecutivo active={activeMenu === 'resumen'} />
+      <PlanningScenarioRuntimeProvider key={hybridLocalScope(permissionScope, localCaptureId)} permissionScope={scenarioPermissionScope} localMerrell={localMerrell} canPersist={canEditCompanyData({role})}><main className="main">
+        {localMerrell && localCaptureId && <p role="status" className="session-banner" data-local-capture={localCaptureId}>{localContext.brand === 'ROCKFORD' ? HYBRID_ROCKFORD_PREPARATION_LABEL : HYBRID_FROZEN_LABEL}</p>}
+        <ResumenEjecutivo active={activeMenu === 'resumen'} readOnly={readOnly} />
         {activeMenu !== 'resumen' && <div className="content">
           {activeMenu === 'administracion' && role === 'ADMINISTRADOR'
             ? <UserAdministration currentEmail={email} />
             : null}
-          <InventoryModuleViews key={permissionScope} active={activeMenu === 'flujo-inventario' ? 'v1' : activeMenu === 'flujo-inventario-gtc' ? 'gtc' : null}
-            original={<FlujoInventario />} second={<FlujoInventarioGtc allowAllBrands={role !== 'ANALISTA COMERCIAL'} />} />
+          {localStartupError ? <p role="alert">{localStartupError}</p> : <InventoryModuleViews key={hybridLocalScope(permissionScope, localCaptureId)} active={activeMenu === 'flujo-inventario' ? 'v1' : activeMenu === 'flujo-inventario-gtc' && !readOnly ? 'gtc' : null}
+            original={<FlujoInventario readOnly={readOnly} />} second={!readOnly && <FlujoInventarioGtc localContext={localContext} localMerrell={localMerrell} allowAllBrands={!localMerrell && role !== 'ANALISTA COMERCIAL'} />} />}
         </div>}
       </main></PlanningScenarioRuntimeProvider>
     </div>

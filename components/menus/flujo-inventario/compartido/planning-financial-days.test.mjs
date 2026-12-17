@@ -135,15 +135,44 @@ test('original precision and signed stock or cost adjustments are retained indep
   assert.equal(calculatePlanningFinancialDays([row(2026, 1, 100), row(2026, 2, -100)], 2026, 2).value, 0);
 });
 
-test('semesters use June and December closing values, and annual days reuse December instead of summing monthly days', () => {
-  const rows = yearRows(2026).map(point => ({ ...point, cost: point.month * 100, closing: point.month * 200 }));
+test('H1 averages January–June, H2 July–December and annual days all twelve months without prior rounding', () => {
+  const rows = yearRows(2026, 300).map(point => ({ ...point, closing: point.month * 100 + 1.23456789 }));
   const read = month => calculatePlanningFinancialDays(rows, 2026, month);
   const periods = planningFinancialPeriodCells(read);
-  assert.equal(periods[1].value, read(6).value);
-  assert.equal(periods[2].value, read(12).value);
-  assert.equal(periods.year.value, read(12).value);
-  assert.notEqual(periods.year.value, rows.reduce((sum, point) => sum + read(point.month).value, 0));
-  assert.match(periods[2].provenance, /acumulado enero–diciembre/);
+  near(periods[1].value, 35.123456789);
+  near(periods[2].value, 95.123456789);
+  near(periods.year.value, 65.123456789);
+  assert.match(periods[1].provenance, /H1: enero–junio/);
+  assert.match(periods[2].provenance, /H2: julio–diciembre/);
+  assert.match(periods.year.provenance, /12 valores mensuales \/ 12/);
+  assert.equal(periods.year.dayDecimals, 0);
+});
+
+test('period averages include true and defaulted zero months and retain negative values', () => {
+  const rows = yearRows(2026, 300, 1000);
+  rows[0].closing = 0; rows[1].closing = null;
+  for (let index = 6; index < 12; index++) rows[index].closing = -1000;
+  const periods = planningFinancialPeriodCells(month => calculatePlanningFinancialDays(rows, 2026, month));
+  near(periods[1].value, 400 / 6);
+  assert.equal(periods[2].value, -100);
+  near(periods.year.value, -200 / 12);
+  assert.equal(periods.year.negative, true);
+  const empty = planningFinancialPeriodCells(month => calculatePlanningFinancialDays([], 2026, month));
+  for (const period of [1, 2, 'year']) assert.equal(empty[period].value, 0);
+});
+
+test('an unavailable monthly value blocks its semester and annual average without changing the other semester', () => {
+  const rows = yearRows(2026, 300, 1000);
+  for (const invalid of [[...rows, rows[7]], rows.map(point => ({ ...point, cost: Number.MAX_VALUE }))]) {
+    const periods = planningFinancialPeriodCells(month => calculatePlanningFinancialDays(invalid, 2026, month));
+    assert.equal(periods[2].value, null);
+    assert.equal(periods.year.value, null);
+    if (invalid.length > rows.length) {
+      assert.equal(periods[1].value, 100);
+      assert.equal(periods[2].emptyLabel, 'Pendiente');
+      assert.match(periods[2].provenance, /Meses pendientes o no calculables: 8, 9, 10, 11, 12/);
+    } else assert.equal(periods.year.emptyLabel, 'No calculable');
+  }
 });
 
 test('editing one cost updates that month and later accumulated days, while a stock edit affects only its own month', () => {

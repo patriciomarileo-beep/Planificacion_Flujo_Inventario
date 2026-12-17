@@ -283,8 +283,11 @@ test('only the authorized runtime bridge imports shadow sessions; legacy readers
   const root = new URL('../../../../', import.meta.url);
   const names = ['planning-scenario-session', 'planning-scenario-session-model', 'planning-scenario-edit', 'planning-scenario-publication'];
   const own = new Set([...names, 'planning-scenario-runtime', 'planning-scenario-financial-model', 'planning-scenario-financial-validation', 'planning-scenario-financial',
-    'planning-scenario-editor', 'planning-scenario-editor-engine', 'planning-scenario-editor.worker']
+    'planning-hybrid-saved-entry', 'planning-scenario-editor', 'planning-scenario-editor-engine', 'planning-scenario-editor.worker', 'planning-scenario-recovery']
     .map(n => new URL('./' + n + '.ts', import.meta.url).href));
+  // Explicit persistence bridges approved in stages 2-6; legacy readers remain forbidden.
+  for (const name of ['hybrid-plan-persistence', 'hybrid-plan-save-coordinator', 'hybrid-plan-recovery', 'hybrid-plan-browser'])
+    own.add(new URL('lib/menus/flujo-inventario-gtc/compartido/' + name + '.ts', root).href);
   function inspect(dir) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const file = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dir);

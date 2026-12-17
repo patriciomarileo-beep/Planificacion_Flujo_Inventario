@@ -8,7 +8,7 @@ import { historicalDaysStateLabel } from '../compartido/historical-days';
 import type { MonthlyValueCell } from './monthly-planning-grid';
 import type { SourcedSalesValues } from '@/lib/menus/flujo-inventario/compartido/flujo-inventario-sales';
 import { planningHistoryCalendar } from '../compartido/planning-history-calendar';
-import { calculatePlanningFinancialDays, planningFinancialDaysCell, planningFinancialPeriodCells, PLANNING_FINANCIAL_DAYS_FORMULA } from '../compartido/planning-financial-days';
+import { calculatePlanningFinancialDays, planningFinancialDaysAvailability, planningFinancialDaysCell, planningFinancialPeriodCells, PLANNING_FINANCIAL_DAYS_FORMULA } from '../compartido/planning-financial-days';
 import { calculatePlanningCoverageDays, planningCoverageDaysCell, planningCoveragePeriodCells, PLANNING_COVERAGE_DAYS_FORMULA } from '../compartido/planning-coverage-days';
 import { scenarioYearMonths } from '../compartido/scenario-year';
 import type { ScenarioMonth } from '../compartido/projection-model';
@@ -21,9 +21,10 @@ interface DaysProps {
   sourcedCosts?: SourcedSalesValues;
   scenarioMonths?: ScenarioMonth[];
   indicator: 'financial-days' | 'coverage-days';
+  originalsOnly?: boolean;
 }
 
-export function PlanningDaysHistoryRows({ years, months, history, sourcedCosts, scenarioMonths, indicator }: DaysProps) {
+export function PlanningDaysHistoryRows({ years, months, history, sourcedCosts, scenarioMonths, indicator, originalsOnly = false }: DaysProps) {
   return years.map(year => {
     // Closed historical references retain their historical methodology. Later years
     // use the same saved/simulated monthly sheet as the selected plan.
@@ -32,10 +33,10 @@ export function PlanningDaysHistoryRows({ years, months, history, sourcedCosts, 
       ? scenarioYearMonths(scenarioMonths, history, target, {}, sourcedCosts)
       : planningHistoryCalendar(history, target, sourcedCosts);
     const rows = [...calendar(year), ...(indicator === 'coverage-days' ? calendar(year + 1) : [])];
-    const financial = (month: number) => calculatePlanningFinancialDays(rows, year, month);
+    const financial = (month: number) => planningFinancialDaysAvailability(calculatePlanningFinancialDays(rows, year, month), !originalsOnly);
     const coverage = (month: number) => calculatePlanningCoverageDays(rows, year, month);
     const historical = (cell: MonthlyValueCell): MonthlyValueCell => ({ ...cell,
-      provenance: (sheetReference ? `Hoja mensual ${year}, solo lectura. Stock final y salidas a costo del plan guardado o escenario disponible. `
+      provenance: (sheetReference ? `Hoja mensual ${year}, solo lectura. Stock final y salidas a costo ${originalsOnly ? 'de las fuentes originales y proyecciones automáticas' : 'del plan guardado o escenario disponible'}. `
         : `Referencia histórica ${year}, solo lectura. Stock final histórico. Salidas a costo de las fuentes mensuales de Toolbox cuando están disponibles, también para el año siguiente; histórico BigQuery para los demás meses. Los costos pendientes de Toolbox no se sustituyen por otra fuente. `) + cell.provenance,
     });
     const periods = indicator === 'financial-days' ? planningFinancialPeriodCells(financial) : planningCoveragePeriodCells(coverage);

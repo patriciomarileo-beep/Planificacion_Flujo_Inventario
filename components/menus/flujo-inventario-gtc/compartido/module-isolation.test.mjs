@@ -81,7 +81,7 @@ test('V2 owns a separate cache and returns detached read snapshots', async () =>
 test('navigation retains two independent trees and V2 contains no persistence action', () => {
   const shell = readFileSync(new URL('../../../compartido/dashboard-shell.tsx', import.meta.url), 'utf8');
   assert.ok(shell.indexOf("label: 'Flujo Inventario'") < shell.indexOf("label: 'Flujo Inventario (Género, Tipo, Colección)'"));
-  assert.match(shell, /original={<FlujoInventario \/>} second={<FlujoInventarioGtc allowAllBrands={role !== 'ANALISTA COMERCIAL'} \/>}/);
+  assert.match(shell, /original={<FlujoInventario readOnly={readOnly} \/>} second={!readOnly && <FlujoInventarioGtc allowAllBrands={role !== 'ANALISTA COMERCIAL'} \/>}/);
   const wrapper = readFileSync(new URL('./inventory-module-views.tsx', import.meta.url), 'utf8');
   assert.match(wrapper, /Activity mode={active === 'v1'/);
   assert.match(wrapper, /Activity mode={active === 'gtc'/);

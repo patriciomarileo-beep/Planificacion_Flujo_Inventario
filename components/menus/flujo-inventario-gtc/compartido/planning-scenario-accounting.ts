@@ -1,4 +1,5 @@
 import { generalAccountingGmroi } from './general-historical-ratios';
+import { hybridFinancialCalendarActive, hybridGeneralGmroiStocks } from './planning-hybrid-financial-calendar';
 import { indicatorPeriods } from './planning-scenario-indicators-model';
 import { freezeScenario, scenarioAssert } from './planning-scenario-model';
 import type { FrozenPlanningScenario } from './planning-scenario-model';
@@ -8,12 +9,18 @@ import type { ScenarioAccountingEvaluation } from './planning-scenario-financial
 /** Only a planning interpretation of the validated external amounts. It never edits the source or GT accounting. */
 export function evaluateScenarioAccounting(s: FrozenPlanningScenario,p: ScenarioPlanningPolicies) {
   scenarioAssert(s.inventory&&s.indicators&&s.commerce,'financial-dependency','Falta la cadena financiera para evaluar contabilidad.');
+  const dynamic=hybridFinancialCalendarActive(s.inventory.source.hybridFinancialPreparation);
+  const balances=dynamic?hybridGeneralGmroiStocks({scope:{brand:s.identity.brand,className:s.identity.className,year:s.identity.year},
+    rows:s.inventory.general,history:s.inventory.source.history,commercial:s.originals.totals,
+    hybridFinancialPreparation:s.inventory.source.hybridFinancialPreparation}):null;
   const source=s.indicators.source.accounting,rows=s.inventory.general.map(r=>{
     const effective=s.commerce!.months.find(m=>m.month===r.month)!.general;
     const old=s.commerce!.originals.months.find(m=>m.month===r.month)!.general;
     const flow=s.inventory!.scopes.find(t=>t.id==='general')!.months.find(m=>m.month===r.month)!;
+    // Reuse the independently validated stock, not the availability of unknown historical movements.
+    const stock=balances?.find(p=>p.month===r.month)?.closing;
     return {...r,sales:effective.salesLedger!==old.salesLedger?effective.sales:r.sales,
-      closing:flow.availability==='pending'||flow.availability==='infeasible'?null:r.closing};
+      closing:dynamic?typeof stock==='number'&&stock===r.closing?r.closing:null:flow.availability==='pending'||flow.availability==='infeasible'?null:r.closing};
   });
   const points=s.indicators.points.map(point=>{
     if(point.scope.kind!=='general'||point.id!=='gmroi'||point.classification!=='pending-policy'

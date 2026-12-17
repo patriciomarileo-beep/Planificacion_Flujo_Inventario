@@ -1,0 +1,43 @@
+'use client';
+import { hybridAppliedSaved } from './planning-hybrid-plan-client';
+import { useEffect,useRef,useState,useId } from 'react';
+import { Save,LoaderCircle } from 'lucide-react';
+import { usePlanningScenarioRuntime } from './planning-scenario-runtime-provider';
+import { planningRuntimeEntryCurrent } from './planning-scenario-runtime';
+import { MonthlyPlanSaveStatus } from '../../flujo-inventario/planificacion/monthly-plan-save-status';
+import styles from '../../flujo-inventario/compartido/flujo-inventario.module.css';
+export function PlanningHybridPlanControls(){
+ const runtime=usePlanningScenarioRuntime(),[,refresh]=useState(0),dialog=useRef<HTMLDialogElement>(null),label=useId();
+ const client=runtime?.planClient,entry=runtime?.active.entry,key=runtime?.active.context??'';
+ const state=client?.state(key),shown=runtime?.selectedModel==='hybrid'&&runtime.enabled;
+ useEffect(()=>{client?.selectContext(shown?key:null);return()=>client?.selectContext(null);},[client,shown,key]);
+ useEffect(()=>client?.subscribe(()=>refresh(v=>v+1)),[client]);
+ useEffect(()=>{const d=dialog.current;if(state?.replacement&&!d?.open)d?.showModal();else if(!state?.replacement&&d?.open)d.close();},[state?.replacement]);
+ if(!shown||!client||!state)return null;
+ const selected=runtime.registry.savedSelected(key),editor=entry?runtime.registry.existingEditor(entry)?.snapshot():null;
+ const canSave=!!entry&&runtime.canPersist&&runtime.editing&&planningRuntimeEntryCurrent(entry)&&!state.busy&&!editor?.pending;
+ const saved=entry?.saved,context=entry?.session.original.identity;
+ return <section className={styles.planVersionBrowser} aria-label="Planificación del Modelo híbrido" data-hybrid-persistence>
+  <div><h4>Planificación del Modelo híbrido</h4><p>{context?`${context.brand} · ${context.className} · ${context.year}`:'Preparando contexto financiero…'}</p></div>
+  <div className={styles.planVersionSelection}>
+   <label htmlFor={label}>Planificación</label>
+   <select id={label} value={selected?'saved':'original'} disabled={state.busy||!entry} onChange={e=>{if(!entry)return;if(e.target.value==='saved')void client.recover(entry);else client.original(entry);}}>
+    <option value="original">Datos originales</option><option value="saved">Planificación vigente guardada</option>
+   </select>
+   <button type="button" className={styles.planSaveButton} disabled={!canSave} aria-busy={state.busy} onClick={()=>entry&&void client.save(entry)}>
+    {state.busy?<LoaderCircle size={19} className={styles.planSaveSpinner} aria-hidden="true"/>:<Save size={19} aria-hidden="true"/>}{state.busy?'Procesando…':'GUARDAR'}
+   </button>
+   {selected&&<button type="button" className={styles.targetButton} disabled={state.busy} onClick={()=>entry&&void client.recover(entry)}>Volver a consultar el plan guardado</button>}
+  </div>
+  <p role="status">{state.simulated?'Almacenamiento simulado · Sin operaciones reales en BigQuery.':'Las operaciones reales de guardado y recuperación permanecen bloqueadas hasta la Etapa 7.'}</p>
+  {!runtime.canPersist&&<p role="status">Tu rol permite consultar; no guardar planificaciones.</p>}
+  {editor?.pending&&<p role="status">Aplica o descarta los cambios pendientes antes de guardar o recuperar otra planificación.</p>}
+  {saved&&<p role="status">Planificación guardada · {saved.packet.recovery.metadata.updatedBy} · {new Date(saved.packet.recovery.metadata.updatedAt).toLocaleString('es-CL',{timeZone:'America/Santiago'})} · {saved.editable&&planningRuntimeEntryCurrent(entry)?'Fuentes compatibles; edición disponible':'Se conserva el guardado en solo lectura; fuentes, permisos o vigencia pendientes de validación.'}</p>}
+  {context&&<MonthlyPlanSaveStatus coordinated simulated={state.simulated} unknownPlan={!state.knownMissing&&!state.plan} year={context.year} plan={state.plan} confirmation={state.confirmation} saving={state.busy} dirty={!!entry&&(!!editor?.pending||entry.session.applied.version>0&&!hybridAppliedSaved(entry.session.applied,state.savedApplied))} error={state.error} onReload={selected?()=>entry&&void client.recover(entry):undefined}/>}
+  {state.replacement&&<dialog ref={dialog} className={styles.planSaveDialog} aria-label="Confirmar reemplazo de planificación" onCancel={e=>{e.preventDefault();client.cancel(key);}}>
+   <h4>Reemplazar planificación vigente</h4><p>Se reemplazarán coordinadamente Marca/Clase, Género y Tipo. No se conservará un historial de versiones.</p>
+   <p>{state.replacement.updatedBy} · {new Date(state.replacement.updatedAt).toLocaleString('es-CL',{timeZone:'America/Santiago'})}</p>
+   <div className={styles.planHeadingActions}><button type="button" className={styles.targetButton} onClick={()=>client.cancel(key)}>Cancelar</button><button autoFocus type="button" className={styles.planSaveButton} onClick={()=>void client.confirm(key)}>Confirmar reemplazo</button></div>
+  </dialog>}
+ </section>;
+}

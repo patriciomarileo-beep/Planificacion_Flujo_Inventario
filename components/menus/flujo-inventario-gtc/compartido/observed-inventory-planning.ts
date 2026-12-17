@@ -1,3 +1,5 @@
+import { validateFinancialSourceQuantization } from './inventory-source-quantization';
+import type { FinancialSourceQuantization } from './inventory-source-quantization';
 import type { CommercialReference } from './intermediate-commercial-distribution';
 import type { ObservedInventoryMonth } from './observed-inventory-distribution';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
@@ -20,7 +22,7 @@ export interface ObservedPlanningSnapshot {
   hybridStocks?:HybridStockFrame;
   brand:string;className:string;year:2026;revision:string;fetchedAt:string;checkedAt:string;expiresAt:string;
   sources:Record<string,SegmentSource>;
-  study:Pick<InventoryStudy,'input'|'reconstruction'|'coverage'|'technical'|'validation'|'financialDiagnostics'|'stockContrasts'>;
+  study:Pick<InventoryStudy,'input'|'reconstruction'|'coverage'|'technical'|'validation'|'financialDiagnostics'|'stockContrasts'>&{financialQuantization?:FinancialSourceQuantization[]};
   commercial:SegmentCommercial[];commercialBusinesses:SegmentCommercial[];
   commercialReference?:CommercialReference;
 }
@@ -95,6 +97,7 @@ export function validateImmutableObservedPlanningSnapshot(value:unknown,scope:Pi
 /** Full financial validation. Cached only after the complete plain-data graph is immutable. */
 function validateObservedPlanningContent(s:ObservedPlanningSnapshot):void {
   const x=s.study?.input,r=s.study?.reconstruction;
+  if(x&&s.kind==='observed-inventory-planning-2026')validateFinancialSourceQuantization(x,s.study.financialQuantization);
   if(!x||!r||x.context.brand!==s.brand||x.context.className!==s.className||x.context.year!==2026||x.context.unit!=='MMCLP'||x.amountDecimals!==9
     ||x.context.financialRevision!==s.sources.financial.version||x.context.commercialRevision!==s.sources.commercial.version
     ||JSON.stringify(r.context)!==JSON.stringify(x.context)||r.scope!=='full-parent'||x.scope==='conditional-cohort'

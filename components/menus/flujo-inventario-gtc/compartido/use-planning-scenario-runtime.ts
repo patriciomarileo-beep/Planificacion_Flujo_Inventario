@@ -30,22 +30,26 @@ export interface PlanningRuntimeSourceProps {
   context:{brand:string;className:string;year:number};catalog:GtcCatalog|null;cache:ObservedPlanningCache;
   ready:boolean;error:string|null;history:InventoryMonth[];historyVersion?:string;sourceModifiedAt?:string;
   generalMonths:CalendarScenarioMonth[];anchor:ReceiptScenarioAnchor|null;sourceRevision:string;
+  royalty?:import('../../../../lib/menus/flujo-inventario/planificacion/inventory-accounting-margin').AccountingMarginResponse|null;royaltyError?:string|null;
   budget:ScenarioIndicatorSource['budget'];accounting:ScenarioIndicatorSource['accounting'];reference:ScenarioIndicatorSource['reference'];
 }
 export function usePlanningScenarioRuntimeSources(p:PlanningRuntimeSourceProps) {
   const runtime=usePlanningScenarioRuntime(),enabled=!!runtime?.enabled&&usesCurrentPlanningSources(runtime.selectedModel)&&p.context.year===2026&&!!p.context.brand&&!!p.context.className
     &&!p.context.brand.startsWith('__')&&!p.context.className.startsWith('__');
   const contextKey=planningRuntimeContextKey(p.context,runtime?.identity);
+  useEffect(()=>{
+    if(enabled&&runtime?.selectedModel==='hybrid')runtime.registry.bindRoyalty(contextKey,p.royalty??null,p.royaltyError??null);
+  },[enabled,contextKey,runtime?.registry,runtime?.active.key,p.royalty,p.royaltyError]);
   const scope=useMemo(()=>({...p.context,collection:GTC_ALL,gender:GTC_ALL,type:GTC_ALL}),[contextKey]);
   const disabledScope=useMemo(()=>({...scope,year:0}),[scope]);
   const originalFinance=useObservedInventoryPlanning(enabled?scope:disabledScope,p.cache,p.sourceRevision,enabled);
   const wantsHybrid=enabled&&runtime?.selectedModel==='hybrid'&&hybridInventoryContextSupported(p.context);
   const supplement=usePlanningHybridInventory(wantsHybrid,p.context,runtime?.hybridInventorySources??null);
   const hybridFinance=useMemo(()=>{
-    if(!wantsHybrid||!p.ready||!originalFinance.snapshot||!supplement.value)return {snapshot:null,error:null};
+    if(!wantsHybrid||!p.ready||!originalFinance.snapshot||!supplement.value||supplement.error)return {snapshot:null,error:null};
     try{return {snapshot:deriveHybridStockSnapshot(deriveHybridReceiptSnapshot(originalFinance.snapshot,hybridReceiptSource(supplement.value,runtime!.identity.permissionScope),Date.now(),p.history),hybridStockSource(supplement.value,runtime!.identity.permissionScope),Date.now()),error:null};}
     catch(error){return {snapshot:null,error:error instanceof Error?error.message:'Ingresos híbridos incompatibles.'};}
-  },[wantsHybrid,originalFinance.snapshot,supplement.value,runtime?.identity.permissionScope,p.ready,p.history]);
+  },[wantsHybrid,originalFinance.snapshot,supplement.value,supplement.error,runtime?.identity.permissionScope,p.ready,p.history]);
   const finance=wantsHybrid?{...originalFinance,snapshot:hybridFinance.snapshot,error:originalFinance.error??supplement.error??hybridFinance.error,
     loading:originalFinance.loading||supplement.loading}:originalFinance;
   const commercial=useIntermediateCommercial(enabled?scope:disabledScope,enabled?finance.snapshot:null,true);

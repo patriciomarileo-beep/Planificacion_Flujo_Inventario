@@ -1,3 +1,4 @@
+import { isHybridRecoveryWorkingCopy, canShareHybridFinancialData, hybridRecoveryWorkingCopy } from './planning-scenario-recovery-working-copy';
 import { createIntermediatePlanningAdapter } from './intermediate-planning-adapter';
 import { intermediateCommercialGmroi, COMMERCIAL_GMROI_FORMULA } from './intermediate-commercial-gmroi';
 import { intermediateCoverageDays } from './planning-coverage-adapter';
@@ -10,8 +11,8 @@ import { intermediateInventoryTargets } from './intermediate-inventory-target';
 import { generalScenarioIndicators } from './planning-scenario-indicators-general';
 import { indicatorKey, indicatorPeriods, SCENARIO_INDICATOR_IDS } from './planning-scenario-indicators-model';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
-import { scenarioCanonical, scenarioAssert } from './planning-scenario-model';
-import type { PlanningScenario } from './planning-scenario-model';
+import { scenarioCanonical, scenarioAssert, freezeScenario } from './planning-scenario-model';
+import type { PlanningScenario, FrozenPlanningScenario, ScenarioAction } from './planning-scenario-model';
 import type { ScenarioIndicatorPoint, ScenarioIndicatorSource, ScenarioIndicatorAudit } from './planning-scenario-indicators-model';
 import type { JointCommercialDistribution } from './intermediate-commercial-distribution';
 import type { JointReplenishment } from './intermediate-replenishment';
@@ -21,8 +22,13 @@ export const scenarioIndicatorFingerprint=(s:PlanningScenario)=>scenarioCanonica
 /** Current commercial amounts with a shadow binding; stocks and 2027 amounts are never redistributed here. */
 export function scenarioIndicatorInputs(s:PlanningScenario,source:ScenarioIndicatorSource,original:boolean){
   const inv=s.inventory!;
-  const c=structuredClone(s.originals.commercial) as JointCommercialDistribution;
-  const d=structuredClone(original?inv.originals.distribution:inv.distribution) as JointReplenishment;
+  const shared=canShareHybridFinancialData(s);
+  const base=s.originals.commercial!,distribution=original?inv.originals.distribution:inv.distribution;
+  // Indicator adapters only replace revision bindings and the future commercial cells.
+  // Frozen histories and all inventory rows remain shared read-only inputs.
+  const c=(shared?original?base:{...base,months:base.months.map(m=>m.month>10?{...m,allocations:m.allocations.map(g=>({...g}))}:m)}
+    :structuredClone(base)) as JointCommercialDistribution;
+  const d=(shared?original?distribution:{...distribution}:structuredClone(distribution)) as JointReplenishment;
   if(!original){
     const cr=JSON.parse(c.revision) as unknown[];
     cr.splice(cr.length-1,0,{mode:'shadow-indicators',scenario:s.identity.key,version:s.version});
@@ -46,7 +52,7 @@ export function scenarioIndicatorInputs(s:PlanningScenario,source:ScenarioIndica
     }
     const dr=JSON.parse(d.revision) as unknown[];dr[5]=c.revision;d.revision=JSON.stringify(dr);
   }
-  const h=source.horizon?structuredClone(source.horizon):null;
+  const h=source.horizon?(shared?original?source.horizon:{...source.horizon}:structuredClone(source.horizon)):null;
   if(h&&!original){const hr=JSON.parse(h.revision) as unknown[];hr[2]=c.revision;h.revision=JSON.stringify(hr);}
   return {c,d,h};
 }
@@ -56,7 +62,7 @@ export function computeScenarioIndicators(s:PlanningScenario,source:ScenarioIndi
   const context={brand:s.identity.brand,className:s.identity.className,year:2026};
   const adapter=createIntermediatePlanningAdapter({context,catalog:source.catalog,state:'ready',error:null,
     finance:{snapshot,active:true,loading:false,error:null},commercial:{distribution:c,loading:false,error:null},
-    projectedReceipts:null,replenishment:d,coverageHorizon:h,now:()=>source.now});
+    projectedReceipts:null,replenishment:d,coverageHorizon:h,now:()=>source.now,cacheRevisionReads:isHybridRecoveryWorkingCopy(s)});
   adapter.captureImmutableOriginal();
   const result=generalScenarioIndicators(s,source,original);
   for(const member of s.inventory.originals.scopes.filter(t=>t.scope.kind!=='general')){
@@ -129,12 +135,55 @@ export function computeScenarioIndicators(s:PlanningScenario,source:ScenarioIndi
   }
   return result;
 }
-/** Same atomic candidate/version; queries never recalculate indicators. */
-export function updateScenarioIndicators(s:PlanningScenario){
-  const state=s.indicators;if(!state)return;
-  const signature=scenarioIndicatorFingerprint(s);
-  if(signature===state.fingerprint)return;
-  if(signature===state.originalFingerprint){state.points=structuredClone(state.originals);state.fingerprint=signature;return;}
+const recoveryIndicatorIndependentActions=new Set<ScenarioAction['kind']>([
+  'set-sales','set-cost','set-margin','set-business-sales','set-business-cost','set-business-margin',
+  'protect','protect-commercial','protect-receipts','set-receipt-budget','set-receipt-assignment','set-receipts-from-financial-days',
+  'restore-cell','restore-cost','restore-operation','undo-last','restore-month','restore-all',
+]);
+/** Known actions may batch; DF inverses synchronise at their input/result checks. Unknown actions fail closed. */
+export const canDeferRecoveryIndicatorAction=(action:ScenarioAction)=>recoveryIndicatorIndependentActions.has(action.kind);
+interface RecoveryIndicatorCalculation { source:object; indicators:object; key:string; pending:boolean; active:boolean; input?:PlanningScenario }
+const recoveryCalculations=new WeakMap<object,RecoveryIndicatorCalculation>();
+const recoveryWork=new WeakMap<object,RecoveryIndicatorCalculation>();
+/** Ephemeral capability, never an archive flag or a financial authorization proof. */
+export function beginRecoveryIndicatorCalculation(s:FrozenPlanningScenario):object {
+  scenarioAssert(canShareHybridFinancialData(s)&&s.inventory&&s.indicators,'recovery-indicators','La recuperación requiere originales Híbridos inmutables.');
+  const token=Object.freeze({});
+  recoveryCalculations.set(token,{source:s.inventory.source,indicators:s.indicators.source,key:s.identity.key,pending:false,active:true});return token;
+}
+export function bindRecoveryIndicatorCalculation(s:PlanningScenario,token:object){
+  const work=recoveryCalculations.get(token);
+  scenarioAssert(work?.active&&work.source===s.inventory?.source&&work.indicators===s.indicators?.source&&work.key===s.identity.key,
+    'recovery-indicators','El cálculo no pertenece al original financiero de la recuperación.');
+  recoveryWork.set(s,work);
+}
+/** Materialise pending indicators before an inverse consumes them or validates its result.
+ * Only a reducer-owned recovery capability can create pending work. A writable reducer
+ * must not be frozen here: the same action still has to record its receipt intent.
+ */
+function materializeRecoveryIndicators(s:PlanningScenario,completed:boolean){
+  const work=recoveryWork.get(s);
+  if(!work?.active||!work.pending)return;
+  scenarioAssert(work.input,'recovery-indicators','Falta el último insumo que cambió los indicadores.');
+  // Preserve the exact version/provenance of the most recent fingerprint change,
+  // including a preceding protection/no-op which did not change the indicators.
+  // Completed replay inputs have no remaining writes. Preserve the deeply frozen
+  // inputs used by the existing revision/financial validation caches. An inverse
+  // barrier runs inside an active reducer and must keep that workspace writable.
+  const input=hybridRecoveryWorkingCopy(completed?freezeScenario(work.input):work.input);
+  calculateEffectiveIndicatorPoints(input);s.indicators!.points=input.indicators!.points;
+  work.pending=false;delete work.input;
+}
+export function ensureCurrentRecoveryIndicators(s:PlanningScenario){materializeRecoveryIndicators(s,false);}
+export function finishRecoveryIndicatorCalculation(s:PlanningScenario,token:object){
+  bindRecoveryIndicatorCalculation(s,token);materializeRecoveryIndicators(s,true);
+}
+export function endRecoveryIndicatorCalculation(token:object){
+  const work=recoveryCalculations.get(token);if(work){work.active=false;work.pending=false;delete work.input;}recoveryCalculations.delete(token);
+}
+/** Existing financial calculation, separated only from the per-operation accounting clock. */
+function calculateEffectiveIndicatorPoints(s:PlanningScenario){
+  const state=s.indicators!;
   const affected=new Set<string>();
   for(const m of s.commerce!.months)for(const g of m.groups){
     const base=s.commerce!.originals.months.find(b=>b.month===m.month)!.groups.find(b=>b.id===g.id)!;
@@ -150,5 +199,17 @@ export function updateScenarioIndicators(s:PlanningScenario){
     if(p.value===null&&p.classification!=='pending-policy')p.classification=base.value===null?'preexisting-pending':'new-dependency-pending';
     return p;
   });
+}
+/** Same atomic candidate/version; queries never recalculate indicators. */
+export function updateScenarioIndicators(s:PlanningScenario){
+  const state=s.indicators;if(!state)return;
+  const signature=scenarioIndicatorFingerprint(s);
+  if(signature===state.fingerprint)return;
+  const work=recoveryWork.get(s),deferred=work?.active===true;
+  if(signature===state.originalFingerprint){
+    state.points=structuredClone(state.originals);state.fingerprint=signature;
+    if(deferred){work.pending=false;delete work.input;}return;
+  }
+  if(deferred){work.pending=true;work.input=s;}else calculateEffectiveIndicatorPoints(s);
   state.fingerprint=signature;state.recalculations++;
 }

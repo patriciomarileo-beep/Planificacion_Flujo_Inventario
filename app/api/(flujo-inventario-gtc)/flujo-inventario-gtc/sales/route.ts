@@ -1,3 +1,4 @@
+import { withHybridFinancialRequest } from '@/lib/compartido/hybrid-financial-load';
 import { NextRequest, NextResponse } from 'next/server';
 import { inventoryReadFailure } from '@/lib/compartido/inventory-read-error';
 import { authorizeGtcRequest } from '@/lib/menus/flujo-inventario-gtc/compartido/access';
@@ -13,7 +14,7 @@ const reader = createVersionedReader(() => createToolboxSalesReader(inventoryBig
 const monthlyCached=createInventoryResponseCache(readInventoryVersions,['toolbox'],150,createInventoryDiskStore('gtc-sales-monthly-origin-v1'));
 const cached = createInventoryResponseCache(readInventoryVersions, ['toolbox'], 150, createInventoryDiskStore('gtc-sales-real-cost-v2'));
 const headers = { 'Cache-Control': 'private, no-store' };
-export async function GET(request: NextRequest) {
+async function readGet(request: NextRequest) {
   const access = await authorizeGtcRequest(request);
   if (!access.user) return NextResponse.json({ error: access.error }, { status: access.status, headers });
   const filters = parseToolboxSalesFilters(request.nextUrl.searchParams);
@@ -34,3 +35,5 @@ export async function GET(request: NextRequest) {
   }
   }, request.nextUrl.searchParams.get('actualizar') === '1');
 }
+
+export async function GET(request: NextRequest) { return withHybridFinancialRequest(request, () => readGet(request)); }

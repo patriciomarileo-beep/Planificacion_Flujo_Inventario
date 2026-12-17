@@ -1,4 +1,5 @@
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
+import { expandHybridScenarioMetadata } from './planning-hybrid-text';
 import { scenarioCommercialResult } from './planning-scenario-commercial-periods';
 import { selectedScenarioInventory } from './planning-scenario-inventory-periods';
 import { selectedScenarioBusinesses } from './planning-scenario-business-periods';
@@ -9,6 +10,8 @@ import { presentIntermediateInventoryNeeds } from './intermediate-planning-needs
 import { scenarioIndicatorInputs } from './planning-scenario-indicators';
 import { intermediateSalesVariation } from './intermediate-sales-variation';
 import { presentIntermediateSalesComparison } from './intermediate-sales-comparison';
+import { hybridFinancialCalendarActive } from './planning-hybrid-financial-calendar';
+import { HYBRID_RECONCILED_RECEIPT_METHOD } from './planning-hybrid-financial-preparation';
 import type { ScenarioAccountingEvaluation } from './planning-scenario-financial-model';
 import type { ScenarioReadonly } from './planning-scenario-model';
 import type { FrozenPlanningScenario, ScenarioScope, PlanningScenario } from './planning-scenario-model';
@@ -32,8 +35,10 @@ export function planningRuntimeChartMonths(calendar:readonly PlanningChartMonth[
 export const planningRuntimeScope=(scope:GtcHistoryFilters):ScenarioScope=>scope.gender===GTC_ALL?{kind:'general'}
   :scope.type===GTC_ALL?{kind:'gender',gender:JSON.parse(scope.gender)}:{kind:'type',gender:JSON.parse(scope.gender),type:JSON.parse(scope.type)};
 /** Map calculated contracts into the existing rows, without calculating any financial ratio or allocation. */
-export function effectivePlanningRuntimeRows(s:FrozenPlanningScenario,scope:ScenarioScope,rows:MonthlyGridRow[],accounting?:readonly ScenarioReadonly<ScenarioAccountingEvaluation>[]):MonthlyGridRow[]{
-  if(!s.version)return rows;
+export function effectivePlanningRuntimeRows(s:FrozenPlanningScenario,scope:ScenarioScope,rows:MonthlyGridRow[],accounting?:readonly ScenarioReadonly<ScenarioAccountingEvaluation>[],indicatorPoints?:ReadonlyMap<string,NonNullable<FrozenPlanningScenario['indicators']>['points'][number]>,resolveMetadata=true):MonthlyGridRow[]{
+  const dynamicGeneral=scope.kind==='general'&&hybridFinancialCalendarActive(s.inventory?.source.hybridFinancialPreparation);
+  if(!s.version&&!dynamicGeneral)return resolveMetadata?expandHybridScenarioMetadata(s,rows):rows;
+  const present=(value:MonthlyGridRow[])=>resolveMetadata?expandHybridScenarioMetadata(s,value):value;
   const scopeId=scope.kind==='general'?'general':JSON.stringify([scope.gender,scope.kind==='type'?scope.type:null]);
   const currentFlow=s.inventory!.scopes.find(p=>p.id===scopeId)!;
   const originalFlow=s.inventory!.originals.scopes.find(p=>p.id===scopeId)!;
@@ -50,9 +55,10 @@ export function effectivePlanningRuntimeRows(s:FrozenPlanningScenario,scope:Scen
       if(value===originalValue&&v.partial===b.original.partial)return old;
       return {...old,value,provenance:v.provenance,availability:value===null?'not-connected':v.partial?'partial':'provisional',warning:v.reason??b.warning??undefined};
     }
-    const indicator=s.indicators?.points.find(p=>p.key===indicatorKey(scope,id as ScenarioIndicatorId,period));
+    const indicator=indicatorPoints?indicatorPoints.get(indicatorKey(scope,id as ScenarioIndicatorId,period)):s.indicators?.points.find(p=>p.key===indicatorKey(scope,id as ScenarioIndicatorId,period));
     if(indicator)return {...old,...indicator.cell};
     if(id==='accounting-margin'&&scope.kind==='general'){
+      if(!s.version)return old;
       const p=accounting?.find(p=>JSON.stringify(p.period)===JSON.stringify(period));
       return {...old,value:p?.percent??null,provenance:p?.provenance??'Referencia contable efectiva pendiente.',availability:p?.percent==null?'not-connected':'provisional',warning:p?.reason??undefined};
     }
@@ -68,20 +74,26 @@ export function effectivePlanningRuntimeRows(s:FrozenPlanningScenario,scope:Scen
       const flow=selectedScenarioInventory(s,scope,period);const field=id as 'opening'|'receipts'|'adjustments'|'closing';
       const months=period.kind==='month'?[period.month]:Array.from({length:period.period==='year'?12:6},(_,i)=>i+1+(period.period===2?6:0));
       const dependencies=field==='opening'?[months[0]]:field==='closing'?[months.at(-1)!]:months;
-      if(dependencies.every(month=>unchangedFlow(month,field)))return old;
-      if('effective'in flow){const v=flow.effective!;return {...old,value:v[field],provenance:v.provenance,availability:v[field]===null?'not-connected':v.availability==='infeasible'?'invalid':v.partial?'partial':'provisional',negative:field==='closing'&&v[field]!==null&&v[field]!<0};}
-      const v=flow.fields[field];return {...old,value:v.value,provenance:v.description,availability:v.value===null?'not-connected':v.partial?'partial':'provisional'};
+      const estimated=dynamicGeneral&&(field==='receipts'||field==='adjustments')&&s.inventory!.source.hybridFinancialPreparation!
+        .scopes.find(p=>p.scope.kind==='general')!.months.some(p=>months.includes(p.month)
+          &&p.effectiveReceipts.estimationMethod===HYBRID_RECONCILED_RECEIPT_METHOD);
+      const value='effective'in flow?flow.effective![field]:flow.fields[field].value;
+      if(!estimated&&dependencies.every(month=>unchangedFlow(month,field))&&(!dynamicGeneral||old.value===value))return old;
+      if('effective'in flow){const v=flow.effective!;return {...old,value:v[field],provenance:v.provenance,
+        ...(dynamicGeneral?{tooltipExplanation:v.provenance}:{}),availability:v[field]===null?'not-connected':v.availability==='infeasible'?'invalid':v.partial||estimated?'partial':'provisional',negative:field==='closing'&&v[field]!==null&&v[field]!<0};}
+      const v=flow.fields[field];return {...old,value:v.value,provenance:v.description,
+        ...(estimated?{tooltipExplanation:v.description}:{}),availability:v.value===null?'not-connected':v.partial?'partial':'provisional'};
     }
     return old;
   };
-  return rows.map(r=>{
+  return present(rows.map(r=>{
     const convert=(cells:typeof r.cells,business?:string|null)=>cells.map((c,i)=>cell(r.id,{kind:'month',month:i+1},c.kind==='value'?c:{kind:'value',value:c.props.exactValue??null,provenance:c.props.origin},business));
     const periods=(row:Pick<MonthlyGridRow,'periodCells'|'semester'>,business?:string|null)=>Object.fromEntries(([1,2,'year'] as const).map(p=>{
       const existing=row.periodCells?.[p];const fallback=p==='year'?calculateAnnual(row.semester):calculateSemester(row.semester,p);
       return [p,cell(r.id,{kind:'period',period:p},existing??{kind:'value',value:fallback.value,provenance:fallback.description},business)];
     }));
     return {...r,cells:convert(r.cells),periodCells:periods(r),breakdown:r.breakdown?.map(b=>({...b,cells:convert(b.cells,b.business?.originalName??b.label),periodCells:periods(b,b.business?.originalName??b.label)}))};
-  });
+  }));
 }
 export function effectivePlanningRuntimeView(s:FrozenPlanningScenario,original:IntermediateScopePresentation):IntermediateScopePresentation {
   if(!s.version)return original;
@@ -102,13 +114,13 @@ export function effectivePlanningRuntimeView(s:FrozenPlanningScenario,original:I
     const mutable=s as PlanningScenario;
     inputs??=scenarioIndicatorInputs(mutable,mutable.indicators!.source,false);
     const targets=intermediateInventoryTargets(mutable.inventory!.source.snapshot,inputs.c,inputs.d,original.scope,undefined,s.indicators!.source.now);
-    return presentIntermediateInventoryNeeds(targets,inputs.d,original.scope,period,original.inventoryNeeds(period).universe.selectedIds);
+    return expandHybridScenarioMetadata(s,presentIntermediateInventoryNeeds(targets,inputs.d,original.scope,period,original.inventoryNeeds(period).universe.selectedIds));
   },salesComparison(period){
     const mutable=s as PlanningScenario;
     inputs??=scenarioIndicatorInputs(mutable,mutable.indicators!.source,false);
     const comparison=intermediateSalesVariation(rows,original.scope,mutable.inventory!.source.snapshot,inputs.c,s.indicators!.source.now);
     const reference=original.salesComparison(period).referenceSource;
-    return presentIntermediateSalesComparison({scope:original.scope,period,visible:indicator('sales',period),percentage:indicator('variation',period),
-      comparison,referenceSource:reference,revision:JSON.stringify([s.identity.key,s.version])});
+    return expandHybridScenarioMetadata(s,presentIntermediateSalesComparison({scope:original.scope,period,visible:indicator('sales',period),percentage:indicator('variation',period),
+      comparison,referenceSource:reference,revision:JSON.stringify([s.identity.key,s.version])}));
   }};
 }

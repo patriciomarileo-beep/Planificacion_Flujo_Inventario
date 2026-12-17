@@ -11,7 +11,7 @@ const tables=new WeakMap<object,{ids:WeakMap<object,number>;objects:object[];str
 function sourceTable(original:FrozenPlanningScenario){
   let table=tables.get(original);
   if(table)return table;
-  if(!original.tbx||!deeplyImmutableFinancialData(original))throw Error('Original TBX inmutable requerido.');
+  if(!(original.tbx||original.inventory?.source.hybridFinancialPreparation?.identity.model==='hybrid')||!deeplyImmutableFinancialData(original))throw Error('Original financiero inmutable requerido.');
   table={ids:new WeakMap(),objects:[],strings:[],stringIds:new Map()};
   const visit=(value:unknown)=>{
     if(typeof value==='string'&&value.length>64&&!table!.stringIds.has(value)){table!.stringIds.set(value,table!.strings.length);table!.strings.push(value);}

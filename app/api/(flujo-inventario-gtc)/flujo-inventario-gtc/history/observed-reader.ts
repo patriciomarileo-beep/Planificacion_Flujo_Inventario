@@ -47,15 +47,19 @@ export function buildObservedPlanningSnapshot(data:SegmentReconstructionData,che
   const sources=Object.fromEntries(OBSERVED_PLANNING_SOURCES.map(k=>[k,data.sources[k]]));
   const snapshot:ObservedPlanningSnapshot={schemaVersion:1,kind:'observed-inventory-planning-2026',source:'bigquery',method:OBSERVED_PLANNING_METHOD,brand:data.brand,className:data.className,year:2026,
     revision:observedPlanningRevision(sources),sources,fetchedAt:data.fetchedAt,checkedAt:new Date(checkedAt).toISOString(),expiresAt:new Date(checkedAt+TTL).toISOString(),
-    study:{input:study.input,reconstruction:study.reconstruction,coverage:study.coverage,technical:study.technical,validation:study.validation,financialDiagnostics:study.financialDiagnostics,stockContrasts:study.stockContrasts},
+    study:{input:study.input,reconstruction:study.reconstruction,coverage:study.coverage,technical:study.technical,validation:study.validation,financialDiagnostics:study.financialDiagnostics,stockContrasts:study.stockContrasts,
+      financialQuantization:study.input.months.map(m=>({month:m.month,
+        collections:data.financial.filter(r=>r.year===data.year&&r.month===m.month).map(r=>({collection:r.collection,
+          opening:r.opening===null?null:String(r.opening),closing:r.closing===null?null:String(r.closing),
+          receipts:r.receipts===null?null:String(r.receipts),adjustments:r.adjustments===null?null:String(r.adjustments),cost:r.cost===null?null:String(r.cost)}))}))},
     commercialReference:{table:data.sources.commercial.table,version:data.sources.commercial.version,scope:'all-collections-all-gt',
       rows:data.commercial.filter(r=>r.year===2024||r.year===2025),auditedPeriods:study.coverage.audit.periods.map(p=>({year:p.year,month:p.month,state:p.state}))},
     commercial:data.commercial.filter(r=>r.year===2026),commercialBusinesses:(data.commercialBusinesses??[]).filter(r=>r.year===2026)};
   return validateObservedPlanningSnapshot(snapshot,data,checkedAt);
 }
 export function createObservedInventoryReader(client:Pick<BigQuery,'dataset'|'createQueryJob'>,location:string,now=Date.now,
-  reuse?:(filters:GtcHistoryFilters,sources:Record<string,SegmentSource>)=>SegmentReconstructionData|null) {
-  const cache=new Map<string,{snapshot:ObservedPlanningSnapshot;checked:number}>(),pending=new Map<string,Promise<ObservedPlanningSnapshot>>();
+  reuse?:(filters:GtcHistoryFilters,sources:Record<string,SegmentSource>)=>SegmentReconstructionData|null,selective:()=>boolean=()=>false) {
+  const cache=new Map<string,{snapshot:ObservedPlanningSnapshot;checked:number;data?:SegmentReconstructionData}>(),pending=new Map<string,Promise<ObservedPlanningSnapshot>>();
   async function versions():Promise<Record<string,SegmentSource>> {
     const result=await Promise.all(OBSERVED_INVENTORY_READS.map(async spec=>{
       const [m]=await client.dataset('silver',{projectId:'forus-analitica-test-datalake'}).table('ft_cl_planificacion_'+spec.table).getMetadata();
@@ -81,7 +85,10 @@ export function createObservedInventoryReader(client:Pick<BigQuery,'dataset'|'cr
       if(reused)data={...reused,sources:Object.fromEntries(OBSERVED_PLANNING_SOURCES.map(k=>[k,{...reused.sources[k],...before[k]}])),commercialBusinesses:reused.commercialBusinesses,receipts:[],toolbox:[],plan:[],errors:{}};
       else {
         // All dry runs finish BEFORE any data job; one over-budget source blocks the whole new read.
-        const jobs=await Promise.all(OBSERVED_INVENTORY_READS.map(async spec=>{
+        const prior=selective()&&!refresh?held?.data:undefined;
+        const missing=OBSERVED_INVENTORY_READS.filter(spec=>!prior||prior.sources[spec.key]?.version!==before[spec.key].version);
+        for(const spec of OBSERVED_INVENTORY_READS)if(!missing.includes(spec)&&prior)before[spec.key]={...prior.sources[spec.key],...before[spec.key]};
+        const jobs=await Promise.all(missing.map(async spec=>{
           const options={query:spec.query,params:{brand:filters.brand,className:filters.className,year:2026,previousYear:2025,firstYear:2024},location,maximumBytesBilled:String(spec.limit),jobTimeoutMs:30_000};
           const [dry]=await client.createQueryJob({...options,dryRun:true});const estimated=Number(dry.metadata.statistics?.totalBytesProcessed);
           if(!Number.isFinite(estimated)||estimated>spec.limit)throw new ObservedInventoryBudgetError(spec.key,spec.table,spec.limit,estimated);
@@ -95,13 +102,13 @@ export function createObservedInventoryReader(client:Pick<BigQuery,'dataset'|'cr
         const after=await versions();if(observedPlanningRevision(before)!==observedPlanningRevision(after))throw new GtcHistoryReadError('Las fuentes cambiaron durante la lectura. Reintenta para no mezclar versiones.',503);
         const commercial=(rows:Raw[]):SegmentCommercial[]=>rows.map(r=>({...('business' in r?{business:text(r.business)}:{}),year:Number(r.year),month:Number(r.month),collection:text(r.collection),gender:text(r.gender),type:text(r.type),sales:num(r.sales),cost:num(r.cost),units:num(r.units),records:Number(r.records),invalidSales:Number(r.invalidSales),invalidCost:Number(r.invalidCost),invalidUnits:Number(r.invalidUnits)}));
         data={source:'bigquery',kind:'reconstruction-2026',schemaVersion:2,brand:filters.brand,className:filters.className,year:2026,sources:before,errors:{},fetchedAt:new Date(now()).toISOString(),expiresAt:new Date(now()+TTL).toISOString(),
-          commercial:commercial(raw.commercial),commercialBusinesses:commercial(raw.commercialBusiness),
-          financial:raw.financial.map(r=>({year:Number(r.year),month:Number(r.month),collection:text(r.collection),opening:num(r.opening),closing:num(r.closing),receipts:num(r.receipts),cost:num(r.cost),adjustments:num(r.adjustments),sales:num(r.sales)})),
-          original:raw.original.map(r=>({year:Number(r.year),month:Number(r.month),collection:text(r.collection),closing:num(r.closing),records:Number(r.records),invalid:Number(r.invalid),invalidDates:Number(r.invalidDates),dates:Array.isArray(r.dates)?r.dates.map(stamp):[]})),receipts:[],toolbox:[],plan:[]};
+          commercial:raw.commercial?commercial(raw.commercial):prior!.commercial,commercialBusinesses:raw.commercialBusiness?commercial(raw.commercialBusiness):prior!.commercialBusinesses,
+          financial:raw.financial?raw.financial.map(r=>({year:Number(r.year),month:Number(r.month),collection:text(r.collection),opening:num(r.opening),closing:num(r.closing),receipts:num(r.receipts),cost:num(r.cost),adjustments:num(r.adjustments),sales:num(r.sales)})):prior!.financial,
+          original:raw.original?raw.original.map(r=>({year:Number(r.year),month:Number(r.month),collection:text(r.collection),closing:num(r.closing),records:Number(r.records),invalid:Number(r.invalid),invalidDates:Number(r.invalidDates),dates:Array.isArray(r.dates)?r.dates.map(stamp):[]})):prior!.original,receipts:[],toolbox:[],plan:[]};
       }
       const snapshot=validateObservedPlanningSnapshot(buildObservedPlanningSnapshot(data,now()),filters,now());
-      if(cache.size>=20)cache.delete(cache.keys().next().value!);cache.set(key,{snapshot,checked:now()});return structuredClone(snapshot);
+      if(cache.size>=20)cache.delete(cache.keys().next().value!);cache.set(key,{snapshot,checked:now(),...(selective()?{data}:{})});return structuredClone(snapshot);
     })();pending.set(key,task);
-    try{return await task;}catch(error){cache.delete(key);throw error;}finally{pending.delete(key);}
+    try{return await task;}catch(error){if(selective()){const held=cache.get(key);if(held)held.checked=0;}else cache.delete(key);throw error;}finally{pending.delete(key);}
   };
 }

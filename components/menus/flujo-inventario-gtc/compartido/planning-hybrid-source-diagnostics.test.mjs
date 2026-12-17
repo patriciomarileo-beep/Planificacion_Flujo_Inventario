@@ -13,9 +13,19 @@ test('identical hybrid originals and renewed leases remain compatible without di
  const n=incoming();n.snapshot.checkedAt=new Date(f.now+1000).toISOString();n.snapshot.expiresAt=new Date(f.now+301000).toISOString();let warned=false;
  assert.equal(currentRuntimeOriginalsMatch(entry,n,f.now+1000,()=>warned=true),true);assert.equal(warned,false);
 });
-test('hybrid diagnostics identify a changed acquisition field, without approving or logging its value',()=>{
+test('hybrid diagnostics accept acquisition-only renewal without reporting a financial conflict',()=>{
  const n=incoming();n.snapshot.fetchedAt='2026-01-01T00:00:00Z';let paths;
- assert.equal(currentRuntimeOriginalsMatch(entry,n,f.now,p=>paths=p),false);assert.deepEqual(paths,['snapshot','snapshot.fetchedAt']);assert(!JSON.stringify(paths).includes('2026'));
+ assert.equal(currentRuntimeOriginalsMatch(entry,n,f.now,p=>paths=p),true);assert.equal(paths,undefined);
+});
+test('hybrid diagnostics preserve the financial audit cut and never disclose its value',()=>{
+ const n=incoming();n.snapshot.study.coverage.audit.periods[0].year=2023;let paths;
+ assert.equal(currentRuntimeOriginalsMatch(entry,n,f.now,p=>paths=p),false);
+ assert.deepEqual(paths,['snapshot','snapshot.study.coverage.audit.periods.0.year']);assert(!JSON.stringify(paths).includes('2026'));
+});
+test('hybrid cannot accept invalid acquisition evidence even when it is excluded from the signature',()=>{
+ for(const value of ['not-a-date',new Date(f.now+60001).toISOString()]){
+  const n=incoming();n.snapshot.fetchedAt=value;assert.equal(currentRuntimeOriginalsMatch(entry,n,f.now),false);
+ }
 });
 test('hybrid diagnostics identify a changed direct original precisely and retain rejection with the same revision',()=>{
  const n=incoming();n.snapshot.hybridStocks.source.table.rows[0].STOCK_COST='123456789';let paths;

@@ -2,6 +2,7 @@ import { calculatePlanningCoverageDays, PLANNING_COVERAGE_DAYS_FORMULA } from '.
 import { selectV2CommercialMonths } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import { generalHistoricalRatios } from './general-historical-ratios';
+import { hybridFinancialCalendarActive, hybridGeneralStocks } from './planning-hybrid-financial-calendar';
 import { coverageBudgetMonths, auxiliaryCoverageCosts } from './coverage-cost-horizon';
 import { HISTORICAL_MEAN_RECEIPT_METHOD } from './general-receipt-forecast';
 import { intermediateInventoryTargets } from './intermediate-inventory-target';
@@ -28,6 +29,25 @@ export function generalCoverageDays(input: HistoricalRatioInputs, historical = g
   const budget = coverageBudgetMonths(scope, c?.cacheVersion, input.budget ?? null);
   const decisions = c && c.source === 'bigquery' && c.table === 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_CONSOLIDADA_TOOLBOX_CL'
     && c.brand === scope.brand && c.className === scope.className && c.year === scope.year ? selectV2CommercialMonths(c, scope) : [];
+  if (hybridFinancialCalendarActive(input.hybridFinancialPreparation)) {
+    const stocks = hybridGeneralStocks(input);
+    const costs = Array.from({ length: 12 }, (_, i) => {
+      const month = i + 1, own = rows.filter(r => r.year === scope.year && r.month === month), r = own[0];
+      const selected = decisions.filter(d => d.month === month), d = selected[0];
+      return { year: scope.year, month, closing: stocks?.find(p => p.month === month)?.closing ?? null,
+        cost: own.length === 1 && selected.length === 1 && d.status === 'available'
+          && finite(r.cost) && finite(d.cost) && near(r.cost, d.cost) ? r.cost : null };
+    });
+    const horizon = [...costs, ...budget.months.map(p => ({ year: p.year, month: p.month, closing: null, cost: p.cost }))];
+    return costs.map(p => {
+      const indicator = calculatePlanningCoverageDays(horizon, scope.year, p.month);
+      return { month: p.month, indicator: { ...indicator, description: indicator.description
+        + ' Corte independiente del Modelo híbrido. Stock publicado condicionado hasta '
+        + input.hybridFinancialPreparation!.effectiveGeneralAnchorMonth + '/' + scope.year
+        + '; continuidad posterior estimada con el motor y presupuesto M2 existentes. Los ingresos históricos desconocidos no invalidan un cierre publicado compatible. '
+        + budget.provenance + ' ' + budget.reason } };
+    });
+  }
   const unique = (month: number) => { const a = rows.filter(r => r.year === scope.year && r.month === month); return a.length === 1 ? a[0] : null; };
   const september = history.filter(r => r.year === 2026 && r.month === 9 && r.source === 'bigquery' && r.quality === 'observed');
   const e = september[0]?.daysEvidence;

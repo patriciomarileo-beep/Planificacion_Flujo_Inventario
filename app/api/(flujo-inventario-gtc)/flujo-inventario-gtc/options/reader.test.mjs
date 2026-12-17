@@ -29,7 +29,7 @@ function fixture() {
       }];
     },
   };
-  return { state, read: createGtcCatalogReader(client, 'us-east4', () => state.now) };
+  return { state, client, read: createGtcCatalogReader(client, 'us-east4', () => state.now) };
 }
 test('reader verifies schema, dry-runs one brand catalog and returns actual tuples with years', async () => {
   const { state, read } = fixture();
@@ -93,4 +93,12 @@ test('GET propagates explicit cost failures and has no write handler', async () 
   const source = readFileSync(new URL('./route.ts', import.meta.url), 'utf8');
   assert.match(source, /authorizeGtcRequest/); assert.match(source, /export async function GET/);
   assert.doesNotMatch(source, /export.*(POST|PUT|PATCH|DELETE)/);
+});
+
+
+test('Hybrid renews unchanged classification metadata after TTL without a financial query',async()=>{
+ const f=fixture(),read=createGtcCatalogReader(f.client,'us-east4',()=>f.state.now,()=>true);
+ const first=await read('TEST');f.state.now+=GTC_CACHE_MS+1;
+ const renewed=await read('TEST');assert.equal(f.state.calls.length,2);
+ assert.equal(renewed.fetchedAt,first.fetchedAt);assert.notEqual(renewed.expiresAt,first.expiresAt);
 });

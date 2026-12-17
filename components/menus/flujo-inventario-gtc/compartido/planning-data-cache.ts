@@ -1,6 +1,6 @@
 import { CURRENT_PLANNING_MODEL, planningModelIdentity, assertCurrentPlanningReader, usesCurrentPlanningSources } from './planning-data-model';
 import type { PlanningModelIdentity } from './planning-data-model';
-import { readOnlyFetch } from './read-only-request';
+import { readOnlyFetch, planningModelFetcher, planningFinancialAccessDenied } from './read-only-request';
 
 type Source = 'history' | 'toolbox';
 type Versions = Partial<Record<Source, string>>;
@@ -40,7 +40,7 @@ export function createPlanningOriginalResponses(fetcher:typeof fetch=readOnlyFet
     let request=pending.get(requestUrl);
     if(!request){
       request=(async()=>{
-        const response=await fetcher(requestUrl,{cache:'no-store'}),body=await response.json() as CachedBody;
+        const response=await planningModelFetcher(fetcher,identity.model)(requestUrl,{cache:'no-store'}),body=await response.json() as CachedBody;
         if(response.ok&&body.source==='bigquery'&&typeof body.cacheVersion==='string'){
           try {
             const originalKey=versionKey(key,JSON.parse(body.cacheVersion) as Versions);
@@ -61,6 +61,7 @@ type OriginalResponses=ReturnType<typeof createPlanningOriginalResponses>;
 
 export function createPlanningDataCache(fetcher: typeof fetch = readOnlyFetch,scope:PlanningModelIdentity=CURRENT_PLANNING_MODEL,originals?:OriginalResponses) {
   const identity=planningModelIdentity(scope);
+  fetcher=planningModelFetcher(fetcher,identity.model);
   const entries = new Map<string, Entry>();
   const unverified = new Set<Source>();
   const listeners = new Set<() => void>();
@@ -106,7 +107,7 @@ export function createPlanningDataCache(fetcher: typeof fetch = readOnlyFetch,sc
         const original=originals?await originals.read(requestUrl,identity,versions,force):null;
         const response = original??await fetcher(requestUrl, { cache: 'no-store' });
         const body = original?original.body:await (response as Response).json() as CachedBody;
-        if (response.status === 401 || response.status === 403) authFailure();
+        if (planningFinancialAccessDenied(identity.model,response.status,body.code)) authFailure();
         if (!response.ok) throw new Error(body.error || 'No se pudieron leer los datos de planificación.');
         if (generation !== signature(key)) continue; // A late response must not restore an invalidated version.
         if (body.source !== 'bigquery') throw new Error('Origen de datos de planificación inválido.');

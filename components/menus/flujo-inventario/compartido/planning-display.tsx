@@ -8,12 +8,19 @@ import styles from './flujo-inventario.module.css';
 interface PlanningDisplaySettings {
   moneyDecimals: MoneyDecimals;
   setMoneyDecimals: (decimals: MoneyDecimals) => void;
+  missingAsZero: boolean;
 }
 const PlanningDisplayContext = createContext<PlanningDisplaySettings | null>(null);
 
 export function PlanningDisplayProvider({ children }: { children: ReactNode }) {
   const [moneyDecimals, setMoneyDecimals] = useState<MoneyDecimals>(0);
-  const settings = useMemo(() => ({ moneyDecimals, setMoneyDecimals }), [moneyDecimals]);
+  const settings = useMemo(() => ({ moneyDecimals, setMoneyDecimals, missingAsZero: true }), [moneyDecimals]);
+  return <PlanningDisplayContext.Provider value={settings}>{children}</PlanningDisplayContext.Provider>;
+}
+// Keep the shared decimal preference; only this view changes missing-data presentation.
+export function PlanningPendingDataProvider({ children }: { children: ReactNode }) {
+  const display = usePlanningDisplay();
+  const settings = useMemo(() => ({ ...display, missingAsZero: false }), [display]);
   return <PlanningDisplayContext.Provider value={settings}>{children}</PlanningDisplayContext.Provider>;
 }
 export function usePlanningDisplay(): PlanningDisplaySettings {

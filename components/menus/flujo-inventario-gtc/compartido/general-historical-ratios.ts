@@ -5,6 +5,7 @@ import type { InventoryBudget } from '../../../../lib/menus/flujo-inventario/com
 import type { ToolboxSalesResponse } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
 import type { InventoryMonth } from './demo-data';
 import type { CalendarScenarioMonth } from './scenario-year';
+import type { HybridFinancialPreparation } from './planning-hybrid-financial-preparation';
 
 export const HISTORICAL_RATIO_YEAR = 2026;
 export const HISTORICAL_RATIO_LAST_MONTH = 9;
@@ -31,6 +32,7 @@ function revision(v?: string | null): string | null {
 }
 export interface HistoricalRatioScope { brand: string; className: string; year: number }
 export interface HistoricalRatioInputs {
+  hybridFinancialPreparation?: HybridFinancialPreparation;
   scope?: HistoricalRatioScope; rows: readonly CalendarScenarioMonth[]; history: readonly InventoryMonth[];
   commercial?: ToolboxSalesResponse | null; budget?: (InventoryBudget & { cacheVersion?: string | null }) | null;
   accounting?: AccountingMarginResponse | null; accountingError?: string | null;

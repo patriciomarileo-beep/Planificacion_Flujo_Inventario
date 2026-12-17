@@ -1,4 +1,4 @@
-import { canAccessBrand } from '@/lib/compartido/company-policy';
+import { canAccessBrand, canEditCompanyData } from '@/lib/compartido/company-policy';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { SESSION_COOKIE_NAME } from '@/lib/compartido/auth';
@@ -67,6 +67,7 @@ export async function POST(request: NextRequest) {
   if (!email) {
     return NextResponse.json({ error: access.error }, { status: access.status, headers: { 'Cache-Control': 'private, no-store' } });
   }
+  if (!canEditCompanyData(access.user!)) return NextResponse.json({ error: 'Tu rol solo permite consultar datos.' }, { status: 403, headers: { 'Cache-Control': 'private, no-store' } });
 
   const body = await request.json().catch(() => null) as {
     filters?: DashboardFilters;

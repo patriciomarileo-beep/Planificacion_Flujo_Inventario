@@ -8,6 +8,7 @@ import type { HistoricalMeanReceiptProjection } from './general-receipt-forecast
 import type { ProjectionContext, SimulationInputs, ScenarioMonth } from './projection-model';
 import type { ScenarioScope } from './planning-scenario-model';
 import type { MonthlyValueCell } from './monthly-planning-grid';
+import type { HybridFinancialPreparation } from './planning-hybrid-financial-preparation';
 
 export type ScenarioInventoryField = 'opening' | 'receipts' | 'adjustments' | 'cost' | 'closing';
 export interface ScenarioInventoryPoint {
@@ -29,6 +30,8 @@ export interface ScenarioInventoryPoint {
 }
 export interface ScenarioInventoryScope { id: string; scope: ScenarioScope; months: ScenarioInventoryPoint[] }
 export interface ScenarioInventorySource {
+  /** Hybrid stages 1–2: independent evidence and unpublished stock-anchor candidate. */
+  hybridFinancialPreparation?: HybridFinancialPreparation;
   snapshot: ObservedPlanningSnapshot;
   anchor: ReceiptScenarioAnchor;
   history: InventoryMonth[];

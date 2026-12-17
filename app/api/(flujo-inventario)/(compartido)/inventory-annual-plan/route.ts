@@ -1,4 +1,4 @@
-import { canAccessBrand } from '@/lib/compartido/company-policy';
+import { canAccessBrand, canEditCompanyData } from '@/lib/compartido/company-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE_NAME } from '@/lib/compartido/auth';
 import { getSessionAccess } from '@/lib/compartido/auth-service';
@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const access = await getSessionAccess(request.cookies.get(SESSION_COOKIE_NAME)?.value);
   if (!access.user) return NextResponse.json({ error: access.error }, { status: access.status, headers });
+  if (!canEditCompanyData(access.user)) return NextResponse.json({ error: 'Tu rol solo permite consultar datos.' }, { status: 403, headers });
   if (request.headers.get('origin') && request.headers.get('origin') !== applicationOrigin()) {
     return NextResponse.json({ error: 'Origen de solicitud inválido.' }, { status: 403, headers });
   }

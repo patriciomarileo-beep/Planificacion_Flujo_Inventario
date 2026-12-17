@@ -1,0 +1,18 @@
+// Generated isolated build only. All SQL and write capabilities are denied.
+import captured from './metadata.json';
+// Load the pinned real SDK and construct its client so the benchmark includes its resident footprint.
+import { BigQuery as ActualBigQuery } from '@google-cloud/bigquery/build/src/index.js';
+export class BigQuery extends ActualBigQuery {
+  dataset(name: string, options: { projectId?: string } = {}): ReturnType<ActualBigQuery['dataset']> {
+    const project = options.projectId ?? this.projectId;
+    return { table(id: string) { return { async getMetadata() {
+      const metadata = captured.tables.find(m => m.table === [project, name, id].join('.'));
+      if (!metadata) throw Error('Metadata outside the isolated capture');
+      return [{ ...metadata, schema: { fields: metadata.fields } }];
+    } }; } } as unknown as ReturnType<ActualBigQuery['dataset']>;
+  }
+  createQueryJob(): never { throw Error('Actual BigQuery query forbidden in certification'); }
+  createJob(): never { throw Error('Actual BigQuery write forbidden in certification'); }
+  query(): never { throw Error('Actual BigQuery query forbidden in certification'); }
+  request(): never { throw Error('Actual BigQuery request forbidden in certification'); }
+}

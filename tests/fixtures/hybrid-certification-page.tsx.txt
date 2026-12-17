@@ -1,0 +1,15 @@
+// Generated isolated build only. Normal application routes and production mode flags stay unchanged.
+import { headers } from 'next/headers';
+import { notFound } from 'next/navigation';
+import { createHash } from 'node:crypto';
+import { DashboardShell } from '@/components/compartido/dashboard-shell';
+import { accessScope } from '@/lib/compartido/company-policy';
+import config from '@/__cert/config.json';
+export default async function CertificationPage() {
+  const h = await headers();
+  if (!process.env.HYBRID_CERT_TOKEN || h.get('x-hybrid-cert-token') !== process.env.HYBRID_CERT_TOKEN) notFound();
+  const user = { email: 'isolated-certification@forus.cl', personId: 'isolated-certification-only', role: 'ADMINISTRADOR' as const, allowedBrands: [config.context.brand] };
+  const scope = accessScope(user);
+  return <><p>Certificación aislada — captura preservada; autorización y almacenamiento simulados; sin BigQuery real.</p><DashboardShell localMerrell={true} localContext={config.context}
+    email={user.email} role={user.role} permissionScope={scope} scenarioPermissionScope={createHash('sha256').update(scope).digest('hex')} /></>;
+}

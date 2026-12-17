@@ -271,7 +271,7 @@ test('calendar months without REAL use the sourced margin and provenance even be
 
 test('the monthly sheet uses YEARFR for estimated margin in an earlier month with no REAL, keeping the margin of actual months',()=>{
   const response={year:2026,scenarios:[
-    {scenario:'2026E',months:[{month:1,realRecords:1,totalSales:100,cost:-60},
+    {scenario:'2026E',months:[{month:1,realRecords:1,sales:100,realCost:-60,totalSales:100,cost:-60},
       {month:2,realRecords:0,totalSales:100,cost:-99}]},
     {scenario:'2026_E',months:[{month:2,totalSales:100,cost:-90}]},
     {scenario:'2026FR',executionDate:'2026-11-18',months:[{month:2,totalSales:200,cost:-100}]},

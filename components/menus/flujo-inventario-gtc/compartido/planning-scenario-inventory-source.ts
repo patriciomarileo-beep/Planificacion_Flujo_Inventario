@@ -1,3 +1,5 @@
+import { quantizeObservedFinancialControl } from './inventory-source-quantization';
+import { hybridInventoryOriginalContent } from './planning-hybrid-original-content';
 import { inventoryMoney, inventoryUnits, quantizeInventorySource } from './inventory-distribution-money';
 import type { ToolboxSalesResponse } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales';
 import type { JointCommercialDistribution } from './intermediate-commercial-distribution';
@@ -9,6 +11,8 @@ import { scenarioYearMonths } from './scenario-year';
 import { simulateJointReplenishment } from './intermediate-replenishment';
 import { validateObservedPlanningSnapshot } from './observed-inventory-planning';
 import { v2CommercialValues } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
+import { prepareHybridFinancialAvailability } from './planning-hybrid-financial-preparation';
+import { activateHybridGeneralCalendar } from './planning-hybrid-financial-calendar';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import { freezeScenario, scenarioAssert, scenarioCanonical } from './planning-scenario-model';
 import { checkInventoryContinuity, checkInventoryIdentity, inventoryScopes, inventoryCostFingerprint, INVENTORY_FIELDS } from './planning-scenario-inventory';
@@ -50,7 +54,8 @@ export async function attachPlanningScenarioInventory(original:FrozenPlanningSce
     scenarioAssert(matches.length<=1,'inventory-history-duplicate','Mes general original duplicado.');
     const row=matches[0];if(!row)continue;
     for(const [field,published] of [['opening',m.publishedOpening],['closing',m.publishedClosing],['receipts',m.receipts]] as const)
-      if(published!==null)scenarioAssert(inventoryUnits(quantizeInventorySource(row[field],9).value,9)===inventoryUnits(published,9),
+      if(published!==null)scenarioAssert(inventoryUnits((snapshot.hybridReceipts?quantizeObservedFinancialControl(snapshot.hybridReceipts.base.study.input,
+        snapshot.hybridReceipts.base.study.financialQuantization,m.month,field,row[field]):quantizeInventorySource(row[field],9)).value,9)===inventoryUnits(published,9),
         'inventory-history-context','El histórico general no conserva los saldos originales del mismo contexto financiero.');
   }
   const forecast=historicalMeanReceiptProjection(context,history,{ready:true,historyVersion:input.historyVersion,sourceModifiedAt:input.sourceModifiedAt});
@@ -66,7 +71,7 @@ export async function attachPlanningScenarioInventory(original:FrozenPlanningSce
   const generalInputs:SimulationInputs={originalSourcesOnly:true,startAfter:{year:2026,month:9},period:{startYear:2026,endYear:2026},
     growth:0,margin:null,manualOpening:null,salesBases:{},receipts:{},adjustments:{},generalReceiptForecast:forecast,
     sourcedSales:sourced.sales,sourcedCosts:sourced.costs,sourcedMargins:sourced.margins};
-  const general=scenarioYearMonths(simulateInventory(generalContext,generalInputs).months,history,2026,sourced.sales,sourced.costs,sourced.margins,true);
+  let general=scenarioYearMonths(simulateInventory(generalContext,generalInputs).months,history,2026,sourced.sales,sourced.costs,sourced.margins,true);
   const distribution=simulateJointReplenishment(snapshot,structuredClone(original.originals.commercial) as JointCommercialDistribution,structuredClone(input.anchor),
     {scenario:'base-september',allocationPolicy:'future-coverage',now:input.now});
   scenarioAssert(distribution.months.length===3,'inventory-original-distribution',distribution.reason);
@@ -109,9 +114,19 @@ export async function attachPlanningScenarioInventory(original:FrozenPlanningSce
       return {id:t.id,scope,months:points};
     })
   ];
-  const scopes=inventoryScopes(next,distribution,general,templates);
-  scopes.forEach(checkInventoryContinuity);
-  const bytes=new TextEncoder().encode(scenarioCanonical([source,scopes,distribution,general]));
+  let scopes=inventoryScopes(next,distribution,general,templates);
+  scopes.forEach(scope=>checkInventoryContinuity(scope));
+  const hybridPreparation=prepareHybridFinancialAvailability(original,source,scopes,general);
+  if(hybridPreparation){
+    source.hybridFinancialPreparation=hybridPreparation;
+    const activated=activateHybridGeneralCalendar(source,general);
+    if(activated){
+      general=activated;
+      // Only the General changes its stock anchor. GT keeps its own effective close and original allocator.
+      scopes=inventoryScopes(next,distribution,general,templates,hybridPreparation);
+    }
+  }
+  const bytes=new TextEncoder().encode(scenarioCanonical([hybridInventoryOriginalContent(source),scopes,distribution,general]));
   const hash=await crypto.subtle.digest('SHA-256',bytes);
   const sourceIdentity=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
   next.identity.key=scenarioCanonical([next.identity.key,'shadow-inventory-fixed-m2-v1',sourceIdentity]);

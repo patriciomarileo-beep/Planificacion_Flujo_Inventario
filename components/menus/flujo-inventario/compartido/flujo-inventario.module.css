@@ -100,16 +100,23 @@
   background: var(--paper);
 }
 
-.stickyFilters {
+.stickyControls {
   position: sticky;
   top: 8px;
   z-index: 40;
-  padding: 10px 14px;
+  display: grid;
+  gap: 10px;
   margin-bottom: 14px;
+  border-radius: 8px;
+  background: var(--paper);
   box-shadow: 0 4px 14px rgb(23 32 42 / 12%);
 }
+.stickyControls .tabs, .stickyControls .filters { margin-bottom: 0; }
+.stickyFilters {
+  padding: 10px 14px;
+}
 .stickyFilters label, .stickyFilters .filterField { gap: 4px; }
-.planningModule .planTable td[data-planning-cell] { scroll-margin-block-start: calc(var(--planning-filters-offset, 104px) + 16px); }
+.planningModule .planTable td[data-planning-cell] { scroll-margin-block-start: calc(var(--inventory-controls-offset, 162px) + 16px); }
 
 .filters label,
 .filterField,
@@ -865,6 +872,27 @@
 .planSaveDialog p { margin: 10px 0; color: #526479; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .planSaveDialog .planSaveDialogScope { padding: 10px 12px; border-radius: 8px; background: #f1f8f5; color: #204c3e; font-weight: 600; }
 .planSaveDialog form { display: flex; justify-content: flex-end; margin-top: 22px; }
+.planVersionDialog { width: min(640px, calc(100vw - 32px)); }
+.planVersionDialog .planVersionForm { display: grid; justify-content: stretch; gap: 10px; }
+.planVersionForm label { color: var(--accent-strong); font-size: 13px; font-weight: 600; }
+.planVersionForm textarea { box-sizing: border-box; width: 100%; min-height: 110px; resize: vertical; padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--input-bg); color: var(--ink); font: inherit; font-size: 16px; }
+.planVersionForm textarea:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.planVersionForm small { color: var(--muted); font-size: 12px; }
+.planVersionHistory { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border); }
+.planVersionHistory h5 { margin: 0; font-size: 15px; }
+.planVersionHistory ol { display: grid; gap: 12px; max-height: 260px; overflow: auto; padding: 0; list-style: none; }
+.planVersionHistory li { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+.planVersionHistory li span { color: var(--muted); overflow-wrap: anywhere; }
+.planVersionHistory li p { margin: 0; white-space: pre-wrap; }
+.planVersionBrowser { display: grid; gap: 12px; min-width: 0; margin: 16px 0; padding: 14px; border: 1px solid #c9dced; border-radius: 8px; background: #f3f7fc; }
+.planVersionBrowser h4 { margin: 0; color: #18324f; font-size: 15px; }
+.planVersionBrowser p { margin: 4px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.planVersionSelection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.planVersionSelection label { width: 100%; font-size: 12px; font-weight: 600; color: var(--accent-strong); }
+.planVersionSelection select { flex: 1 1 250px; min-width: 0; width: 100%; max-width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; text-overflow: ellipsis; }
+.planVersionSelection select:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.planVersionMetadata { border-left: 3px solid var(--info); padding: 8px 12px; background: var(--paper); font-size: 13px; }
+.planVersionMetadata p { white-space: pre-wrap; }
 .planSaveConfirmation { display: flex; align-items: flex-start; gap: 10px; margin: 8px 0; padding: 12px 14px; border: 1px solid #bddbd1; border-left: 4px solid #28705a; border-radius: 9px; background: #f1f8f5; color: #204c3e; font-family: Arial, sans-serif; line-height: 1.45; }
 .planSaveConfirmation > svg { flex-shrink: 0; margin-top: 1px; color: #28705a; }
 .planSaveConfirmation > div { min-width: 0; overflow-wrap: anywhere; }
@@ -971,7 +999,7 @@
 .dictionaryBalance h4 { margin: 0 0 9px; color: var(--accent-strong); font-size: 12px; }
 .dictionaryBalance p { margin: 0 0 9px; color: var(--ink); font-size: 16px; font-weight: 700; line-height: 1.6; }
 .dictionaryBalance > span { color: var(--muted); font-size: 12px; line-height: 1.6; }
-.dictionarySection, .dictionaryReading, .dictionaryConcept { scroll-margin-top: 20px; }
+.dictionarySection, .dictionaryReading, .dictionaryConcept { scroll-margin-top: calc(var(--inventory-controls-offset, 64px) + 16px); }
 .dictionarySectionHeading { margin-bottom: 14px; }
 .dictionarySectionHeading h4, .dictionaryReading h4 { margin: 0 0 6px; color: var(--ink); font-size: 18px; }
 .dictionarySectionHeading p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
@@ -1037,7 +1065,8 @@
   .tabs { gap: 4px; }
   .tabs button { flex-shrink: 0; }
   .filters { grid-template-columns: 1fr; }
-  .filters.stickyFilters { grid-template-columns: repeat(2, minmax(0, 1fr)); top: 4px; gap: 8px; padding: 8px; }
+  .stickyControls { top: 4px; }
+  .filters.stickyFilters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 8px; }
   .stickyFilters .brandSelector { grid-column: 1 / -1; }
   .stickyFilters label, .stickyFilters .filterField { font-size: 10px; }
   .stickyFilters select, .stickyFilters .brandTrigger { min-height: 44px; padding-inline: 8px; font-size: 16px; }

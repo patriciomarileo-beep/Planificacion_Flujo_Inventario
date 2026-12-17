@@ -4,7 +4,7 @@ import { usePlanningScenarioRuntime } from './planning-scenario-runtime-provider
 import { scenarioIndicatorInputs } from './planning-scenario-indicators';
 import type { PlanningScenario } from './planning-scenario-model';
 import { usePlanningScopeEditor } from './planning-scenario-type-editor';
-import { planningRuntimeContextKey, planningRuntimeEntryCurrent, planningRuntimeDisclosureRows, PLANNING_SCENARIO_READ_NOTICE } from './planning-scenario-runtime';
+import { planningRuntimeContextKey, planningRuntimeEntryCurrent, planningRuntimeEntryReadable, planningRuntimeDisclosureRows, PLANNING_SCENARIO_READ_NOTICE } from './planning-scenario-runtime';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { GTC_ALL, gtcLabel } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
@@ -58,7 +58,8 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
   const planningDataCache=usePlanningDataCache();
   const runtime=usePlanningScenarioRuntime(),experimental=!!runtime?.enabled&&scope.year===2026;
   const heldEntry=experimental&&runtime?.active.context===planningRuntimeContextKey(scope,runtime?.identity)?runtime.active.entry:null;
-  const currentEntry=planningRuntimeEntryCurrent(heldEntry)?heldEntry:null;
+  const currentEntry=runtime&&planningRuntimeEntryReadable(heldEntry,runtime.identity,runtime.hybridInventorySources?.authorized()??false)?heldEntry:null;
+  const canEdit=!!runtime?.editing&&planningRuntimeEntryCurrent(currentEntry);
   const shared=currentEntry?.viewInput;
   const effectiveScenario=currentEntry?(runtime?.editing&&!typeAnalysis?.visible?runtime.registry.existingEditor(currentEntry)?.snapshot().candidate:null)??currentEntry.session.applied.financial?.scenario:null;
   const effectiveInputs=useMemo(()=>{if(!effectiveScenario?.version)return null;const s=effectiveScenario as PlanningScenario;return scenarioIndicatorInputs(s,s.indicators!.source,false);},[effectiveScenario]);
@@ -114,7 +115,7 @@ export function IntermediatePlanningSheet({scope,navigation,navigationAdvanced,c
     disclosures:{...disclosures,toggle:id=>setDisclosures(s=>({...s,[id]:!s[id]}))}});
   const rows=experimental&&currentEntry?planningRuntimeDisclosureRows(runtime!.registry.read(currentEntry,scope,!!runtime?.editing&&!typeAnalysis?.visible).rows,
     {...disclosures,toggle:id=>setDisclosures(s=>({...s,[id]:!s[id]}))}):experimental?[]:legacyRows;
-  const typeEditor=usePlanningScopeEditor(currentEntry,scope,rows,!!runtime?.editing&&experimental&&!typeAnalysis?.visible);
+  const typeEditor=usePlanningScopeEditor(currentEntry,scope,rows,canEdit&&experimental&&!typeAnalysis?.visible);
   const annualSummary=useMemo(()=>scope.year===2026&&scope.collection===GTC_ALL&&scope.gender!==GTC_ALL&&!typeAnalysis?.visible
     ?intermediateSummary({scope,adapter:analysisAdapter,loading:finance.loading||commercial.loading||(!finance.snapshot&&!finance.error)||(!commercial.distribution&&!commercial.error),error:finance.error||commercial.error}):null,
     [scope.brand,scope.className,scope.year,scope.collection,scope.gender,scope.type,analysisAdapter,typeAnalysis?.visible,finance.loading,finance.error,finance.snapshot,commercial.loading,commercial.error,commercial.distribution]);

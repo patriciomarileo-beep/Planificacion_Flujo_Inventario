@@ -1,4 +1,7 @@
 'use client';
+import { createHybridPlanClient } from './planning-hybrid-plan-client';
+import type { HybridPlanClient } from './planning-hybrid-plan-client';
+import { PlanningHybridPlanControls } from './planning-hybrid-plan-controls';
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { tbxLocalEnabled } from './planning-tbx-model';
@@ -16,55 +19,59 @@ import styles from './flujo-inventario-gtc.module.css';
 import { PlanningScenarioNavigationGuard } from './planning-scenario-navigation-guard';
 import type { PlanningRuntimeEntry, PlanningRuntimeRegistry } from './planning-scenario-runtime';
 interface RuntimeValue {
-  hybridInventorySources:HybridInventorySourceCache|null;
+  hybridInventorySources:HybridInventorySourceCache|null;canPersist:boolean;planClient:HybridPlanClient;
   selectedModel:PlanningDataModel;tbxEnabled:boolean;tbxEditing:boolean;setModel:(model:PlanningDataModel)=>boolean;identity:PlanningModelIdentity;enabled:boolean;editing:boolean;revision:number;registry:PlanningRuntimeRegistry;observedCache:ObservedPlanningCache;
   active:{context:string;key:string|null;entry:PlanningRuntimeEntry|null;error:string|null};
   setActive:(value:RuntimeValue['active'])=>void;
 }
 const RuntimeContext=createContext<RuntimeValue|null>(null);
-export function PlanningScenarioRuntimeProvider({children,permissionScope='browser-session'}:{children:ReactNode;permissionScope?:string}) {
-  const [selectedModel,setSelectedModel]=useState<PlanningDataModel>('current');
+export function PlanningScenarioRuntimeProvider({children,permissionScope='browser-session',canPersist=false,localMerrell=false}:{children:ReactNode;permissionScope?:string;canPersist?:boolean;localMerrell?:boolean}) {
+  const [selectedModel,setSelectedModel]=useState<PlanningDataModel>(localMerrell?'hybrid':'current');
   const tbxConfigured=tbxLocalEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_TBX_LOCAL,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST);
   const [resources]=useState(()=>{
     const originals=createPlanningOriginalResponses(undefined,permissionScope);
     const identity=planningModelIdentity({model:'current',permissionScope});
     const hybrid=planningModelIdentity({model:'hybrid',permissionScope});
-    const create=(identity:PlanningModelIdentity)=>({identity,registry:createPlanningRuntimeRegistry(undefined,identity),
+    const inventorySources=createHybridInventorySourceCache(hybrid);
+    const create=(identity:PlanningModelIdentity)=>({identity,registry:createPlanningRuntimeRegistry(undefined,identity,undefined,undefined,identity.model==='hybrid'?inventorySources.authorized:undefined),
       dataCache:createPlanningDataCache(undefined,identity,originals),
       observedCache:createObservedPlanningCache(undefined,undefined,identity)});
-    return {current:create(identity),hybrid:{...create(hybrid),inventorySources:createHybridInventorySourceCache(hybrid)}};
+    return {current:create(identity),hybrid:{...create(hybrid),inventorySources}};
   });
   // TBX keeps its existing current-provider registry; Hybrid owns an independent instance
   // of the same manager, so default editor/read bindings can never alias Current.
   const resourceModel=selectedModel==='hybrid'?'hybrid':'current';
   const {identity,registry,observedCache,dataCache}=resources[resourceModel];
   const hybridInventorySources=selectedModel==='hybrid'?resources.hybrid.inventorySources:null;
-  const [enabled,setEnabled]=useState(()=>planningScenarioReadEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,'',process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));
+  const [planClient]=useState(()=>createHybridPlanClient(resources.hybrid.registry));
+  const [enabled,setEnabled]=useState(()=>localMerrell||planningScenarioReadEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,'',process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));
   const tbxEnabled=tbxConfigured&&enabled;
-  const [editing,setEditing]=useState(()=>planningScenarioEditEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,'',process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));
+  const [editing,setEditing]=useState(()=>localMerrell?canPersist:planningScenarioEditEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,'',process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));
   const tbxEditing=tbxEnabled&&editing&&process.env.NEXT_PUBLIC_V2_TBX_EDITOR_LOCAL==='edicion';
   const [revision,setRevision]=useState(0);
   const [activeStates,setActiveStates]=useState<Record<'current'|'hybrid',RuntimeValue['active']>>({
     current:{context:'',key:null,entry:null,error:null},hybrid:{context:'',key:null,entry:null,error:null},
   });
-  const active=activeStates[resourceModel];
+  const automatic=activeStates[resourceModel],saved=selectedModel==='hybrid'&&registry.savedSelected(automatic.context)?registry.saved(automatic.context):null;
+  const active=saved?{context:automatic.context,key:saved.key,entry:saved,error:saved.sourceConflict??null}:automatic;
   const setModel=useCallback((model:PlanningDataModel)=>{
+    if(localMerrell&&model!=='hybrid')return false;
     if(model===selectedModel)return true;
     if(model==='tbx'&&!tbxEnabled||registry.pendingEditor())return false;
     if(active.context)registry.activate(active.context,null);
     setSelectedModel(model);return true;
-  },[selectedModel,tbxEnabled,registry,active]);
+  },[selectedModel,tbxEnabled,registry,active,localMerrell]);
   const setActive=useCallback((value:RuntimeValue['active'])=>{
     registry.activate(value.context,value.key);setActiveStates(states=>({...states,[resourceModel]:value}));
   },[registry,resourceModel]);
-  useEffect(()=>{setEnabled(planningScenarioReadEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,window.location.search,process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));
-    setEditing(planningScenarioEditEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,window.location.search,process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));},[]);
+  useEffect(()=>{setEnabled(localMerrell||planningScenarioReadEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,window.location.search,process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));
+    setEditing(localMerrell?canPersist:planningScenarioEditEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,window.location.search,process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));},[localMerrell,canPersist]);
   useEffect(()=>{
-    const unsubscribe=Object.values(resources).map(({registry})=>registry.subscribe(()=>setRevision(v=>v+1)));
+    const unsubscribe=[...Object.values(resources).map(({registry})=>registry.subscribe(()=>setRevision(v=>v+1))),resources.hybrid.inventorySources.subscribe(()=>setRevision(v=>v+1))];
     return()=>unsubscribe.forEach(stop=>stop());
   },[resources]);
   useEffect(()=>()=>{Object.values(resources).forEach(({registry})=>registry.dispose());resources.hybrid.inventorySources.clear();},[resources]);
-  const value=useMemo(()=>({hybridInventorySources,selectedModel,tbxEnabled,tbxEditing,setModel,identity,enabled,editing,revision,registry,observedCache,active,setActive}),[hybridInventorySources,selectedModel,tbxEnabled,tbxEditing,setModel,identity,enabled,editing,revision,registry,observedCache,active]);
+  const value=useMemo(()=>({canPersist,planClient,hybridInventorySources,selectedModel,tbxEnabled,tbxEditing,setModel,identity,enabled,editing,revision,registry,observedCache,active,setActive}),[canPersist,planClient,hybridInventorySources,selectedModel,tbxEnabled,tbxEditing,setModel,identity,enabled,editing,revision,registry,observedCache,active]);
   return <PlanningDataCacheContext.Provider value={dataCache}><RuntimeContext.Provider value={value}>{children}{editing&&<PlanningScenarioNavigationGuard registry={registry} />}</RuntimeContext.Provider></PlanningDataCacheContext.Provider>;
 }
 export function usePlanningScenarioRuntime(){return useContext(RuntimeContext);}
@@ -77,9 +84,10 @@ export function PlanningScenarioStatus(){
   if(!runtime?.enabled)return null;
   const entry=runtime.active.entry,editor=entry?runtime.registry.existingEditor(entry)?.snapshot():null;
   const blocked=!!runtime.active.error||!!entry&&!planningRuntimeEntryCurrent(entry);
-  const state=blocked?'Datos incompatibles o vencidos':!entry?'Preparando escenario':editor?.pending?'Cambios pendientes':entry.session.applied.version?'Escenario aplicado':'Escenario disponible';
-  return <p className={styles.planFootnote} role="status" aria-live="polite" data-scenario-status={state}>
+  const retained=runtime.selectedModel==='hybrid'&&!!entry&&runtime.hybridInventorySources?.authorized()&&entry.saved?.authorized!==false&&blocked;
+  const state=entry?.saved?.authorized===false?'Acceso no autorizado':retained?'Escenario conservado · Solo lectura':blocked?'Datos incompatibles o vencidos':!entry?'Preparando escenario':editor?.pending?'Cambios pendientes':entry.session.applied.version?'Escenario aplicado':'Escenario disponible';
+  return <><p className={styles.planFootnote} role="status" aria-live="polite" data-scenario-status={state}>
     {state} · {runtime.editing?'Edición compartida experimental':'Escenario compartido de lectura'}{entry?' · Versión aplicada '+entry.session.applied.version:''}
-    {blocked?' · '+(runtime.active.error??'Actualiza las fuentes compatibles antes de editar.'):''}
-  </p>;
+    {blocked?' · '+(runtime.active.error??'Actualiza las fuentes compatibles antes de editar.')+(retained?' · Edición y guardado bloqueados hasta revalidar.':''):''}
+  </p><PlanningHybridPlanControls /></>;
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 registerHooks({ resolve(s,c,n) { if(s.startsWith('.')&&!/\.[a-z]+$/i.test(s)){try{return n(s+'.ts',c);}catch{}}return n(s,c); } });
 const {createInventoryReceiptsReader,MAX_RECEIPT_BYTES}=await import('./reader.ts');
-const {inventoryReceiptValues,parseInventoryReceiptFilters,parseInventoryReceiptYears}=await import('../../../../../lib/menus/flujo-inventario/compartido/inventory-receipts.ts');
+const {inventoryReceiptValues,originalInventoryReceipts,parseInventoryReceiptFilters,parseInventoryReceiptYears}=await import('../../../../../lib/menus/flujo-inventario/compartido/inventory-receipts.ts');
 const row=(year,month,overrides={})=>({year,month,className:'CALZADO',receipts:0,receiptEvidence:0,purchase:null,purchaseRecords:0,invalidPurchases:0,...overrides});
 function fixture(rows=[]){const state={rows,calls:[],bytes:100};const read=createInventoryReceiptsReader({async createQueryJob(options){state.calls.push(options);return options.dryRun?[{metadata:{statistics:{totalBytesProcessed:String(state.bytes)}}}]:[{async getQueryResults(){return[state.rows];}}];}},'us-east4');return{state,read};}
 const filters={brand:'CATERPILLAR',className:'CALZADO'};
@@ -61,4 +61,43 @@ test('requested future years stay parameterized, bounded and isolated without ex
  for(const years of [[],[NaN],[2101],Array.from({length:11},(_,i)=>2026+i)]){
   const f=fixture();await assert.rejects(f.read({...filters,years}),e=>e.status===400);assert.equal(f.state.calls.length,0);
  }
+});
+
+test('source-only receipts distinguish backed zero, absence, invalid values and incomplete classes without changing legacy responses', async()=>{
+ const {read}=fixture([
+  row(2026,1,{receipts:100,receiptEvidence:1}),
+  row(2026,1,{className:'VESTUARIO'}),
+  row(2026,2,{purchase:0,purchaseRecords:1}),
+  row(2026,2,{className:'VESTUARIO',purchase:0,purchaseRecords:1}),
+  row(2026,3,{purchase:null,purchaseRecords:1,invalidPurchases:1}),
+ ]);
+ const legacy=await read({...filters,className:'__TOTAL_BRAND__'}),before=structuredClone(legacy);
+ const original=originalInventoryReceipts(legacy),get=m=>original.months.find(point=>point.year===2026&&point.month===m);
+ assert.equal(legacy.months[0].value,100);
+ assert.equal(legacy.months[0].availability,'partial');
+ assert.equal(get(1).value,null);
+ assert.equal(get(2).value,0);
+ assert.equal(get(2).availability,'available');
+ assert.equal(get(3).value,null);
+ assert.equal(get(12).value,null);
+ assert.equal(get(12).availability,'absent');
+ assert.deepEqual(legacy,before,'Original shared source response remains immutable');
+ assert.equal(original.classes.find(group=>group.className==='CALZADO').months[0].value,100);
+ assert.equal(inventoryReceiptValues(original)['2026-12'].value,null);
+ assert.equal(inventoryReceiptValues(legacy)['2026-12'].value,0,'Forescast retains its established behavior');
+});
+
+test('compatible old receipt cache entries retain proven zeros and reject their explicit missing-segment fallback',()=>{
+ const origin='Respaldo COMPRA de tabla; MM CLP';
+ const legacy={...filters,source:'bigquery',months:[
+  {year:2026,month:1,value:0,origin},
+  {year:2026,month:2,value:0,origin:'Sin CTO_ACUM_INGRESO ni COMPRA para parte o todo el alcance: 0 en esos segmentos.'},
+  {year:2026,month:3,value:100,origin:origin+' Sin CTO_ACUM_INGRESO ni COMPRA para parte o todo el alcance: 0 en esos segmentos.'},
+  {year:2026,month:4,value:null,origin},
+  {year:2026,month:5,value:0,origin:'Origen desconocido'},
+ ]};
+ const before=structuredClone(legacy);
+ assert.deepEqual(originalInventoryReceipts(legacy).months.map(row=>row.value),[0,null,null,null,null]);
+ assert.deepEqual(legacy,before);
+ assert.equal(originalInventoryReceipts(null),null);
 });

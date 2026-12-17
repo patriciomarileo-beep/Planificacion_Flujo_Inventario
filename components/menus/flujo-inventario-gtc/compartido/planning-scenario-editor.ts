@@ -1,3 +1,4 @@
+import type { HybridRoyaltySnapshot } from './hybrid-royalty-snapshot';
 import { unpackPlanningEditorReply } from './planning-scenario-editor-wire';
 import type { PlanningEditorWire } from './planning-scenario-editor-wire';
 import { parsePlanningScenarioInput } from './planning-scenario-edit';
@@ -9,13 +10,13 @@ import type { ScenarioPlanningPolicies } from './planning-scenario-policies';
 
 export interface PlanningEditorWorker {
   postMessage:(message:unknown)=>void;
-  onmessage:((event:MessageEvent<{id:number;result?:PlanningEditorReply;packed?:PlanningEditorWire;error?:string;binding?:string}>)=>void)|null;
+  onmessage:((event:MessageEvent<{id:number;result?:PlanningEditorReply;packed?:PlanningEditorWire;error?:string;binding?:string;ready?:boolean;archive?:Uint8Array;digest?:string;appliedVersion?:number}>)=>void)|null;
   onerror:((event:ErrorEvent)=>void)|null;
   terminate:()=>void;
 }
 /** Transport and text buffer only; financial state stays in the existing session inside the worker. */
 export function createPlanningRuntimeEditor(entry:PlanningRuntimeEntry,policies:ScenarioPlanningPolicies,notify:()=>void,
-  makeWorker:()=>PlanningEditorWorker=()=>new Worker(new URL('./planning-scenario-editor.worker.ts',import.meta.url),{type:'module'}),isCurrent:()=>boolean=()=>true) {
+  makeWorker:()=>PlanningEditorWorker=()=>new Worker(new URL('./planning-scenario-editor.worker.ts',import.meta.url),{type:'module'}),isCurrent:()=>boolean=()=>true,retainReply:()=>boolean=()=>false) {
   const binding=entry.binding?JSON.stringify(entry.binding):undefined;
   const worker=makeWorker();let sequence=0,latest=0,timer:ReturnType<typeof setTimeout>|null=null;
   let buffer:{cell:PlanningEditorCell;text:string;initial:string}|null=null;
@@ -26,16 +27,28 @@ export function createPlanningRuntimeEditor(entry:PlanningRuntimeEntry,policies:
   const waiting=new Map<number,(ok:boolean)=>void>();
   const metrics:Array<{kind:string;workerMs:number;elapsedMs:number;accepted:boolean}>=[];
   const sent=new Map<number,{start:number;kind:string}>();
+  let heldReply:Parameters<NonNullable<PlanningEditorWorker['onmessage']>>[0]|null=null;
   const cancelTimer=()=>{if(timer)clearTimeout(timer);timer=null;};
   const pending=()=>busy||!!entry.session.draft?.operations.length||!!entry.session.draft?.edit||!!buffer&&buffer.text!==buffer.initial;
-  worker.postMessage({id:0,binding,now:Date.now(),init:{original:entry.session.original,sources:entry.session.sources,policies}});
+  let readyResolve:()=>void=()=>{},readyReject:(e:Error)=>void=()=>{};
+  const ready=entry.saved?new Promise<void>((resolve,reject)=>{readyResolve=resolve;readyReject=reject;}):Promise.resolve();
+  const exports=new Map<number,{resolve:(value:{bytes:Uint8Array;digest:string;version:number})=>void;reject:(e:Error)=>void}>();
+  worker.postMessage({id:0,binding,now:Date.now(),init:entry.saved?{savedPacket:entry.saved.packet,policies}:{original:entry.session.original,sources:entry.session.sources,policies}});
   worker.onmessage=e=>{
-    const {id}=e.data;let result=e.data.result;const current=id===latest&&!disposed,accepted=current&&isCurrent()&&e.data.binding===binding,request=sent.get(id);
+    const {id}=e.data;
+    if(id===0&&entry.saved){if(e.data.binding!==binding||e.data.error){readyReject(Error(e.data.error??'Recuperación de otro contexto.'));return;}if(e.data.ready)readyResolve();return;}
+    const exporting=exports.get(id);if(exporting){exports.delete(id);if(e.data.binding!==binding||e.data.error||!e.data.archive||!e.data.digest||e.data.appliedVersion===undefined)exporting.reject(Error(e.data.error??'No se pudo preparar el aplicado.'));else exporting.resolve({bytes:e.data.archive,digest:e.data.digest,version:e.data.appliedVersion});return;}
+    let result=e.data.result;const current=id===latest&&!disposed,accepted=current&&isCurrent()&&e.data.binding===binding,request=sent.get(id);
     let transportError:string|null=null;
     if(accepted&&e.data.packed)try{result=unpackPlanningEditorReply(e.data.packed,entry.session.original);}
       catch(cause){transportError=cause instanceof Error?cause.message:'Respuesta financiera incompatible.';}
     if(request)metrics.push({kind:request.kind,workerMs:result?.evaluationMs??0,elapsedMs:performance.now()-request.start,accepted});
     sent.delete(id);
+    if(current&&!accepted&&e.data.binding===binding&&retainReply()){
+      // A transient lease failure cannot publish a Worker result or replace either checkpoint.
+      // Resume only when the registry proves these same immutable sources current again.
+      heldReply=e;canApply=false;phase='Evaluación suspendida; esperando revalidación compatible';notify();return;
+    }
     if(current&&!accepted){
       // An untrusted late result must never replace the retained applied/draft checkpoint.
       busy=false;canApply=false;error=sourceError+' Una evaluación quedó obsoleta; recarga explícitamente la sesión.';
@@ -50,13 +63,14 @@ export function createPlanningRuntimeEditor(entry:PlanningRuntimeEntry,policies:
     }
     waiting.get(id)?.(accepted&&!error);waiting.delete(id);
   };
-  worker.onerror=e=>{busy=false;error='No se pudo evaluar el escenario: '+e.message;canApply=false;phase='Evaluación no disponible';notify();
+  worker.onerror=e=>{readyReject(Error('No se pudo iniciar el editor recuperado.'));exports.forEach(x=>x.reject(Error('No se pudo preparar el aplicado.')));exports.clear();busy=false;error='No se pudo evaluar el escenario: '+e.message;canApply=false;phase='Evaluación no disponible';notify();
     waiting.forEach(resolve=>resolve(false));waiting.clear();};
   const send=(message:PlanningEditorMessage)=>{
     if(disposed||quarantined)return Promise.resolve(false);
     if(!isCurrent()&&!['discard','cancel'].includes(message.kind)){
       error=sourceError;canApply=false;phase='Candidato obsoleto';notify();return Promise.resolve(false);
     }
+    if(heldReply){waiting.get(heldReply.data.id)?.(false);waiting.delete(heldReply.data.id);heldReply=null;}
     cancelTimer();const id=++sequence;latest=id;busy=true;canApply=false;error=null;
     phase=message.kind==='apply'?'Aplicando escenario…':'Evaluando escenario…';sent.set(id,{start:performance.now(),kind:message.kind});notify();
     const promise=new Promise<boolean>(resolve=>waiting.set(id,resolve));worker.postMessage({id,binding,message,...(entry.direct?{validity:entry.direct.originals.validitySnapshot()}: {})});return promise;
@@ -69,7 +83,10 @@ export function createPlanningRuntimeEditor(entry:PlanningRuntimeEntry,policies:
     committing=request;void request.promise.finally(()=>{if(committing===request)committing=null;});return request.promise;
   };
   return {
-    metrics,
+    metrics,ready,
+    async archive(version:number,royalty?:HybridRoyaltySnapshot){if(entry.binding?.identity.model!=='hybrid')throw Error('El guardado coordinado corresponde únicamente al Modelo híbrido.');await ready;if(!isCurrent()||pending())throw Error('Aplica o descarta los cambios pendientes antes de guardar.');
+      const id=++sequence;return new Promise<{bytes:Uint8Array;digest:string;version:number}>((resolve,reject)=>{exports.set(id,{resolve,reject});worker.postMessage({id,binding,archive:{version,royalty}});});},
+    resume(){if(!heldReply||!isCurrent()||disposed||quarantined)return;const reply=heldReply;heldReply=null;worker.onmessage?.(reply);},
     snapshot:()=>({buffer,candidate,accounting,busy,canApply:canApply&&!busy&&!buffer&&!quarantined&&isCurrent(),pending:pending(),error,phase,
       operations:entry.session.draft?.operations.length??0}),
     text(cell:PlanningEditorCell,text:string,initial:string){
@@ -93,7 +110,7 @@ export function createPlanningRuntimeEditor(entry:PlanningRuntimeEntry,policies:
     discard:()=>send({kind:'discard'}),cancel:()=>send({kind:'cancel'}),restore:(cell:PlanningEditorCell)=>send({kind:'restore',cell}),
     protect:(cell:PlanningEditorCell,target:PlanningEditorCell['scope'],field:'sales'|'cost'|'margin',value:boolean)=>send({kind:'protect',cell,target,field,value}),
     restoreMonth:(cell:PlanningEditorCell)=>send({kind:'restore-month',cell}),
-    dispose(){disposed=true;cancelTimer();worker.terminate();waiting.forEach(r=>r(false));waiting.clear();},
+    dispose(){readyReject(Error('Sesión cerrada.'));exports.forEach(x=>x.reject(Error('Sesión cerrada.')));exports.clear();heldReply=null;disposed=true;cancelTimer();worker.terminate();waiting.forEach(r=>r(false));waiting.clear();},
   };
 }
 export type PlanningRuntimeEditor=ReturnType<typeof createPlanningRuntimeEditor>;

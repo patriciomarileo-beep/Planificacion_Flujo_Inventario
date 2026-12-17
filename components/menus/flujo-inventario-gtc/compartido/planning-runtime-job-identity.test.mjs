@@ -53,8 +53,30 @@ for(const f of fixtures){
   assert.equal(entry.session,session);assert.equal(entry.session.original,original);assert.equal(entry.session.applied,applied);assert.equal(entry.session.draft,draft);assert.equal(JSON.stringify(original.inventory.source.snapshot.sources),provenance);
   assert.equal(entry.session.applied.version,state==='applied'?1:0);assert.equal(!!entry.session.draft,state==='draft');registry.dispose();
  });
+ if(f.model==='hybrid')for(const state of ['original','applied','draft'])test('hybrid: '+state+' survives valid acquisition-only changes in every nested original',async()=>{
+  const {registry,entry,context,builds}=await setup(),n=payload(f);
+  if(state!=='original'){
+   const engine=createPlanningEditorEngine(entry.session.original,entry.session.sources,EXPERIMENTAL_PLANNING_POLICIES);
+   let reply=engine.run({kind:'commit',cell,text:'100'});assert.equal(reply.error,null);
+   if(state==='applied')reply=engine.run({kind:'apply',sources:entry.session.sources});
+   assert.equal(reply.error,null);entry.session=reply.session;
+  }
+  const session=entry.session,applied=session.applied,draft=session.draft;
+  for(const path of framePaths){
+   const snapshot=at(n.snapshot,path);snapshot.fetchedAt=new Date(Date.parse(snapshot.fetchedAt)+1).toISOString();
+   snapshot.checkedAt=new Date(now+1000).toISOString();snapshot.expiresAt=new Date(now+300000).toISOString();
+  }
+  const {validateObservedPlanningSnapshot}=await import('./observed-inventory-planning.ts');
+  validateObservedPlanningSnapshot(n.snapshot,n.context,now+1000);
+  assert.equal(signature(n),key);assert(currentRuntimeOriginalsMatch(entry,n,now+1000));
+  const observed=registry.observe(context,key,planningRuntimeValidity(n.snapshot,n.catalog));
+  assert.equal(observed.error,null);assert.equal(observed.entry.session,session);assert.equal(entry.session.applied,applied);assert.equal(entry.session.draft,draft);assert.equal(builds(),1);
+  registry.dispose();
+ });
  const changes={amount:n=>{n.snapshot.commercial[0].sales+=1;},revision:n=>{n.snapshot.sources.financial.version='2026-12-01T00:00:00Z';},snapshotRevision:n=>{n.snapshot.revision+=' changed';},table:n=>{n.snapshot.sources.financial.table+=' other';},context:n=>{n.context={...n.context,className:'OTHER'};},permissions:n=>{n.identity={...n.identity,permissionScope:'other'};},model:n=>{n.identity={...n.identity,model:f.model==='current'?'hybrid':'current'};},acquisitionCut:n=>{n.snapshot.fetchedAt='2026-01-01T00:00:00Z';},unrelatedJobField:n=>{n.snapshot.commercial[0].jobId='not-reader-metadata';}};
  if(f.model==='hybrid'){
+  delete changes.acquisitionCut;
+  changes.financialCut=n=>{n.snapshot.study.coverage.audit.periods[0].year=2023;};
   changes.nestedAmount=n=>{at(n.snapshot,framePaths[3]).commercial[0].sales+=1;};
   changes.directStock=n=>{n.snapshot.hybridStocks.source.table.rows[0].STOCK_COST='123456789';};
   changes.captureResult=n=>{n.snapshot.hybridStocks.source.table.capture.resultHash='changed';};

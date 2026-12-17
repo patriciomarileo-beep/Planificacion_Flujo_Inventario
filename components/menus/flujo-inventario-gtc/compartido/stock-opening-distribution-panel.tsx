@@ -1,7 +1,8 @@
 'use client';
 import { useEffect,useRef,useState } from 'react';
 import { GTC_ALL,gtcLabel,gtcValue } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
-import { readOnlyFetch } from './read-only-request';
+import { readOnlyFetch, planningModelFetcher } from './read-only-request';
+import { usePlanningDataCache } from './planning-data-cache-context';
 import { gtcHistoryKey } from './gtc-history-model';
 import { isStockComposition,stockContextKey,stockDistributionKey,proposeStockDistribution,editStockShare,acceptedOpeningCurrent,STOCK_TOLERANCE } from './stock-opening-distribution';
 import type { AggregateStockSource,StockComposition } from './stock-opening-distribution';
@@ -17,6 +18,7 @@ interface AnnualPreparation {
  input: CollectionSourceInput; prepared: PreparedCollectionSource; loading: boolean; months: readonly ScenarioMonth[]; onManualOpening: () => void;
 }
 export function StockOpeningDistribution({connection,source,draft,annual,compact=false}:{compact?:boolean;connection:CollectionPlanningConnection;source:AggregateStockSource|null;draft:CollectionPlanningDraft;annual?:AnnualPreparation}){
+ const {identity}=usePlanningDataCache();
  const scope=connection.scope,key=stockContextKey(scope),own=useRef(new Map<string,StockComposition>()),cache=connection.stockCache??own.current;
  const [read,setRead]=useState<{key:string;body?:StockComposition;error?:string}>({key:''});
  const [confirmation,setConfirmation]=useState<string|null>(null);
@@ -30,7 +32,7 @@ export function StockOpeningDistribution({connection,source,draft,annual,compact
  useEffect(()=>{
   const old=cache.get(key);if(old&&Date.parse(old.expiresAt)>Date.now()){setRead({key,body:old});return;}
   const controller=new AbortController(),timer=setTimeout(()=>{controller.abort();setRead({key,error:'La lectura de composición agotó el tiempo de espera; reintenta. Las decisiones locales se conservan.'});},25000);setRead({key});
-  readOnlyFetch('/api/flujo-inventario-gtc/stock-composition?'+new URLSearchParams({marca:scope.brand,clase:scope.className,anio:String(scope.year)}),{signal:controller.signal})
+  planningModelFetcher(readOnlyFetch,identity.model)('/api/flujo-inventario-gtc/stock-composition?'+new URLSearchParams({marca:scope.brand,clase:scope.className,anio:String(scope.year)}),{signal:controller.signal})
   .then(async response=>{const body:unknown=await response.json();if(!response.ok){if(response.status===401||response.status===403)cache.clear();
    throw Error(body&&typeof body==='object'&&'error'in body?String(body.error):'Lectura no disponible.');}
    if(!isStockComposition(body,scope))throw Error('Composición incompatible con este contexto.');
@@ -38,7 +40,7 @@ export function StockOpeningDistribution({connection,source,draft,annual,compact
   .catch(error=>{if(!controller.signal.aborted)setRead({key,error:String(error.message??error)});})
   .finally(()=>clearTimeout(timer));
   return()=>{controller.abort();clearTimeout(timer);};
- },[key,cache,attempt]);
+ },[key,cache,attempt,identity.model]);
  const body=read.key===key?read.body:null,existing=source?connection.stockDistributions?.[stockDistributionKey(source)]:undefined;
  const previous=Object.values(connection.stockDistributions??{}).find(d=>d.id===draft.openingBase?.distributionId);
  useEffect(()=>setReplace(false),[source?.token,body?.sourceVersion,cut,draft.opening,scope.collection]);

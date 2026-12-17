@@ -13,7 +13,7 @@ const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).d
 export const hybridRowContentHash=(rows:readonly TbxRawRow[])=>hash(rows.map(r=>JSON.stringify(Object.keys(r).sort().map(k=>[k,r[k]]))).sort());
 const canonicalRows=(rows:readonly TbxRawRow[])=>rows.map(row=>Object.fromEntries(Object.keys(row).sort().map(k=>[k,row[k]])))
   .map(row=>({row,key:JSON.stringify(row)})).sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0).map(x=>x.row);
-function readError(error:unknown):Error&{status:number;code:string} {
+export function hybridInventoryReadError(error:unknown):Error&{status:number;code:string} {
   if(isHybridInventorySourceError(error))return error;
   const budget=types.isNativeError(error)&&error.name==='InventoryValidationBudgetError'&&'reason'in error&&['budget','context','validation'].includes(String(error.reason));
   if(budget){const reason=String(error.reason);return new HybridInventorySourceError(reason==='budget'?'Presupuesto hibrido insuficiente o no autorizado.':reason==='context'?'El contexto no esta autorizado por el plan de lectura hibrido.':'No se pudo verificar el control presupuestario hibrido.',reason==='budget'?413:403,'hybrid-'+reason);}
@@ -23,12 +23,25 @@ function readError(error:unknown):Error&{status:number;code:string} {
   if(code===403)return new HybridInventorySourceError('Permisos insuficientes para leer las fuentes complementarias del contexto.',403,'hybrid-permissions');
   return new HybridInventorySourceError('No se pudieron leer las fuentes complementarias. Se conserva el escenario anterior; un error de lectura no equivale a datos ausentes.',502,'hybrid-read-error');
 }
-export function createHybridLiveInventoryReader(read:(context:TbxContext,permissions:string,refresh:boolean)=>Promise<TbxSourceRead>,now=Date.now){
+export function hybridReadFailureDiagnostic(error:unknown,phase:string) {
+  const names=new Set(['Error','TypeError','SyntaxError','AbortError','InventoryValidationBudgetError','TbxReadError']);
+  const codes=new Set(['EPERM','EACCES','EBUSY','ETIMEDOUT','ECONNRESET','ECONNREFUSED','ENOTFOUND','EAI_AGAIN','ABORT_ERR','ERR_CANCELED']);
+  const causes:{name:string;code:string|number|null}[]=[];let current=error;
+  for(let i=0;i<4&&current&&typeof current==='object';i++){
+    const e=current as {name?:unknown;code?:unknown;cause?:unknown};
+    causes.push({name:typeof e.name==='string'&&names.has(e.name)?e.name:'Error',
+      code:typeof e.code==='number'&&Number.isInteger(e.code)&&e.code>=400&&e.code<=599?e.code:typeof e.code==='string'&&codes.has(e.code)?e.code:null});
+    current=e.cause;
+  }
+  return {event:'hybrid-source-revalidation-failed',status:502,code:'hybrid-read-error',phase,causes};
+}
+export function createHybridLiveInventoryReader(read:(context:TbxContext,permissions:string,refresh:boolean)=>Promise<TbxSourceRead>,now=Date.now,log:(value:ReturnType<typeof hybridReadFailureDiagnostic>)=>void=value=>console.error('[V2 Híbrido] Fallo complementario',value)){
   return {async read(context:TbxContext,identity:PlanningModelIdentity,refresh=false):Promise<HybridInventorySources>{
-    hybridInventorySourceKey(identity,context);
+    hybridInventorySourceKey(identity,context);let phase='read-inventory';
     try{
       const original=await read(context,identity.permissionScope,refresh);
       if(original.permissionScope!==identity.permissionScope||(['brand','className','year'] as const).some(k=>original.context[k]!==context[k]))throw new HybridInventorySourceError('Respuesta complementaria de otro contexto o permisos.',409,'hybrid-source-incompatible');
+      phase='adapt-inventory';
       const tables={} as HybridInventorySources['tables'];
       for(const id of ['stock','receipts'] as const){
         const t=original.tables[id],stats=original.stats.find(s=>s.id===id),parameters=original.parameters[id];
@@ -43,6 +56,6 @@ export function createHybridLiveInventoryReader(read:(context:TbxContext,permiss
         verification:'bigquery-verified',checkedAt:original.checkedAt,expiresAt:original.expiresAt,retrievedAt:new Date(now()).toISOString(),tables,
         sourceKey:hash([identity,context,...(['stock','receipts'] as const).map(id=>[id,tables[id].revision,tables[id].capture.sqlHash,tables[id].capture.parameters,tables[id].capture.resultHash])])};
       return validateHybridInventorySources(bundle,context,identity,now());
-    }catch(error){throw readError(error);}
+    }catch(error){const issue=hybridInventoryReadError(error);if(issue.status===502)log(hybridReadFailureDiagnostic(error,phase));throw issue;}
   }};
 }

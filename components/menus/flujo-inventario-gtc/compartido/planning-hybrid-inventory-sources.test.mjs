@@ -97,7 +97,7 @@ test('the existing read-only gate permits only GET for this extra source endpoin
 });
 test('the integration exposes complementary sources only to Hybrid and connects historical receipts without connecting stock or TBX editing',()=>{
  const provider=readFileSync(new URL('./planning-scenario-runtime-provider.tsx',import.meta.url),'utf8');
- assert.match(provider,/hybrid:\{\.\.\.create\(hybrid\),inventorySources:createHybridInventorySourceCache\(hybrid\)\}/);
+ assert.match(provider,/hybrid:\{\.\.\.create\(hybrid\),inventorySources\}/);
  assert.match(provider,/hybridInventorySources=selectedModel==='hybrid'\?resources.hybrid.inventorySources:null/);
  const root=readFileSync(new URL('../flujo-inventario-gtc.tsx',import.meta.url),'utf8');
  assert.match(root,/usePlanningHybridInventory\(scenarioRuntime\?\.selectedModel==='hybrid'/);

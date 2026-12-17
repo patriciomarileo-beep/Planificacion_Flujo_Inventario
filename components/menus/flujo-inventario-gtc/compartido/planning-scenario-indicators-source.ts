@@ -1,4 +1,5 @@
 import { auxiliaryCoverageCosts } from './coverage-cost-horizon';
+import { hybridIndicatorOriginalContent } from './planning-hybrid-original-content';
 import { computeScenarioIndicators, scenarioIndicatorFingerprint } from './planning-scenario-indicators';
 import { freezeScenario, scenarioAssert, scenarioCanonical } from './planning-scenario-model';
 import type { FrozenPlanningScenario, PlanningScenario } from './planning-scenario-model';
@@ -27,7 +28,8 @@ export async function attachPlanningScenarioIndicators(original:FrozenPlanningSc
   const source:ScenarioIndicatorSource={catalog:structuredClone(input.catalog),budget:structuredClone(input.budget),
     accounting:structuredClone(input.accounting),reference:structuredClone(input.reference),horizon,now:input.now};
   const originals=computeScenarioIndicators(next,source,true);
-  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(scenarioCanonical([next.identity.key,source])));
+  const hybrid=next.inventory!.source.hybridFinancialPreparation?.identity.model==='hybrid';
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(scenarioCanonical([next.identity.key,hybridIndicatorOriginalContent(source,hybrid)])));
   const sourceIdentity=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
   next.identity.key=scenarioCanonical([next.identity.key,'shadow-effective-indicators-v1',sourceIdentity]);
   const fingerprint=scenarioIndicatorFingerprint(next);

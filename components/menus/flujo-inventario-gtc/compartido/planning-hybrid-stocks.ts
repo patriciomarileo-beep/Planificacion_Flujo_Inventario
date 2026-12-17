@@ -147,7 +147,8 @@ export function validateHybridStockFrame(snapshot:ObservedPlanningSnapshot,now:n
     ||!financialGraphEqual(expected.decisions,proof.decisions)||!financialGraphEqual(snapshot.hybridReceipts,base.hybridReceipts)
     ||!financialGraphEqual(snapshot.sources,base.sources)||!financialGraphEqual(snapshot.commercial,base.commercial)
     ||!financialGraphEqual(snapshot.commercialBusinesses,base.commercialBusinesses)||!financialGraphEqual(snapshot.commercialReference,base.commercialReference)
-    ||!financialGraphEqual(snapshot.study.coverage,base.study.coverage))throw Error('Los stocks, residuos o fuentes h\u00edbridos cambiaron sin una prueba compatible.');
+    ||!financialGraphEqual(snapshot.study.coverage,base.study.coverage)
+    ||!financialGraphEqual(snapshot.study.financialQuantization,base.study.financialQuantization))throw Error('Los stocks, residuos o fuentes h\u00edbridos cambiaron sin una prueba compatible.');
 }
 export function hybridStockNote(s:ScenarioReadonly<ObservedPlanningSnapshot>,month:number,scope?:Pick<GtcHistoryFilters,'gender'|'type'>):string {
   const p=s.hybridStocks;if(!p)return '';

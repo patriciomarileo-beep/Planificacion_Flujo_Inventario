@@ -33,7 +33,13 @@ test('all monthly identities and residuals use the existing financial equation a
 });
 test('General remains a separate original control; stock and cost discrepancies are preserved, never spread',async()=>{
  const p=await runtimeSource(),registry=createPlanningRuntimeRegistry(undefined,recorded.identity),entry=await registry.prepare('stock-general',p.source);
- assert.deepEqual(entry.session.original.inventory.general,capture.c.original.inventory.general);
+ const inventory=entry.session.original.inventory,control=capture.c.original.inventory.general;
+ assert.deepEqual(inventory.general.filter(m=>m.month<=9),control.filter(m=>m.month<=9));
+ for(const m of inventory.general)for(const field of ['sales','cost','margin'])assert.equal(m[field],control.find(p=>p.month===m.month)[field]);
+ const published=p.source.inventory.history.find(m=>m.year===2026&&m.month===10);
+ assert.equal(inventory.general.find(m=>m.month===10).closing,published.closing);
+ assert.equal(inventory.general.find(m=>m.month===11).opening,published.closing);
+ assert.deepEqual(inventory.distribution,p.replenishment);
  const c=p.snapshot.study.reconstruction.controls.find(c=>c.month===8);assert.notEqual(c.difference,'0');assert.equal(q(c.difference,9),q(c.publishedClosing,9)-q(c.closing,9));registry.dispose();
 });
 test('missing stock is an explicit original-method fallback, not an observed zero',()=>{

@@ -1,4 +1,5 @@
 import type { TbxScenarioState } from './planning-tbx-scenario-model';
+import type { HybridScenarioTexts } from './planning-hybrid-text';
 import type { ScenarioReceiptAction } from './planning-scenario-receipts-model';
 import type { ScenarioAffected, ScenarioCommercialProtection, ScenarioMarginPolicy, ScenarioProtectionField } from './planning-scenario-commercial-operations-model';
 import type { ScenarioIndicatorStateModel } from './planning-scenario-indicators-model';
@@ -95,6 +96,8 @@ export interface ScenarioOperation {
   affected: ScenarioAffected[];
 }
 export interface PlanningScenario {
+  /** Optional Hybrid-only representation. Absent in legacy checkpoints and other models. */
+  hybridTexts?: HybridScenarioTexts;
   mode: 'shadow';
   unit: 'MMCLP';
   identity: ScenarioIdentity;

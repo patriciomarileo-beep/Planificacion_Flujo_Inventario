@@ -1,6 +1,7 @@
 import { selectV2CommercialMonths } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
 import { generalAccountingGmroi, generalHistoricalRatios } from './general-historical-ratios';
 import { generalCoverageDays } from './planning-coverage-adapter';
+import { hybridFinancialCalendarActive, hybridGeneralGmroiStocks } from './planning-hybrid-financial-calendar';
 import type { HistoricalRatioInputs } from './general-historical-ratios';
 import type { PlanningDataModel } from './planning-data-model';
 
@@ -15,6 +16,8 @@ export function generalProjectedGmroi(input: HistoricalRatioInputs, historical =
   stocks = generalCoverageDays(input, historical), model: PlanningDataModel = 'current') {
   if (!historical || !input.scope) return null;
   const { scope, rows, commercial, accounting } = input;
+  const dynamic = model === 'hybrid' && hybridFinancialCalendarActive(input.hybridFinancialPreparation);
+  const gmroiStocks = dynamic ? hybridGeneralGmroiStocks(input) : null;
   const key = revision(commercial?.cacheVersion);
   const ready = !!commercial && !!accounting && accounting.source === 'bigquery' && accounting.table === TABLE
     && accounting.brand === scope.brand && accounting.className === scope.className && accounting.year === scope.year
@@ -23,7 +26,7 @@ export function generalProjectedGmroi(input: HistoricalRatioInputs, historical =
   const reasons: Array<{ month: number; text: string }> = [];
   const validated = Array.from({ length: 12 }, (_, index) => {
     const month = index + 1, own = rows.filter(r => r.year === scope.year && r.month === month), row = own[0];
-    if (month <= 9) {
+    if (!dynamic && month <= 9) {
       const original = historical.find(r => r.month === month)?.gmroi;
       // A zero cumulative mean can become positive later; it is not missing historical stock.
       const valid = original?.cumulativeMargin !== null && original?.cumulativeMargin !== undefined
@@ -45,19 +48,25 @@ export function generalProjectedGmroi(input: HistoricalRatioInputs, historical =
       && finite(row.cost) && finite(choice.cost) && near(row.cost, choice.cost);
     // Reuse the existing M2 trajectory validation; coverage's 2027 costs/value are irrelevant to GMROI.
     const stock = stocks?.filter(p => p.month === month) ?? [];
-    const closing = stock.length === 1 && finite(stock[0].indicator.closing) ? stock[0].indicator.closing : null;
+    const closing = dynamic ? gmroiStocks?.find(p => p.month === month)?.closing ?? null
+      : stock.length === 1 && finite(stock[0].indicator.closing) ? stock[0].indicator.closing : null;
     if (!compatible) reasons.push({ month, text: 'Margen contable ' + month + '/' + scope.year + ' pendiente o incompatible: se exige '
       + (expected ?? 'selección pendiente') + ' / ' + (expectedOrigin ?? 'origen pendiente') + ', mismo contexto, revisión, ejecución y registros que la hoja comercial.' });
-    if (closing === null) reasons.push({ month, text: 'Falta una trayectoria de stock M2 continua y compatible desde septiembre para ' + month + '/' + scope.year + '.' });
+    if (closing === null) reasons.push({ month, text: hybridFinancialCalendarActive(input.hybridFinancialPreparation)
+      ? 'Falta stock publicado o continuidad proyectada compatible con el corte independiente para ' + month + '/' + scope.year + '.'
+      : 'Falta una trayectoria de stock M2 continua y compatible desde septiembre para ' + month + '/' + scope.year + '.' });
     return { year: scope.year, month, sales: compatible ? row.sales : null, closing };
   });
-  return [...historical.map(r => ({ month: r.month, indicator: r.gmroi })), ...[10, 11, 12].map(month => {
+  const resultMonths = dynamic ? Array.from({ length: 12 }, (_, i) => i + 1) : [10, 11, 12];
+  return [...(dynamic ? [] : historical.map(r => ({ month: r.month, indicator: r.gmroi }))), ...resultMonths.map(month => {
     const indicator = generalAccountingGmroi(validated, ready ? accounting! : null, scope.year, month);
     return { month, indicator: { ...indicator, description: indicator.description
-      + ' GMROI contable general ' + scope.brand + ' / ' + scope.className + '. Enero–septiembre conserva el histórico; '
+      + ' GMROI contable general ' + scope.brand + ' / ' + scope.className + (dynamic ? '. Cierres mensuales validados por sus propios respaldos; continuidad de apertura controlada independientemente; ' : '. Enero–septiembre conserva el histórico; ')
       + (model === 'hybrid' ? 'MARGEN_CONTABILIDAD sigue el escenario REAL o FORECAST seleccionado por General en cada mes compatible. ' : 'octubre usa MARGEN_CONTABILIDAD REAL y noviembre–diciembre FORECAST. ')
-      + 'Stocks futuros proyectados con M2 desde septiembre; '
-      + 'no son cierres observados. Revisión Toolbox ' + (key ?? 'pendiente') + '. '
+      + (hybridFinancialCalendarActive(input.hybridFinancialPreparation)
+        ? 'Cierres publicados condicionados y stocks posteriores proyectados desde el corte independiente de ' + input.hybridFinancialPreparation!.effectiveGeneralAnchorMonth + '/' + scope.year + '; '
+        : 'Stocks futuros proyectados con M2 desde septiembre; ')
+      + (hybridFinancialCalendarActive(input.hybridFinancialPreparation) ? 'Las proyecciones posteriores no son cierres observados. Revisión Toolbox ' : 'no son cierres observados. Revisión Toolbox ') + (key ?? 'pendiente') + '. '
       + (input.accountingError ?? '') + ' ' + reasons.filter(r => r.month <= month).map(r => r.text).join(' ') } };
   })];
 }

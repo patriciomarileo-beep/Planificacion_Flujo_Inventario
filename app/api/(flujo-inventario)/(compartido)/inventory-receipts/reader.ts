@@ -1,5 +1,5 @@
 import type { BigQuery } from '@google-cloud/bigquery';
-import type { InventoryReceiptReadFilters, InventoryReceiptsResponse } from '../../../../../lib/menus/flujo-inventario/compartido/inventory-receipts';
+import type { InventoryReceiptMonth, InventoryReceiptReadFilters, InventoryReceiptsResponse } from '../../../../../lib/menus/flujo-inventario/compartido/inventory-receipts';
 import { RECEIPT_SOURCE_YEARS } from '../../../../../lib/menus/flujo-inventario/compartido/inventory-receipts';
 import { INVENTORY_PURCHASE_TABLE, PURCHASE_AMOUNT_SQL } from '../../../../../lib/menus/flujo-inventario/compartido/inventory-purchase-query';
 
@@ -71,11 +71,14 @@ export function createInventoryReceiptsReader(client: Pick<BigQuery, 'createQuer
         sources.add('sin datos'); return 0;
       });
       const total = values.some(value => value === null) ? null : values.reduce<number>((sum, value) => sum + value!, 0);
+      const availability: InventoryReceiptMonth['availability'] = values.some(value => value === null) ? 'null'
+        : !selected.length || sources.size === 1 && sources.has('sin datos') ? 'absent'
+        : sources.has('sin datos') ? 'partial' : 'available';
       const origin = `${month}/${year} · ${sources.has('CTO_ACUM_INGRESO') ? 'CTO_ACUM_INGRESO de Plan Flujo Inventario. ' : ''}`
         + (sources.has('COMPRA') ? `Respaldo COMPRA de ${RECEIPTS_PURCHASE_TABLE}; solo clases sin CTO_ACUM_INGRESO utilizable. ` : '')
         + (sources.size === 0 || sources.has('sin datos') ? 'Sin CTO_ACUM_INGRESO ni COMPRA para parte o todo el alcance: 0 en esos segmentos. ' : '')
         + (total === null ? 'Compra nula o no numérica: ingreso pendiente.' : 'MM CLP; suma de las colecciones del mes, sin redondeo previo.');
-      return { year, month, value: finite(total) ? total === 0 ? 0 : total : null, origin };
+      return { year, month, value: finite(total) ? total === 0 ? 0 : total : null, origin, availability };
     }));
     const classNames = filters.className === '__TOTAL_BRAND__' ? [...new Set(rows.map(row => row.className))] : [filters.className];
     return { ...filters, years, source: 'bigquery', months: calendar(rows), classes: classNames.map(className => ({

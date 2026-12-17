@@ -4,7 +4,7 @@ import { usePlanningScenarioRuntime } from '../compartido/planning-scenario-runt
 import { usePlanningScopeEditor } from '../compartido/planning-scenario-type-editor';
 import { planningRuntimeChartMonths } from '../compartido/planning-scenario-runtime-presentation';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
-import { planningRuntimeContextKey, planningRuntimeEntryCurrent, readOnlyPlanningRows, PLANNING_SCENARIO_READ_NOTICE } from '../compartido/planning-scenario-runtime';
+import { planningRuntimeContextKey, planningRuntimeEntryCurrent, planningRuntimeEntryReadable, readOnlyPlanningRows, PLANNING_SCENARIO_READ_NOTICE } from '../compartido/planning-scenario-runtime';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { BusinessField, BusinessMonthPlans, BusinessPlanEntry } from '@/lib/menus/flujo-inventario/planificacion/inventory-business-plan';
@@ -39,6 +39,7 @@ import { previousYearSalesReference } from '../compartido/scenario-year';
 import { INVENTORY_ADJUSTMENT_FORMULA } from '../compartido/projection-model';
 import { HISTORICAL_MEAN_RECEIPT_METHOD } from '../compartido/general-receipt-forecast';
 import { generalAccountingMarginRow } from '../compartido/general-accounting-margin-row';
+import { withHybridGeneralRoyalty } from '../compartido/hybrid-general-royalty';
 import { generalProjectedGmroi } from '../compartido/general-projected-gmroi';
 import { generalCoverageDays } from '../compartido/planning-coverage-adapter';
 import { generalHistoricalRatios, PLANNING_COVERAGE_DAYS_FORMULA, PLANNING_GMROI_FORMULA } from '../compartido/general-historical-ratios';
@@ -54,6 +55,8 @@ interface PlanningSheetProps {
   historicalRatioScope?: HistoricalRatioScope;
   historicalAccountingMargin?: AccountingMarginResponse | null;
   historicalAccountingError?: string | null;
+  hybridRoyalty?: AccountingMarginResponse | null;
+  hybridRoyaltyError?: string | null;
   planningSummary?: ReactNode;
   navigation?: ReactNode;
   planningTools?: ReactNode;
@@ -113,7 +116,10 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   const runtime=usePlanningScenarioRuntime();
   const experimental=!!runtime?.enabled&&props.year===2026&&!!props.historicalRatioScope&&!props.local&&!props.preparedBusinessDetails;
   const heldEntry=experimental&&runtime?.active.context===planningRuntimeContextKey(props.historicalRatioScope!,runtime?.identity)?runtime.active.entry:null;
-  const entry=planningRuntimeEntryCurrent(heldEntry)?heldEntry:null;
+  const entry=runtime&&planningRuntimeEntryReadable(heldEntry,runtime.identity,runtime.hybridInventorySources?.authorized()??false)?heldEntry:null;
+  const canEdit=!!runtime?.editing&&planningRuntimeEntryCurrent(entry);
+  const leaseCurrent=Boolean(planningRuntimeEntryCurrent(entry));
+  const retainedHybrid=runtime?.selectedModel==='hybrid'&&!!entry&&!leaseCurrent;
   const reconstruction = useSegmentPlanningPresentation();
   const { local } = props;
   const prepared = props.preparedBusinessDetails;
@@ -414,12 +420,16 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
 
   const annualSummary = props.financialSummaryBinding && year === 2026 && !reconstruction && !local && !prepared
     ? generalSummary(props.financialSummaryBinding, displayedRows, periodValueCell) : null;
-  const originalRead=experimental&&entry?runtime!.registry.rememberGeneral(entry,displayedRows,annualSummary,!!runtime?.editing):null;
+  const originalRead=experimental&&entry?runtime!.registry.rememberGeneral(entry,retainedHybrid&&entry.general?entry.general.rows:displayedRows,retainedHybrid&&entry.general?entry.general.summary:annualSummary,!!runtime?.editing):null;
   const sharedRows=originalRead?.rows??(experimental?readOnlyPlanningRows(displayedRows):displayedRows);
   const sharedSummary=originalRead?.summary??annualSummary;
   const scopeEditor=usePlanningScopeEditor(entry,{brand:props.historicalRatioScope?.brand??'',className:props.historicalRatioScope?.className??'',year,
-    collection:GTC_ALL,gender:GTC_ALL,type:GTC_ALL},sharedRows,experimental&&!!runtime?.editing,
+    collection:GTC_ALL,gender:GTC_ALL,type:GTC_ALL},sharedRows,experimental&&canEdit,
     month=>variationReferenceFor(month)?.value??null);
+  const royaltyRows=runtime?.identity.model==='hybrid'&&props.historicalRatioScope&&!reconstruction&&!local&&!prepared
+    ?withHybridGeneralRoyalty({identity:runtime.identity,scope:{kind:'general'},context:props.historicalRatioScope,rows:scopeEditor.rows,
+      snapshot:entry?.saved?entry.session.hybridRoyalty??null:undefined,royalty:props.hybridRoyalty??null,error:props.hybridRoyaltyError,commercial:props.salesSourceResponse,expectedToolboxVersion:entry?.session.original.identity.revisions.toolbox})
+    :scopeEditor.rows;
   const scenarioState=annualSummary?planningSheetState({summary:sharedSummary!,readOnly:experimental&&!scopeEditor.actions,
     provisional:rows.some(row=>!row.readOnly&&(row.phase==='projection'||row.phase==='bridge'))}):null;
   const monthProvenance = generalMonthProvenance({scope:props.historicalRatioScope, rows, history, commercial:props.salesSourceResponse});
@@ -451,12 +461,12 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       </>} : undefined}
       appearance={year === 2026 && props.historicalRatioScope?.year === 2026 && !reconstruction && !local && !prepared ? 'patricio-2026' : undefined} navigation={annualSummary ? undefined : props.navigation}
       heading={compact ? 'Planificación financiera estimada — '+year : undefined}
-      context={compact ? reconstruction?.controls ?? props.planningSummary : undefined} localPlan={Boolean(local)} rows={scopeEditor.rows}
+      context={compact ? reconstruction?.controls ?? props.planningSummary : undefined} localPlan={Boolean(local)} rows={royaltyRows}
       footnote={reconstruction ? 'Escenario estimado local: no modifica el plan agregado. Cierres y Días Financieros se calculan solo con componentes completos del escenario. Los ajustes modelados no son movimientos físicos; diferencias y supuestos en los detalles.' : undefined}
       months={reconstruction ? Array.from({ length: 12 }, (_, i) => ({ month: i + 1, edited:reconstruction.editedMonths.includes(i+1) })) : rows.map((row) => ({ month: row.month, provenance: monthProvenance.get(row.month), edited: props.editedBusinessMonths.includes(row.year + '-' + row.month)
         || [monthlySales, monthlyMargins, monthlyCosts, receipts, local?.adjustments ?? {}].some((values) => values[row.year + '-' + row.month] !== undefined) }))}
       regionLabel={reconstruction ? 'Hoja mensual de planificación ' + year : 'Hoja mensual editable ' + year}
-      canRestoreMonth={experimental?month=>[11,12].includes(month):undefined}
+      canRestoreMonth={experimental?month=>(runtime?.selectedModel!=='hybrid'||canEdit)&&[11,12].includes(month):undefined}
       onRestoreMonth={(month) => { if(experimental){void scopeEditor.restoreMonth?.(month);return;} if(reconstruction){reconstruction.onRestoreMonth(month);return;} const key = year + '-' + month; onResetMonth(key); forgetDraft(key); }}
       comparisons={reconstruction?.comparisons ?? { availableYears, selectedYears: visibleYears, onYearsChange: onComparisonYearsChange,
         toolbox: { enabled: Boolean(budget && budget.availability !== 'missing'), visible: showToolboxReference, onChange: onToolboxReferenceChange },

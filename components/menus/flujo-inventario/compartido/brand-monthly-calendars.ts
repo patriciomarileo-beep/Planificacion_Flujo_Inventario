@@ -13,9 +13,10 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 
 // Run the same monthly-sheet engine separately for each class. Add monetary
 // balances and flows before calculating ratios; never add or average class days.
-export function brandMonthlyCalendars({ brand, years, history, plans, sources, receipts, boundary }: {
+export function brandMonthlyCalendars({ brand, years, history, plans, sources, receipts, boundary, originalsOnly = false }: {
   brand: string; years: readonly number[]; history: readonly ClassHistoryCalendar[]; plans: readonly AnnualInventoryPlan[];
   sources: readonly ToolboxSalesResponse[]; receipts: InventoryReceiptsResponse | null; boundary: { year: number; month: number };
+  originalsOnly?: boolean;
 }) {
   const selectedYears = [...new Set(years)].sort((a, b) => a - b);
   const saved = plans.filter(plan => plan.brand === brand && !plan.className.startsWith('__'));
@@ -39,7 +40,7 @@ export function brandMonthlyCalendars({ brand, years, history, plans, sources, r
         // only where its brand total is available; missing totals stay pending.
         for (const [values, totals] of [[classSales, toolboxScenarioSales(response, defaultToolboxSalesScenario(response), response.year, boundary)],
           [classCosts, toolboxScenarioCosts(response, defaultToolboxSalesScenario(response), response.year, boundary)]] as const) {
-          for (const [key, point] of Object.entries(totals)) values[key] = { value: finite(point.value) ? 0 : null, origin: 'Clase sin registros en Toolbox' };
+          for (const [key, point] of Object.entries(totals)) values[key] = { value: !originalsOnly && finite(point.value) ? 0 : null, origin: 'Clase sin registros en Toolbox' };
         }
       }
       Object.assign(sales, classSales); Object.assign(costs, classCosts);
@@ -47,7 +48,7 @@ export function brandMonthlyCalendars({ brand, years, history, plans, sources, r
     }
     const receiptGroup = receiptSource?.classes?.find(row => row.className === className);
     const receiptValues = receiptSource ? inventoryReceiptValues({ ...receiptSource, className,
-      months: receiptGroup?.months ?? (receiptSource.months.map(row => ({ ...row, value: row.value === null ? null : 0 }))) }) : {};
+      months: receiptGroup?.months ?? (receiptSource.months.map(row => ({ ...row, value: originalsOnly || row.value === null ? null : 0 }))) }) : {};
     const context = buildProjectionContext(classHistory);
     const simulation = simulateInventory(context, { growth: 0, margin: context.suggestedMargin, manualOpening: null,
       salesBases: {}, receipts: {}, adjustments: {}, throughYear, savedMonths: saved.filter(plan => plan.className === className).flatMap(plan => plan.months),

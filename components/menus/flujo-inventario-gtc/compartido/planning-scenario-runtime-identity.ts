@@ -13,7 +13,7 @@ type RuntimeSnapshotContent = Pick<ScenarioReadonly<ObservedPlanningSnapshot>, '
   & Partial<Pick<ScenarioReadonly<ObservedPlanningSnapshot>, 'checkedAt' | 'expiresAt' | 'hybridReceipts' | 'hybridStocks'>>;
 
 /** Project identity only. Preserve the original acquisition evidence and every financial field. */
-export function planningRuntimeSnapshotContent(snapshot: RuntimeSnapshotContent): Record<string, unknown> {
+export function planningRuntimeSnapshotContent(snapshot: RuntimeSnapshotContent, acquisitionMetadata = false): Record<string, unknown> {
   const sources = Object.fromEntries(Object.entries(snapshot.sources).map(([key, source]) => {
     // Only known reader execution evidence is auxiliary, never arbitrary jobId/amount fields.
     if (Object.getPrototypeOf(source) !== Object.prototype) return [key, source];
@@ -22,12 +22,13 @@ export function planningRuntimeSnapshotContent(snapshot: RuntimeSnapshotContent)
     return [key, content];
   }));
   return { ...snapshot, sources, checkedAt: undefined, expiresAt: undefined,
+    ...(acquisitionMetadata ? {fetchedAt:undefined} : {}),
     ...(snapshot.hybridReceipts ? { hybridReceipts: { ...snapshot.hybridReceipts,
       source:{...snapshot.hybridReceipts.source,table:hybridTableFinancialContent(snapshot.hybridReceipts.source.table)},
-      base: planningRuntimeSnapshotContent(snapshot.hybridReceipts.base) } } : {}),
+      base: planningRuntimeSnapshotContent(snapshot.hybridReceipts.base, acquisitionMetadata) } } : {}),
     ...(snapshot.hybridStocks ? { hybridStocks: { ...snapshot.hybridStocks,
       source:{...snapshot.hybridStocks.source,table:hybridTableFinancialContent(snapshot.hybridStocks.source.table)},
-      base: planningRuntimeSnapshotContent(snapshot.hybridStocks.base) } } : {}),
+      base: planningRuntimeSnapshotContent(snapshot.hybridStocks.base, acquisitionMetadata) } } : {}),
   };
 }
 
@@ -36,8 +37,9 @@ export function planningRuntimeOriginalSignature(value: {
   snapshot: ObservedPlanningSnapshot; catalog: GtcCatalog; [key: string]: unknown;
 }) {
   const { snapshot, catalog } = value;
+  const identity=(value.identity??value.model) as {model?:string}|undefined;
   return JSON.stringify({ ...value,
-    snapshot: planningRuntimeSnapshotContent(snapshot),
+    snapshot: planningRuntimeSnapshotContent(snapshot, identity?.model==='hybrid'),
     catalog: { source: catalog.source, table: catalog.table, brand: catalog.brand,
       sourceModifiedAt: catalog.sourceModifiedAt, combinations: catalog.combinations, years: catalog.years },
   });

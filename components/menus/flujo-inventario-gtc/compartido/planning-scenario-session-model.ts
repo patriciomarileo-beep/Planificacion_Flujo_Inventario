@@ -51,6 +51,8 @@ export interface ScenarioWorkDraft {
   readonly edit: ScenarioCellEdit | null;
 }
 export interface PlanningScenarioSession {
+  /** Optional v1 extension; missing in legacy plans means Royalty remains pending. */
+  readonly hybridRoyalty?: import('./hybrid-royalty-snapshot').HybridRoyaltySnapshot;
   readonly mode: 'shadow-session';
   readonly domain: ScenarioSessionDomain;
   readonly key: string;

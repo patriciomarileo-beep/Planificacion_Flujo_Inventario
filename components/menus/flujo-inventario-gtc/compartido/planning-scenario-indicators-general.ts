@@ -3,6 +3,7 @@ import { calculatePlanningCoverageDays, PLANNING_COVERAGE_DAYS_FORMULA } from '.
 import { generalProjectedGmroi } from './general-projected-gmroi';
 import { hybridIndicatorSnapshot } from './planning-hybrid-indicator-inputs';
 import { generalCoverageDays } from './planning-coverage-adapter';
+import { hybridFinancialCalendarActive, hybridGeneralStocks, hybridGeneralGmroiStocks } from './planning-hybrid-financial-calendar';
 import { generalHistoricalRatios, generalAccountingGmroi, PLANNING_GMROI_FORMULA } from './general-historical-ratios';
 import { coverageBudgetMonths } from './coverage-cost-horizon';
 import { selectV2CommercialMonths } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
@@ -17,7 +18,9 @@ import type { MonthlyValueCell } from './monthly-planning-grid';
 export function generalScenarioIndicators(s:PlanningScenario,source:ScenarioIndicatorSource,original:boolean):ScenarioIndicatorPoint[]{
   const inventory=s.inventory!,context={brand:s.identity.brand,className:s.identity.className,year:2026};
   const base=inventory.originals.general;
-  const ratioInput={scope:context,rows:base,history:inventory.source.history,commercial:s.originals.totals!,budget:source.budget,accounting:source.accounting};
+  const calendar=inventory.source.hybridFinancialPreparation,dynamic=hybridFinancialCalendarActive(calendar);
+  const ratioInput={scope:context,rows:base,history:inventory.source.history,commercial:s.originals.totals!,budget:source.budget,accounting:source.accounting,
+    ...(dynamic?{hybridFinancialPreparation:calendar}:{})};
   const historical=generalHistoricalRatios(ratioInput),baseCoverage=generalCoverageDays(ratioInput,historical),baseGmroi=generalProjectedGmroi(ratioInput,historical,baseCoverage,hybridIndicatorSnapshot(inventory.source.snapshot)?'hybrid':'current');
   const decisions=selectV2CommercialMonths(s.originals.totals!,context);
   const futureBudget=coverageBudgetMonths(context,s.identity.revisions.toolbox,source.budget);
@@ -26,7 +29,9 @@ export function generalScenarioIndicators(s:PlanningScenario,source:ScenarioIndi
     const c=s.commerce!.months.find(m=>m.month===r.month)!,old=s.commerce!.originals.months.find(m=>m.month===r.month)!;
     return {...r,sales:!original&&c.general.salesLedger!==old.general.salesLedger?c.general.sales:r.sales};
   });
-  const stockValid=(month:number)=>month<=9?baseCoverage?.find(p=>p.month===month)?.indicator.closing??null
+  const dynamicStocks=dynamic?hybridGeneralStocks({...ratioInput,rows}):null;
+  const gmroiStocks=dynamic?hybridGeneralGmroiStocks({...ratioInput,rows}):null;
+  const stockValid=(month:number)=>dynamic?dynamicStocks?.find(p=>p.month===month)?.closing??null:month<=9?baseCoverage?.find(p=>p.month===month)?.indicator.closing??null
     :rows.filter(r=>r.month>=10&&r.month<=month).every(r=>{
       const p=inventory.scopes.find(t=>t.id==='general')!.months.find(p=>p.month===r.month)!;
       return r.closing!==null&&r.closing>=0&&p.availability!=='infeasible'&&p.availability!=='pending';
@@ -35,7 +40,8 @@ export function generalScenarioIndicators(s:PlanningScenario,source:ScenarioIndi
     cost:decisions.find(d=>d.month===r.month)?.status==='available'?r.cost:null})),
     ...futureBudget.months.map(r=>({...r,closing:null}))];
   const months=Array.from({length:12},(_,i)=>{
-    const month=i+1,row=rows[i],old=base[i],df=calculatePlanningFinancialDays(rows,2026,month);
+    const month=i+1,row=rows[i],old=base[i],df=calculatePlanningFinancialDays(dynamic?rows.map(r=>({...r,closing:stockValid(r.month),
+      cost:decisions.find(d=>d.month===r.month)?.status==='available'?r.cost:null})):rows,2026,month);
     const coverage=original?baseCoverage?.find(p=>p.month===month)?.indicator??calculatePlanningCoverageDays([],2026,month)
       :calculatePlanningCoverageDays(coverageRows,2026,month);
     const gmroi=baseGmroi?.find(p=>p.month===month)?.indicator??generalAccountingGmroi([],null,2026,month);
@@ -43,7 +49,7 @@ export function generalScenarioIndicators(s:PlanningScenario,source:ScenarioIndi
     const reference=refs['2025-'+month]?.value??null;
     const variation=variationFromSales(reference??undefined,row.sales);
     const sensitivity=affected
-      ?generalAccountingGmroi(rows.map(r=>({...r,closing:r.month>9?stockValid(r.month):r.closing})),gmroi.cumulativeMargin!==null?source.accounting:null,2026,month):null;
+      ?generalAccountingGmroi(rows.map(r=>({...r,closing:dynamic?gmroiStocks?.find(p=>p.month===r.month)?.closing??null:r.month>9?stockValid(r.month):r.closing})),gmroi.cumulativeMargin!==null?source.accounting:null,2026,month):null;
     return {month,row,old,df,coverage,gmroi,affected,reference,variation,sensitivity};
   });
   const records:ScenarioIndicatorPoint[]=[];
@@ -57,6 +63,9 @@ export function generalScenarioIndicators(s:PlanningScenario,source:ScenarioIndi
       if(id==='financial-days'){
         cell=period.kind==='month'?planningFinancialDaysCell(m.df,'financial-days-2026-'+end)
           :planningFinancialPeriodCells(month=>months[month-1].df)[period.period];
+        if(dynamic&&end>Math.max(...inventory.source.snapshot.study.input.months.map(p=>p.month)))
+          cell={...cell,provenance:(cell.provenance??'')+' Modelo híbrido: cierre publicado condicionado en '
+            +calendar.effectiveGeneralAnchorMonth+'/'+context.year+' y continuidad estimada posterior; ingresos y ajustes históricos desconocidos permanecen pendientes.'};
         audit={formula:PLANNING_FINANCIAL_DAYS_FORMULA,numerator:m.df.closing,denominator:m.df.dailyCost,ids,detail:{cumulativeCost:m.df.cumulativeCost,periodDays:m.df.periodDays}};
       }else if(id==='coverage-days'||id==='gmroi'){
         const r=id==='coverage-days'?m.coverage:m.gmroi;

@@ -7,12 +7,12 @@ const {createObservedInventoryReader:reader,OBSERVED_INVENTORY_READS:specs}=awai
 const {createGtcHistoryGet:handler}=await import('./handler.ts');
 const cap=100_000_000;
 const all='__GTC_ALL__',filters={brand:'EXAMPLE',className:'CALZADO',year:2026,collection:all,gender:all,type:all};
-function mock(){
- const s={calls:[],time:Date.UTC(2026,10,23),modified:Date.UTC(2026,10,20),bytes:1000,dryError:null,schema:true,changed:false,metadata:0,fail:false};
+function mock(selective=false){
+ const s={calls:[],time:Date.UTC(2026,10,23),modified:Date.UTC(2026,10,20),bytes:1000,dryError:null,schema:true,changed:false,metadata:0,fail:false,modifiedBy:{}};
  const commercial=[];for(const year of [2024,2025,2026])for(let month=1;month<=(year===2026?2:12);month++)for(const type of ['A','B'])commercial.push({year,month,collection:'INVIERNO-'+year,gender:'MUJER',type,sales:20,cost:10,units:1,records:1,invalidSales:0,invalidCost:0,invalidUnits:0});
  const raw={commercial,commercialBusiness:commercial.map(r=>({...r,business:'RETAIL',units:null})),financial:[1,2].map(month=>({year:2026,month,collection:'INVIERNO-2026',opening:month===1?100:110,receipts:30,adjustments:0,cost:20,sales:40,closing:month===1?110:120})),original:[{year:2025,month:12,collection:'INVIERNO-2026',closing:100,records:1,invalid:0,invalidDates:0,dates:['2025-12-31']}]};
- const client={dataset(){return{table(name){return{async getMetadata(){s.metadata++;const req=[...new Set(specs.filter(x=>'ft_cl_planificacion_'+x.table===name).flatMap(x=>x.required))];return[{lastModifiedTime:String(s.modified+(s.changed&&s.calls.filter(x=>!x.dryRun).length===4?1:0)),schema:{fields:(s.schema?req:[]).map(name=>({name,type:'STRING'}))}}];}};}};},async createQueryJob(options){s.calls.push(options);assert.doesNotMatch(options.query,/\b(INSERT|UPDATE|DELETE|MERGE|CREATE|DROP|ALTER|TRUNCATE)\b|TB_FLUJO_INVENTARIO_ANUAL|TB_STOCK_DISP_TIENDAS_BODEGAS/i);const spec=specs.find(x=>x.query===options.query);assert.ok(spec);assert.equal(options.maximumBytesBilled,String(spec.limit));if(options.dryRun){if(s.dryError===spec.key)throw Error('Dry run failed');return[{metadata:{statistics:{totalBytesProcessed:String(typeof s.bytes==='object'?s.bytes[spec.key]:s.bytes)}}}];}assert.equal(s.calls.slice(Math.floor((s.calls.length-1)/8)*8,Math.floor((s.calls.length-1)/8)*8+4).every(x=>x.dryRun),true,'Every dry run precedes all data jobs');if(s.fail)throw Error('Unavailable');return[{id:'test-'+spec.key,async getQueryResults(){return[raw[spec.key]];},async getMetadata(){return[{statistics:{totalBytesProcessed:'1000',query:{totalBytesBilled:'1000'}}}];}}];}};
- return{s,client,read:reader(client,'us-east4',()=>s.time),raw};
+ const client={dataset(){return{table(name){return{async getMetadata(){s.metadata++;const req=[...new Set(specs.filter(x=>'ft_cl_planificacion_'+x.table===name).flatMap(x=>x.required))];return[{lastModifiedTime:String(s.modified+(s.modifiedBy[name]??0)+(s.changed&&s.calls.filter(x=>!x.dryRun).length===4?1:0)),schema:{fields:(s.schema?req:[]).map(name=>({name,type:'STRING'}))}}];}};}};},async createQueryJob(options){s.calls.push(options);assert.doesNotMatch(options.query,/\b(INSERT|UPDATE|DELETE|MERGE|CREATE|DROP|ALTER|TRUNCATE)\b|TB_FLUJO_INVENTARIO_ANUAL|TB_STOCK_DISP_TIENDAS_BODEGAS/i);const spec=specs.find(x=>x.query===options.query);assert.ok(spec);assert.equal(options.maximumBytesBilled,String(spec.limit));if(options.dryRun){if(s.dryError===spec.key)throw Error('Dry run failed');return[{metadata:{statistics:{totalBytesProcessed:String(typeof s.bytes==='object'?s.bytes[spec.key]:s.bytes)}}}];}if(!selective)assert.equal(s.calls.slice(Math.floor((s.calls.length-1)/8)*8,Math.floor((s.calls.length-1)/8)*8+4).every(x=>x.dryRun),true,'Every dry run precedes all data jobs');if(s.fail)throw Error('Unavailable');return[{id:'test-'+spec.key,async getQueryResults(){return[raw[spec.key]];},async getMetadata(){return[{statistics:{totalBytesProcessed:'1000',query:{totalBytesBilled:'1000'}}}];}}];}};
+ return{s,client,read:reader(client,'us-east4',()=>s.time,undefined,()=>selective),raw};
 }
 test('joint reader performs four bounded SELECTs with dry runs first and logs bytes and source jobs',async()=>{const {s,read}=mock(),v=await read(filters);assert.equal(s.calls.length,8);assert.equal(v.study.input.composition.groups.length,2);assert.equal(v.study.reconstruction.rows.length,4);assert.equal(v.study.reconstruction.rows.every(r=>Number(r.closing)>=0),true);for(const source of Object.values(v.sources)){assert.equal(source.processedBytes,1000);assert.equal(source.billedBytes,1000);assert.ok(source.jobId);}assert.deepEqual(v.commercial.map(r=>r.cost),[10,10,10,10]);});
 test('over-budget dry run stops every data scan, including sources whose dry run succeeded',async()=>{const {s,read}=mock();s.bytes=cap+1;await assert.rejects(read(filters),e=>e.status===413&&e.estimatedBytes===cap+1);assert.equal(s.calls.filter(o=>!o.dryRun).length,0);});
@@ -39,3 +39,21 @@ test('handler reports the failing specification budget and source instead of a f
 
  test('commercial reference reuses already-read historical rows and audit periods without changing the joint inventory result',async()=>{
  const h=mock(),s=await h.read(filters);assert.equal(h.s.calls.length,8);assert.equal(s.commercialReference.scope,'all-collections-all-gt');assert.equal(s.commercialReference.version,s.sources.commercial.version);assert.equal(s.commercialReference.rows.length,48);assert.ok(s.commercialReference.rows.every(r=>r.year===2024||r.year===2025));assert.ok(s.commercialReference.auditedPeriods.some(p=>p.year===2024&&p.month===10&&p.state==='passed'));assert.equal(s.study.reconstruction.rows.length,4);assert.ok(s.commercial.every(r=>r.year===2026));});
+
+
+test('Hybrid reuses every unchanged observed source when only financial history changes',async()=>{
+ const f=mock(true),first=await f.read(filters);f.s.time+=31000;
+ f.s.modifiedBy['ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO']=1;
+ const next=await f.read(filters),calls=f.s.calls.slice(8);
+ assert.equal(calls.length,2);assert(calls[0].dryRun);assert(!calls[1].dryRun);
+ assert(calls.every(c=>c.query===specs.find(s=>s.key==='financial').query));
+ assert.notEqual(first.revision,next.revision);assert.equal(next.sources.commercial.jobId,first.sources.commercial.jobId);
+ assert.equal(next.sources.original.jobId,first.sources.original.jobId);
+});
+test('Hybrid reloads both affected commercial aggregates without rescanning history or inventory',async()=>{
+ const f=mock(true);await f.read(filters);f.s.time+=31000;
+ f.s.modifiedBy['ft_cl_planificacion_TB_TBX_VENTA_TRX_INV_ERP_CL']=1;
+ await f.read(filters);const calls=f.s.calls.slice(8);
+ assert.equal(calls.length,4);assert(calls.slice(0,2).every(c=>c.dryRun));
+ assert(calls.every(c=>['commercial','commercialBusiness'].some(k=>specs.find(s=>s.key===k).query===c.query)));
+});

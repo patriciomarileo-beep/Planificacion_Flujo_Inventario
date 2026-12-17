@@ -23,6 +23,7 @@ export const ACCOUNTING_MARGIN_QUERY = `
   QUALIFY ROW_NUMBER() OVER (PARTITION BY month ORDER BY CASE scenario WHEN @scenario THEN 0 WHEN @forecastScenario THEN 1 ELSE 2 END) = 1
   ORDER BY month
 `;
+export const ROYALTY_QUERY = ACCOUNTING_MARGIN_QUERY.replace('SUM(MARGEN_CONTABILIDAD)', 'SUM(ROYALTY)');
 interface QueryRow { month: number; scenario: string; executionDate: string | { value: string } | null; value: number | null; records: number }
 export class AccountingMarginReadError extends Error {
   public status: number;
@@ -30,11 +31,11 @@ export class AccountingMarginReadError extends Error {
 }
 
 export async function readAccountingMargin(client: Pick<BigQuery, 'createQueryJob'>, location: string,
-  filters: AccountingMarginFilters): Promise<AccountingMarginResponse> {
+  filters: AccountingMarginFilters, metric: 'accounting-margin' | 'royalty' = 'accounting-margin'): Promise<AccountingMarginResponse> {
   const scenario = `${filters.year}E`;
   const forecastScenario = `${filters.year}FR`;
   const estimateScenario = `${filters.year}_E`;
-  const options = { query: ACCOUNTING_MARGIN_QUERY, location, maximumBytesBilled: String(MAX_ACCOUNTING_MARGIN_BYTES),
+  const options = { query: metric === 'royalty' ? ROYALTY_QUERY : ACCOUNTING_MARGIN_QUERY, location, maximumBytesBilled: String(MAX_ACCOUNTING_MARGIN_BYTES),
     params: { brand: filters.brand, className: filters.className, scenario, forecastScenario, estimateScenario, totalBrand: '__TOTAL_BRAND__' } };
   const [dry] = await client.createQueryJob({ ...options, dryRun: true });
   const bytes = Number(dry.metadata.statistics?.totalBytesProcessed);

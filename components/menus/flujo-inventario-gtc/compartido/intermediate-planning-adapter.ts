@@ -99,6 +99,8 @@ export interface IntermediateScopePresentation {
   salesComparison: (period: IntermediateIndicatorPeriod) => IntermediateSalesComparison;
 }
 export interface IntermediateAdapterInput extends Omit<IntermediateAssemblyInput, 'scope' | 'data' | 'now' | 'disclosures'> {
+  /** Recovery-only parse reuse; every context, revision and lease check still runs. */
+  cacheRevisionReads?:boolean;
   context: Pick<GtcHistoryFilters, 'brand' | 'className' | 'year'>;
   catalog: GtcCatalog;
   now?: () => number;
@@ -124,7 +126,14 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
   const clock = input.now ?? Date.now;
   const comparisonReference = s?.commercialReference, comparisonReferenceRows = comparisonReference?.rows;
   const comparisonReferenceRevision = JSON.stringify([comparisonReference?.table, comparisonReference?.version, comparisonReference?.scope, comparisonReference?.auditedPeriods]);
-  const revisions = JSON.stringify([s?.revision, s?.fetchedAt, c?.revision, d?.revision, h?.revision, receipts?.revision, catalog.sourceModifiedAt]);
+  const initialRevisionValues=[s?.revision,s?.fetchedAt,c?.revision,d?.revision,h?.revision,receipts?.revision,catalog.sourceModifiedAt];
+  let revisions=input.cacheRevisionReads?undefined:JSON.stringify(initialRevisionValues);
+  const revisionIdentity=()=>revisions??=JSON.stringify(initialRevisionValues);
+  const parsedRevisions=new Map<string,unknown[]>();
+  const revision=(text:string):unknown[]=>{
+    if(!input.cacheRevisionReads)return JSON.parse(text) as unknown[];
+    let held=parsedRevisions.get(text);if(!held){held=JSON.parse(text) as unknown[];parsedRevisions.set(text,held);}return held;
+  };
   const assertCurrent = (captureImmutable = false) => {
     if (context.year !== 2026 || catalog.source !== 'bigquery' || catalog.brand !== context.brand || !Number.isFinite(Date.parse(catalog.expiresAt)))
       throw new IntermediatePlanningAdapterError('incompatible', 'Catálogo o contexto incompatible para el adaptador GT.');
@@ -135,15 +144,16 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
       catch (error) { throw new IntermediatePlanningAdapterError('incompatible', error instanceof Error ? error.message : 'Reconstrucción incompatible.'); }
     }
     if (c && (!s || c.brand !== context.brand || c.className !== context.className || c.year !== context.year
-      || JSON.parse(c.revision)[4] !== s.revision)) throw new IntermediatePlanningAdapterError('incompatible', 'La distribución comercial pertenece a otra revisión.');
+      || revision(c.revision)[4] !== s.revision)) throw new IntermediatePlanningAdapterError('incompatible', 'La distribución comercial pertenece a otra revisión.');
     if (d && (!s || !c || d.brand !== context.brand || d.className !== context.className || d.year !== context.year
-      || JSON.parse(d.revision)[3] !== s.revision || JSON.parse(d.revision)[5] !== c.revision))
+      || revision(d.revision)[3] !== s.revision || revision(d.revision)[5] !== c.revision))
       throw new IntermediatePlanningAdapterError('incompatible', 'La simulación financiera pertenece a otra revisión.');
     if (receipts && (!s || receipts.brand !== context.brand || receipts.className !== context.className || receipts.year !== context.year
-      || JSON.parse(receipts.revision)[0] !== s.revision)) throw new IntermediatePlanningAdapterError('incompatible', 'Los ingresos presentados pertenecen a otra revisión.');
-    if (h && (!s || !c || JSON.parse(h.revision)[1] !== s.revision || JSON.parse(h.revision)[2] !== c.revision))
+      || revision(receipts.revision)[0] !== s.revision)) throw new IntermediatePlanningAdapterError('incompatible', 'Los ingresos presentados pertenecen a otra revisión.');
+    if (h && (!s || !c || revision(h.revision)[1] !== s.revision || revision(h.revision)[2] !== c.revision))
       throw new IntermediatePlanningAdapterError('incompatible', 'El horizonte auxiliar pertenece a otra revisión.');
-    if (revisions !== JSON.stringify([s?.revision, s?.fetchedAt, c?.revision, d?.revision, h?.revision, receipts?.revision, catalog.sourceModifiedAt]))
+    if (input.cacheRevisionReads?[s?.revision,s?.fetchedAt,c?.revision,d?.revision,h?.revision,receipts?.revision,catalog.sourceModifiedAt].some((v,i)=>v!==initialRevisionValues[i])
+      :revisionIdentity() !== JSON.stringify([s?.revision, s?.fetchedAt, c?.revision, d?.revision, h?.revision, receipts?.revision, catalog.sourceModifiedAt]))
       throw new IntermediatePlanningAdapterError('incompatible', 'Las revisiones cambiaron; reconstruye el adaptador con el contexto actualizado.');
   };
   const catalogRows = catalog.combinations.filter(r => r.brand === context.brand && r.className === context.className);
@@ -228,7 +238,7 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
       detail ??= describe();
       const value = presentIntermediateSalesComparison({ scope, period, visible, percentage, comparison: detail.variation,
         referenceSource: s?.commercialReference ? { table: s.commercialReference.table, revision: s.commercialReference.version } : null,
-        revision: revisions });
+        revision: revisionIdentity() });
       comparisonsCache.set(key, value);
       return value;
     }, inventoryNeeds(period) {
@@ -277,7 +287,7 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
     cache.set(key, result);
     return result;
   };
-  return { revisions, read,
+  return { get revisions(){return revisionIdentity();}, read,
     // Explicit session boundary only. Ordinary adapters preserve their mutable-source checks.
     captureImmutableOriginal: () => assertCurrent(true),
     types(gender: string) {

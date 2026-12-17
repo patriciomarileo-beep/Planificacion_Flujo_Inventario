@@ -13,14 +13,17 @@ export function financialGraphEqual(left:unknown,right:unknown):boolean {
   }
   return same(left,right);
 }
+const reusableRecoveryProofs=new WeakSet<object>();
 /** Frozen plain data cannot mutate after registration. Frozen Dates/Maps/accessors are not accepted as source proof. */
-export function deeplyImmutableFinancialData(value:unknown):boolean {
-  const visited=new WeakSet<object>();
+export function deeplyImmutableFinancialData(value:unknown,recoveryProof=false):boolean {
+  const visited=new WeakSet<object>(),proven:object[]=[];
   function check(v:unknown):boolean {
     if(v===null||typeof v!=='object')return typeof v!=='function';
+    if(recoveryProof&&reusableRecoveryProofs.has(v))return true;
     if(visited.has(v))return true;visited.add(v);
     if(!Object.isFrozen(v)||![Object.prototype,Array.prototype,null].includes(Object.getPrototypeOf(v)))return false;
-    return Object.values(Object.getOwnPropertyDescriptors(v)).every(d=>'value'in d&&check(d.value));
+    const valid=Object.values(Object.getOwnPropertyDescriptors(v)).every(d=>'value'in d&&check(d.value));
+    if(valid&&recoveryProof)proven.push(v);return valid;
   }
-  return check(value);
+  const valid=check(value);if(valid&&recoveryProof)proven.forEach(v=>reusableRecoveryProofs.add(v));return valid;
 }

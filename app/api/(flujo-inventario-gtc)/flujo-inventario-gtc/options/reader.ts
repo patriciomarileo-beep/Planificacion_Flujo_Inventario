@@ -27,7 +27,7 @@ const REQUIRED_FIELDS: Record<string, string[]> = {
   MARCA: ['STRING'], CLASE: ['STRING'], COLECCION_ACTUAL: ['STRING'],
   GENERO: ['STRING'], TIPO: ['STRING'], ANO: ['INTEGER', 'INT64'],
 };
-export function createGtcCatalogReader(bigquery: BigQuery, location: string, now = Date.now) {
+export function createGtcCatalogReader(bigquery: BigQuery, location: string, now = Date.now, reuseStable:()=>boolean=()=>false) {
   const cache = new Map<string, { expires: number; modified: string; body: GtcCatalog }>();
   const pending = new Map<string, Promise<GtcCatalog>>();
   let metadata: SourceMetadata | null = null;
@@ -53,6 +53,9 @@ export function createGtcCatalogReader(bigquery: BigQuery, location: string, now
     const source = await sourceMetadata();
     const entry = cache.get(brand);
     if (entry && entry.modified === source.modified && entry.expires > now()) return structuredClone(entry.body);
+    if (entry && entry.modified === source.modified && reuseStable()) {
+      entry.expires=now()+GTC_CACHE_MS;entry.body={...entry.body,expiresAt:new Date(entry.expires).toISOString()};return structuredClone(entry.body);
+    }
     if (pending.has(brand)) return structuredClone(await pending.get(brand)!);
     const request = (async () => {
       const options = { query: GTC_QUERY, params: { brand, blank: '' }, location,

@@ -8,6 +8,8 @@ import type { PlanningScenario } from './planning-scenario-model';
 import type { JointReplenishment } from './intermediate-replenishment';
 import type { ScenarioInventoryPoint, ScenarioInventoryScope, ScenarioInventoryField } from './planning-scenario-inventory-model';
 import type { ScenarioMonth } from './projection-model';
+import type { HybridFinancialPreparation } from './planning-hybrid-financial-preparation';
+import { hybridFinancialCalendarActive } from './planning-hybrid-financial-calendar';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 
 export const INVENTORY_FIELDS: readonly ScenarioInventoryField[] = ['opening','receipts','adjustments','cost','closing'];
@@ -25,22 +27,25 @@ export function checkInventoryIdentity(p: Pick<ScenarioInventoryPoint, ScenarioI
   scenarioAssert(Math.abs(difference)<=tolerance,'inventory-identity','La identidad financiera no concilia en un único universo.');
   return {state:'reconciled',difference,tolerance};
 }
-export function checkInventoryContinuity(scope: ScenarioInventoryScope) {
+export function checkInventoryContinuity(scope: ScenarioInventoryScope,projectedAfter=10) {
   for(let i=1;i<scope.months.length;i++){
     const p=scope.months[i],previous=scope.months[i-1];
     const same=scenarioCanonical(p.financialIds)===scenarioCanonical(previous.financialIds);
     const difference=p.opening===null||previous.closing===null?null:p.opening-previous.closing;
     const tolerance=Number.EPSILON*8*Math.max(1,Math.abs(p.opening??0),Math.abs(previous.closing??0));
     // Historical published/reconstructed cohorts can differ. Preserve and explain them; never rewrite their balances.
-    if(same&&p.month>10&&difference!==null)scenarioAssert(Math.abs(difference)<=tolerance,'inventory-continuity','El cierre previo no coincide con la apertura del mismo universo.');
+    if(same&&p.month>projectedAfter&&difference!==null)scenarioAssert(Math.abs(difference)<=tolerance,'inventory-continuity','El cierre previo no coincide con la apertura del mismo universo.');
     p.continuity={state:!same?'cohort-changed':difference===null||Math.abs(difference)>tolerance?'pending':'continuous',difference,previousIds:[...previous.financialIds]};
   }
 }
 /** Only reads the joint engine; no per-scope allocation or financial indicator evaluation. */
-export function inventoryScopes(s: PlanningScenario,d: JointReplenishment,general: ScenarioMonth[],templates: ScenarioInventoryScope[]): ScenarioInventoryScope[]{
+export function inventoryScopes(s: PlanningScenario,d: JointReplenishment,general: ScenarioMonth[],templates: ScenarioInventoryScope[],
+  calendar:HybridFinancialPreparation|undefined=s.inventory?.source.hybridFinancialPreparation): ScenarioInventoryScope[]{
+  const dynamic=hybridFinancialCalendarActive(calendar);
   return templates.map(template=>{
     const result:ScenarioInventoryScope={...structuredClone(template),months:template.months.map(base=>{
-      if(base.month<=9)return structuredClone(base);
+      const historicalCut=dynamic&&template.scope.kind!=='general'?d.lastObservedMonth??0:9;
+      if(base.month<=historicalCut)return structuredClone(base);
       const month=s.commerce!.months.find(m=>m.month===base.month)!;
       let values: Pick<ScenarioInventoryPoint,ScenarioInventoryField>,financialIds:string[],selectedIds:string[],partial:boolean,provenance:string;
       let excluded:ScenarioInventoryPoint['excluded']=[],availability:ScenarioInventoryPoint['availability'];
@@ -49,7 +54,8 @@ export function inventoryScopes(s: PlanningScenario,d: JointReplenishment,genera
         values={opening:row.opening,receipts:row.receipts,adjustments:row.adjustments,cost:row.cost,closing:row.closing};
         financialIds=['general-original-universe'];selectedIds=[...financialIds];partial=month.general.partial;
         availability=INVENTORY_FIELDS.some(k=>values[k]===null)?'pending':row.closing!==null&&row.closing<0?'infeasible':partial?'partial':'available';
-        provenance='Escenario sombra efectivo; '+(s.inventory?.receiptPlan?.budgets.length?'presupuesto efectivo manual, M2 original conservado. ':'presupuesto M2 original fijo. ')+row.costOrigin+' '+row.receiptsOrigin;
+        provenance=dynamic&&row.readOnly?(row.sourceLabel??'Cierre publicado condicionado.')+' '+row.costOrigin+' '+row.receiptsOrigin
+          :(dynamic?(row.sourceLabel??'')+' ':'')+'Escenario sombra efectivo; '+(s.inventory?.receiptPlan?.budgets.length?'presupuesto efectivo manual, M2 original conservado. ':'presupuesto M2 original fijo. ')+row.costOrigin+' '+row.receiptsOrigin;
       }else{
         const scope={brand:s.identity.brand,className:s.identity.className,year:2026,collection:GTC_ALL,
           gender:JSON.stringify(template.scope.gender),type:template.scope.kind==='type'?JSON.stringify(template.scope.type):GTC_ALL};
@@ -58,6 +64,7 @@ export function inventoryScopes(s: PlanningScenario,d: JointReplenishment,genera
         values={opening:choice.opening,receipts:choice.receipts,adjustments:choice.adjustments,cost:choice.cost,closing:choice.closing};
         financialIds=choice.cohort.map(r=>r.id).sort();selectedIds=choice.selected.map(r=>r.id).sort();
         partial=choice.partial;provenance=choice.description;
+        if(dynamic&&general.find(r=>r.month===base.month)?.readOnly)provenance+=' Referencia prospectiva independiente del detalle; el presupuesto estimado no demuestra los ingresos ni distribuye el cierre publicado de Marca/Clase.';
         excluded=choice.selected.filter(r=>!choice.cohort.some(c=>c.id===r.id)||r.state!=='provisional')
           .map(r=>({id:r.id,commercialCost:month.groups.find(g=>g.id===r.id)?.cost??null,reason:r.reason}));
         availability=choice.infeasible?'infeasible':INVENTORY_FIELDS.some(k=>values[k]===null)?'pending':partial?'partial':'available';
@@ -70,7 +77,7 @@ export function inventoryScopes(s: PlanningScenario,d: JointReplenishment,genera
         identity:checkInventoryIdentity(values),continuity:{state:'pending' as const,difference:null,previousIds:[]},
         ...(base.originalCells?{originalCells:structuredClone(base.originalCells)}:{})};
     })};
-    checkInventoryContinuity(result);return result;
+    checkInventoryContinuity(result,dynamic?(template.scope.kind==='general'?calendar.effectiveGeneralAnchorMonth??0:d.lastObservedMonth??0):10);return result;
   });
 }
 /** Runs once after the accepted commercial command/replay, in the same atomic scenario transaction. */
@@ -83,6 +90,10 @@ export function updateScenarioInventory(s:PlanningScenario){
   const dirty=s.commerce.months.filter(m=>m.general.costLedger!==originals.find(o=>o.month===m.month)!.general.costLedger
     ||m.groups.some(g=>g.costLedger!==originals.find(o=>o.month===m.month)!.groups.find(o=>o.id===g.id)!.costLedger)).map(m=>m.month);
   const receiptMonths=receiptPlanMonths(s);
+  const calendar=state.source.hybridFinancialPreparation;
+  if(hybridFinancialCalendarActive(calendar))scenarioAssert(
+    [...dirty,...receiptMonths].every(month=>month>(calendar.effectiveGeneralAnchorMonth??0)),
+    'inventory-published-protected','El cierre publicado y sus movimientos históricos pendientes no se modifican mediante una operación futura.');
   state.policy=state.receiptPlan?.budgets.length?'manual-effective-budget':'fixed-original-m2';
   if(!dirty.length&&!receiptMonths.length){
     state.distribution=structuredClone(state.originals.distribution);state.general=structuredClone(state.originals.general);

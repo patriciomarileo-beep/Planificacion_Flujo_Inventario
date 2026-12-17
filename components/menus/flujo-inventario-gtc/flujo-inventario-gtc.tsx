@@ -1,4 +1,6 @@
 'use client';
+import { HYBRID_LOCAL_CONTEXT } from '@/lib/compartido/hybrid-local-mode';
+import type { HybridLocalContext } from '@/lib/compartido/hybrid-local-mode';
 
 import { usePlanningTbx } from './compartido/use-planning-tbx';
 import { usePlanningHybridInventory } from './compartido/use-planning-hybrid-inventory';
@@ -90,13 +92,13 @@ const TABS = [
   { key: 'detail' as const, label: 'Detalle financiero · Flujo de Inventario', icon: BookOpenText },
 ];
 
-export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?: boolean }) {
+export function FlujoInventarioGtc({ allowAllBrands = true, localMerrell = false, localContext = HYBRID_LOCAL_CONTEXT }: { allowAllBrands?: boolean; localMerrell?: boolean; localContext?: HybridLocalContext }) {
   const planningDataCache=usePlanningDataCache(),planningFetch=planningDataCache.fetch;
   const scenarioRuntime=usePlanningScenarioRuntime();
   const tbxSelected=scenarioRuntime?.selectedModel==='tbx';
   const workspaceModel=scenarioRuntime?.selectedModel==='hybrid'?'hybrid':'current';
   const currentYear = new Date().getFullYear();
-  const projectionYears = Array.from({ length: 4 }, (_, index) => currentYear + index);
+  const projectionYears = localMerrell ? [localContext.year] : Array.from({ length: 4 }, (_, index) => currentYear + index);
   const [storedTab, setTab] = useState<InventoryTab>('planning');
   // Keep legacy workspaces available internally; normalize hidden selections before effects or rendering.
   const tab: InventoryTab = TABS.some(item => item.key === 'planning' && item.key === storedTab) ? storedTab : 'planning';
@@ -139,13 +141,13 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   const [totalBrand, setTotalBrand] = useState(false);
   const [individualHasEdits, setIndividualHasEdits] = useModelState(workspaceModel,()=>false);
   const isBrandTotal = tab === 'planning' && totalBrand;
-  const [brand, setBrand] = useState('KEDS');
-  const [className, setClassName] = useState('CALZADO');
+  const [brand, setBrand] = useState(localMerrell ? localContext.brand : 'KEDS');
+  const [className, setClassName] = useState(localMerrell ? localContext.className : 'CALZADO');
   const [allBrands, setAllBrands] = useState(false);
   const [allClasses, setAllClasses] = useState(false);
   const [allClassName, setAllClassName] = useState('CALZADO');
   const [historyYear, setHistoryYear] = useState(2024);
-  const [projectionYear, setProjectionYear] = useState(currentYear);
+  const [projectionYear, setProjectionYear] = useState(localMerrell ? localContext.year : currentYear);
   const [catalog, setCatalog] = useModelState<HistoryOption[] | null>(workspaceModel,()=>null);
   const [catalogLoading, setCatalogLoading] = useModelState(workspaceModel,()=>true);
   const [catalogError, setCatalogError] = useModelState<string | null>(workspaceModel,()=>null);
@@ -158,14 +160,14 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
   const [consolidation, setConsolidation] = useModelState<ConsolidationInfo | null>(workspaceModel,()=>null);
 
   const brands = useMemo(() => [...new Set(catalog?.map((item) => item.brand) ?? [])].sort(collator.compare), [catalog]);
-  const selectedIndividualBrand = brands.includes(brand) ? brand : brands[0] ?? '';
+  const selectedIndividualBrand = brands.includes(brand) ? brand : brands[0] ?? (localMerrell ? localContext.brand : '');
   const isAllBrands = tab === 'history' && allBrands;
   const isAllClasses = tab === 'history' && allClasses;
   const isConsolidated = isAllBrands || isAllClasses;
   const selectedBrand = isAllBrands ? ALL_BRANDS_VALUE : selectedIndividualBrand;
   const classes = useMemo(() => [...new Set(catalog?.filter((item) => isAllBrands || item.brand === selectedBrand).map((item) => item.className) ?? [])].sort(collator.compare), [catalog, isAllBrands, selectedBrand]);
   const individualClassSelection = isAllBrands ? allClassName : className;
-  const selectedClass = isAllClasses ? ALL_CLASSES_VALUE : classes.includes(individualClassSelection) ? individualClassSelection : classes[0] ?? '';
+  const selectedClass = isAllClasses ? ALL_CLASSES_VALUE : classes.includes(individualClassSelection) ? individualClassSelection : classes[0] ?? (localMerrell ? localContext.className : '');
   const years = useMemo(() => [...new Set(catalog?.filter((item) => (isAllBrands || item.brand === selectedBrand) && (isAllClasses || item.className === selectedClass)).map((item) => item.year) ?? [])].sort((a, b) => a - b), [catalog, isAllBrands, isAllClasses, selectedBrand, selectedClass]);
   const individualClasses = useMemo(() => [...new Set(catalog?.filter((item) => item.brand === selectedIndividualBrand).map((item) => item.className) ?? [])].sort(collator.compare), [catalog, selectedIndividualBrand]);
   const projectionClass = individualClasses.includes(className) ? className : individualClasses[0] ?? '';
@@ -374,8 +376,8 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
           if (value === ALL_CLASSES_VALUE) setAllClasses(true);
           else { if (isAllBrands) setAllClassName(value); else setClassName(value); setAllClasses(false); }
         }}>
-          {tab === 'planning' && classes.length > 0 && <option value={TOTAL_BRAND_VALUE} disabled={tbxSelected}>Total marca</option>}
-          {classes.length === 0 && <option value={''}>{catalogLoading ? 'Cargando clases...' : catalogError ? 'Error de conexion' : 'Sin clases disponibles'}</option>}
+          {tab === 'planning' && classes.length > 0 && <option value={TOTAL_BRAND_VALUE} disabled={tbxSelected || localMerrell}>Total marca</option>}
+          {classes.length === 0 && <option value={localMerrell ? localContext.className : ''}>{localMerrell ? localContext.className : catalogLoading ? 'Cargando clases...' : catalogError ? 'Error de conexion' : 'Sin clases disponibles'}</option>}
           {tab === 'history' && classes.length > 0 && <option value={ALL_CLASSES_VALUE}>{ALL_CLASSES_LABEL}</option>}
           {classes.map((item) => <option key={item} value={item}>{item}</option>)}
         </select></label>
@@ -388,7 +390,7 @@ export function FlujoInventarioGtc({ allowAllBrands = true }: { allowAllBrands?:
 
         {scenarioRuntime?.enabled&&tab==='planning'&&<fieldset className={styles.planComparisons+' '+styles.dataModelSelector} data-planning-model-switch>
           <legend>Fuente de datos</legend><div>{(['current','tbx','hybrid']as const).filter(model=>model!=='tbx'||scenarioRuntime.tbxEnabled).map(model=><button key={model} type="button" className={styles.targetButton}
-            aria-pressed={scenarioRuntime.selectedModel===model} disabled={model==='tbx'&&isBrandTotal}
+            aria-pressed={scenarioRuntime.selectedModel===model} disabled={localMerrell && model!=='hybrid' || model==='tbx'&&isBrandTotal}
             onClick={()=>scenarioRuntime.setModel(model)}>{PLANNING_DATA_MODELS[model]}</button>)}</div>
           <p>{workspaceModel==='hybrid'?'Modelo híbrido: mismas fuentes y cálculos del Modelo actual; escenario independiente en memoria.':scenarioRuntime?.tbxEditing?'Modelo TBX: históricos protegidos y planificación experimental en memoria; las lecturas reales conservan su autorización.':'Modelo TBX: histórico experimental de solo lectura; la lectura real requiere autorización.'}</p>
         </fieldset>}

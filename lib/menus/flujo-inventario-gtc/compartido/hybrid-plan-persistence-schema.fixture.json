@@ -1,0 +1,389 @@
+{
+  "evidence": "Three authorized tables.get responses; 2026-12-13; schema only, no data records.",
+  "tables": {
+    "general": {
+      "table": "forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_FLUJO_INVENTARIO_ANUAL",
+      "fields": [
+        {
+          "name": "ANIO",
+          "type": "INTEGER",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "MES",
+          "type": "INTEGER",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "MARCA",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "CLASE",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "STOCK_INICIAL",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "VENTA_NETA",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "MARGEN_PCT",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "Porcentaje (0-100 para margen)."
+        },
+        {
+          "name": "INGRESOS_PREVISTOS",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "AJUSTES_PREVISTOS",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "SALIDAS_COSTO",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "STOCK_FINAL",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "VENTA_REFERENCIA_ANTERIOR",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "VARIACION_PCT",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "Porcentaje (0-100 para margen)."
+        },
+        {
+          "name": "DIAS_INVENTARIO",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "DÃ­as segÃºn el indicador vigente de la hoja."
+        },
+        {
+          "name": "DETALLE_JSON",
+          "type": "STRING",
+          "mode": "REQUIRED",
+          "description": "Fase, procedencia, solo lectura y motivos de valores pendientes."
+        },
+        {
+          "name": "ID_GUARDADO",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "ACTUALIZADO_EN",
+          "type": "TIMESTAMP",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "ACTUALIZADO_POR",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "DIAS_COBERTURA",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "DÃ­as Cobertura; NULL mientras su fÃ³rmula estÃ© pendiente."
+        },
+        {
+          "name": "GMROI",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "GMROI; NULL mientras su fÃ³rmula estÃ© pendiente."
+        },
+        {
+          "name": "ROYALTY",
+          "type": "FLOAT",
+          "description": "Porcentaje de royalty de la hoja mensual; NULL cuando no hay dato."
+        }
+      ]
+    },
+    "gender": {
+      "table": "forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_FLUJO_INVENTARIO_ANUAL_GENERO",
+      "fields": [
+        {
+          "name": "ANIO",
+          "type": "INTEGER",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "MES",
+          "type": "INTEGER",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "MARCA",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "CLASE",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "STOCK_INICIAL",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "VENTA_NETA",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "MARGEN_PCT",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "Porcentaje (0-100 para margen)."
+        },
+        {
+          "name": "INGRESOS_PREVISTOS",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "AJUSTES_PREVISTOS",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "SALIDAS_COSTO",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "STOCK_FINAL",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "VENTA_REFERENCIA_ANTERIOR",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "VARIACION_PCT",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "Porcentaje (0-100 para margen)."
+        },
+        {
+          "name": "DIAS_INVENTARIO",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "DÃ­as segÃºn el indicador vigente de la hoja."
+        },
+        {
+          "name": "DETALLE_JSON",
+          "type": "STRING",
+          "mode": "REQUIRED",
+          "description": "Fase, procedencia, solo lectura y motivos de valores pendientes."
+        },
+        {
+          "name": "ID_GUARDADO",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "ACTUALIZADO_EN",
+          "type": "TIMESTAMP",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "ACTUALIZADO_POR",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "DIAS_COBERTURA",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "DÃ­as Cobertura; NULL mientras su fÃ³rmula estÃ© pendiente."
+        },
+        {
+          "name": "GMROI",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "GMROI; NULL mientras su fÃ³rmula estÃ© pendiente."
+        },
+        {
+          "name": "GENERO",
+          "type": "STRING",
+          "mode": "NULLABLE"
+        },
+        {
+          "name": "ROYALTY",
+          "type": "FLOAT",
+          "description": "Porcentaje de royalty de la hoja mensual; NULL cuando no hay dato."
+        }
+      ]
+    },
+    "type": {
+      "table": "forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_FLUJO_INVENTARIO_ANUAL_GENERO_TIPO",
+      "fields": [
+        {
+          "name": "ANIO",
+          "type": "INTEGER",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "MES",
+          "type": "INTEGER",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "MARCA",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "CLASE",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "STOCK_INICIAL",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "VENTA_NETA",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "MARGEN_PCT",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "Porcentaje (0-100 para margen)."
+        },
+        {
+          "name": "INGRESOS_PREVISTOS",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "AJUSTES_PREVISTOS",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "SALIDAS_COSTO",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "STOCK_FINAL",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "VENTA_REFERENCIA_ANTERIOR",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "MM CLP; NULL representa un valor pendiente."
+        },
+        {
+          "name": "VARIACION_PCT",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "Porcentaje (0-100 para margen)."
+        },
+        {
+          "name": "DIAS_INVENTARIO",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "DÃ­as segÃºn el indicador vigente de la hoja."
+        },
+        {
+          "name": "DETALLE_JSON",
+          "type": "STRING",
+          "mode": "REQUIRED",
+          "description": "Fase, procedencia, solo lectura y motivos de valores pendientes."
+        },
+        {
+          "name": "ID_GUARDADO",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "ACTUALIZADO_EN",
+          "type": "TIMESTAMP",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "ACTUALIZADO_POR",
+          "type": "STRING",
+          "mode": "REQUIRED"
+        },
+        {
+          "name": "DIAS_COBERTURA",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "DÃ­as Cobertura; NULL mientras su fÃ³rmula estÃ© pendiente."
+        },
+        {
+          "name": "GMROI",
+          "type": "FLOAT",
+          "mode": "NULLABLE",
+          "description": "GMROI; NULL mientras su fÃ³rmula estÃ© pendiente."
+        },
+        {
+          "name": "GENERO",
+          "type": "STRING",
+          "mode": "NULLABLE"
+        },
+        {
+          "name": "TIPO",
+          "type": "STRING",
+          "mode": "NULLABLE"
+        },
+        {
+          "name": "ROYALTY",
+          "type": "FLOAT",
+          "description": "Porcentaje de royalty de la hoja mensual; NULL cuando no hay dato."
+        }
+      ]
+    }
+  }
+}

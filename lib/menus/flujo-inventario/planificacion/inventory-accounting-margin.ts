@@ -3,6 +3,8 @@ export interface AccountingMarginMonth {
   month: number; value: number | null; records: number;
   scenario?: string | null;
   executionDate?: string | null;
+  manual?: boolean;
+  derived?: boolean;
 }
 export interface AccountingMarginResponse extends AccountingMarginFilters {
   source: 'bigquery'; table: string; scenario: string; executionDate: string | null;
@@ -34,6 +36,8 @@ export function accountingMarginPeriod(response: AccountingMarginResponse | null
 }
 
 export function accountingMarginMonthOrigin(point: AccountingMarginMonth | undefined, year: number, executionDate: string | null) {
+  if (point?.manual) return 'Calculado con margen estimado y royalty manual de la hoja.';
+  if (point?.derived) return 'Royalty del plan guardado; si no existe un valor guardado, se calcula como margen contable menos margen estimado.';
   if (!point || point.records === 0) return `Sin valor utilizable en REAL, FR ni ${year}_E para este mes.`;
   const scenario = point.scenario ?? `${year}E`;
   const selection = scenario === `${year}_E` ? 'Sin valor REAL ni FR del mes; sin filtro ORIGEN_DATO'

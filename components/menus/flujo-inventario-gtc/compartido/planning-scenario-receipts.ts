@@ -2,7 +2,7 @@ import { calculatePlanningReceiptsFromFinancialDays, calculatePlanningFinancialD
 import { inventoryUnits, inventoryMoney, quantizeInventorySource } from './inventory-distribution-money';
 import { reconcileBusinessAmount, BUSINESS_QUANTUM_MMCLP } from './intermediate-business-reconciliation';
 import { updateScenarioInventory } from './planning-scenario-inventory';
-import { updateScenarioIndicators } from './planning-scenario-indicators';
+import { updateScenarioIndicators, ensureCurrentRecoveryIndicators } from './planning-scenario-indicators';
 import { receiptScopeKey, scenarioReceiptBudget, validateScenarioReceiptPlan } from './planning-scenario-receipts-source';
 import { scenarioAssert, scenarioCanonical } from './planning-scenario-model';
 import { indicatorKey } from './planning-scenario-indicators-model';
@@ -57,6 +57,7 @@ export function putScenarioReceiptIntent(plan:ScenarioReceiptPlan,scope:Scenario
 function inverse(s: PlanningScenario, scope: ScenarioScope, month: number, raw: string) {
   scenarioAssert(s.indicators, 'financial-days-source', 'La operación indirecta requiere los indicadores compatibles del candidato.');
   updateScenarioIndicators(s);
+  ensureCurrentRecoveryIndicators(s);
   const id = scope.kind === 'general' ? 'general' : JSON.stringify([scope.gender, scope.kind === 'type' ? scope.type : null]);
   const flow = s.inventory!.scopes.find(p => p.id === id), row = flow?.months.find(p => p.month === month);
   const indicator = s.indicators.points.find(p => p.key === indicatorKey(scope, 'financial-days', { kind: 'month', month }));
@@ -119,6 +120,7 @@ export function applyScenarioReceiptOperation(s: PlanningScenario, action: Scena
 }
 export function validateReceiptDayObjective(s: PlanningScenario, action: ScenarioReceiptAction) {
   if (action.kind !== 'set-receipts-from-financial-days') return;
+  ensureCurrentRecoveryIndicators(s);
   const p = s.indicators?.points.find(p => p.key === indicatorKey(action.scope, 'financial-days', { kind: 'month', month: action.month }));
   scenarioAssert(p?.value !== null && p?.value !== undefined && typeof p.audit.denominator === 'number' && p.audit.denominator > 0
     && reconcileBusinessAmount(Number(action.value), p.value, action.month, BUSINESS_QUANTUM_MMCLP / p.audit.denominator).state === 'reconciled',

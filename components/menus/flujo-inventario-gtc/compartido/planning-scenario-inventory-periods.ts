@@ -5,6 +5,8 @@ import { INVENTORY_FIELDS } from './planning-scenario-inventory';
 import type { FrozenPlanningScenario, ScenarioScope } from './planning-scenario-model';
 import type { PlanningPeriod } from './semester-totals';
 import { inventoryMoney, inventoryUnits } from './inventory-distribution-money';
+import { hybridFinancialCalendarActive } from './planning-hybrid-financial-calendar';
+import { HYBRID_RECONCILED_RECEIPT_METHOD } from './planning-hybrid-financial-preparation';
 
 export function selectedScenarioInventory(s:FrozenPlanningScenario,scope:ScenarioScope,
   period:{kind:'month';month:number}|{kind:'period';period:PlanningPeriod}){
@@ -30,12 +32,20 @@ export function selectedScenarioInventory(s:FrozenPlanningScenario,scope:Scenari
   }
   scenarioAssert([1,2,'year'].includes(period.period),'inventory-period','Período no admitido.');
   const selected=current.months.filter(p=>period.period==='year'||(period.period===1?p.month<=6:p.month>6));
+  const calendar=s.inventory.source.hybridFinancialPreparation;
+  const estimatedMonths=scope.kind==='general'&&hybridFinancialCalendarActive(calendar)
+    ?calendar.scopes.find(p=>p.scope.kind==='general')!.months.filter(p=>selected.some(m=>m.month===p.month)
+      &&p.effectiveReceipts.estimationMethod===HYBRID_RECONCILED_RECEIPT_METHOD).map(p=>p.month):[];
   const members=selected.map(p=>p.financialIds.join('\0')),uniform=members.every(m=>m===members[0]);
   const fields=Object.fromEntries(INVENTORY_FIELDS.map(field=>{
     const spec={rule:field==='opening'?'opening' as const:field==='closing'?'closing' as const:'sum' as const,
       values:current.months.map(p=>({month:p.month,value:p[field]}))};
     const result=period.period==='year'?calculateAnnual(spec):calculateSemester(spec,period.period);
-    return [field,{...result,partial:selected.some(p=>p.partial||p.availability==='pending'||p.availability==='infeasible')||!uniform}];
+    const mixed=estimatedMonths.length>0&&(field==='receipts'||field==='adjustments');
+    return [field,{...result,
+      description:result.description+(mixed?' Acumulado mixto: incluye ingresos estimados por conciliación y ajustes supuestos cero en los meses '
+        +estimatedMonths.join(', ')+'. No representa movimientos históricos completos ni observados.':''),
+      partial:mixed||selected.some(p=>p.partial||p.availability==='pending'||p.availability==='infeasible')||!uniform}];
   }));
   return freezeScenario({scope,period,fields,commercial,revision,scenarioVersion:s.version,financialComplete:false as const,
     indicators:'pending-recalculation' as const,universe:{uniform,membersByMonth:selected.map(p=>({month:p.month,ids:p.financialIds}))},
@@ -65,7 +75,9 @@ export function scenarioInventoryBridge(s:FrozenPlanningScenario,month:number){
     includedIds:included.map(t=>t.id),excluded:types.filter(t=>!included.some(g=>g.id===t.id)).map(t=>({id:t.id,reason:t.point.provenance})),
     budgetResidual:allocation?.residual??null,totalAssigned:allocation?.assigned??null,
     assignedToCompatibleGT:allocated(true),assignedToExcludedGT:allocated(false),
-    warning:'Diferencia de apertura, ingresos sin atribuir, ajustes y universos de costo. No es un stock asignable ni una compensación financiera.'});
+    warning:'Diferencia de apertura, ingresos sin atribuir, ajustes y universos de costo. No es un stock asignable ni una compensación financiera.'
+      +(hybridFinancialCalendarActive(s.inventory.source.hybridFinancialPreparation)&&general.receipts===null
+        ?' Los ingresos detallados siguen siendo una referencia prospectiva presupuestada; no acreditan los movimientos desconocidos del cierre publicado general.':'')});
 }
 /** Effective flow only: financial indicators, accounting margin and publication remain unavailable. */
 export function scenarioFinancialIndicatorInput(s:FrozenPlanningScenario){

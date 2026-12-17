@@ -1,4 +1,4 @@
-import { deeplyImmutableFinancialData } from './planning-scenario-financial-integrity';
+import { deeplyImmutableFinancialData, financialGraphEqual } from './planning-scenario-financial-integrity';
 import { applyPlanningScenario } from './planning-scenario-operations';
 import { scenarioCanonical } from './planning-scenario-model';
 import { rejectScenarioSession, sessionFreeze } from './planning-scenario-session-model';
@@ -16,10 +16,12 @@ export function planningSessionOriginalIntact(session:PlanningScenarioSession) {
 
 /** The caller supplies actual catalog/financial source identities, never the current UI selection alone. */
 export function createPlanningScenarioSession(original: FrozenPlanningScenario, sources: ScenarioSessionSources,
-  domain: ScenarioSessionDomain = 'shadow'): PlanningScenarioSession {
+  domain: ScenarioSessionDomain = 'shadow',recovery=false): PlanningScenarioSession {
+  if(recovery&&(!deeplyImmutableFinancialData(original,true)||!deeplyImmutableFinancialData(sources,true)
+    ||original.inventory?.source.hybridFinancialPreparation?.identity.model!=='hybrid'))throw Error('La recuperación requiere originales Híbridos inmutables.');
   if (domain !== 'shadow' && domain !== 'controlled-test') throw new Error('Dominio de sesión no reconocido.');
   if (original.mode !== 'shadow' || original.version !== 0 || original.operations.length
-    || !Object.isFrozen(original) || scenarioCanonical(original.months) !== scenarioCanonical(original.originals.months))
+    || !Object.isFrozen(original) || (recovery?!financialGraphEqual(original.months,original.originals.months):scenarioCanonical(original.months) !== scenarioCanonical(original.originals.months)))
     throw new Error('La sesión requiere el escenario original inmutable, sin operaciones.');
   if (sources.scenarioKey !== original.identity.key || sources.sourceIdentity !== original.sourceIdentity
     || scenarioCanonical(sources.revisions) !== scenarioCanonical(original.identity.revisions)
@@ -27,8 +29,8 @@ export function createPlanningScenarioSession(original: FrozenPlanningScenario, 
     throw new Error('Identidad o revisiones originales incompatibles.');
   if (original.commerce && sources.financialSourceIdentity !== original.commerce.sourceIdentity)
     throw new Error('La sesión no identifica la revisión comercial efectiva preparada.');
-  const captured = sessionFreeze(structuredClone(sources));
-  if(deeplyImmutableFinancialData(original))originalBindings.add(original);
+  const captured = recovery?sources:sessionFreeze(structuredClone(sources));
+  if(deeplyImmutableFinancialData(original,recovery))originalBindings.add(original);
   return sessionFreeze({ mode: 'shadow-session', domain, key: scenarioCanonical([domain, captured]), sources: captured,
     original, applied: { commercial: original, version: 0, publicationId: null, publicationRequest: null, publicationDomain: 'original' },
     generation: 0, draft: null });

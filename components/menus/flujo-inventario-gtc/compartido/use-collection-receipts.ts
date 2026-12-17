@@ -5,12 +5,14 @@ import { isReceiptResponse, receiptKey, receiptParams } from './collection-recei
 import type { ReceiptFilters, ReceiptResponse } from './collection-receipts';
 import { isReceiptComposition, receiptCompositionKey, receiptCompositionParams } from './receipt-distribution';
 import type { ReceiptComposition, ReceiptCompositionFilters } from './receipt-distribution';
-import { readOnlyFetch } from './read-only-request';
+import { readOnlyFetch, planningModelFetcher } from './read-only-request';
+import { usePlanningDataCache } from './planning-data-cache-context';
 
 export type ReceiptCache = Map<string, ReceiptResponse>;
 export type ReceiptCompositionCache = Map<string, ReceiptComposition>;
 function useFinancialReceipts<F,R extends { expiresAt: string }>(filters: F | null, retained: Map<string,R> | undefined,
   contract: {key:(f:F)=>string;params:(f:F)=>URLSearchParams;valid:(body:unknown,f:F)=>body is R}) {
+  const {identity}=usePlanningDataCache();
   const own = useRef<Map<string,R>>(new Map()), refresh = useRef<string | null>(null);
   const cache = retained ?? own.current, key = filters ? contract.key(filters) : '';
   const [result, setResult] = useState<{ key: string; body?: R; error?: string }>({ key: '' });
@@ -29,7 +31,7 @@ function useFinancialReceipts<F,R extends { expiresAt: string }>(filters: F | nu
       const params = contract.params(filters);
       if(attempt>0)params.set('actualizar','1');
 
-      readOnlyFetch('/api/flujo-inventario-gtc/receipts?' + params, { signal: controller.signal, cache: 'no-store' })
+      planningModelFetcher(readOnlyFetch,identity.model)('/api/flujo-inventario-gtc/receipts?' + params, { signal: controller.signal, cache: 'no-store' })
         .then(async response => {
           const body: unknown = await response.json();
           if (!response.ok) {
@@ -47,7 +49,7 @@ function useFinancialReceipts<F,R extends { expiresAt: string }>(filters: F | nu
     return () => { controller.abort(); clearTimeout(debounce); if (timeout) clearTimeout(timeout); };
     // The key includes every filter; edits to financial assumptions never trigger a read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, cache, attempt]);
+  }, [key, cache, attempt,identity.model]);
   return { data: result.key === key ? result.body ?? null : null, error: result.key === key ? result.error ?? null : null,
     loading: Boolean(key) && (result.key !== key || !result.body && !result.error),
     retry: () => { cache.delete(key); refresh.current = key; setResult({ key }); setAttempt(value => value + 1); } };
