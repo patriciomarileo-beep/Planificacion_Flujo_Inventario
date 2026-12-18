@@ -85,7 +85,7 @@ export function useAnnualInventoryPlan(active: boolean, brand: string, className
   }, [active, brand, className, comparisonKey, retryCount]);
 
   async function save(months: AnnualPlanMonth[]) {
-    if (!entries[year] || pendingSave.current) return;
+    if (!entries[year] || pendingSave.current) return false;
     pendingSave.current = true;
     const submittedSignature = signature;
     setSavingYear(year);
@@ -105,9 +105,11 @@ export function useAnnualInventoryPlan(active: boolean, brand: string, className
         setConfirmation(saved);
       }
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(ANNUAL_PLAN_SAVED_EVENT, { detail: { brand, year } }));
+      return signatureRef.current === submittedSignature;
     } catch (error) {
       if (mounted.current) setSaveError({ year, message: error instanceof Error && !(error instanceof TypeError) && !(error instanceof SyntaxError)
         ? error.message : 'No se pudo confirmar el guardado. Revisa la conexión y vuelve a consultar el plan; tus cambios siguen en la hoja.' });
+      return false;
     } finally { pendingSave.current = false; if (mounted.current) setSavingYear(null); }
   }
 

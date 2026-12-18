@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { BookOpenText, ClipboardList, LayoutDashboard } from 'lucide-react';
 import { ALL_CLASSES_VALUE } from '@/lib/menus/flujo-inventario/compartido/inventory-history-filter';
 import { TOTAL_BRAND_VALUE } from '@/lib/menus/flujo-inventario/compartido/inventory-brand-plan';
@@ -27,7 +28,7 @@ const TABS = [
   { key: 'detail' as const, label: 'Diccionario', icon: BookOpenText },
 ];
 
-export function FlujoInventario({ readOnly = false, role }: { readOnly?: boolean; role: CompanyRole }) {
+export function FlujoInventario({ readOnly = false, role, navigationGuardRef }: { readOnly?: boolean; role: CompanyRole; navigationGuardRef?: RefObject<((action: () => void) => void) | null> }) {
   const currentYear = new Date().getFullYear();
   const projectionYears = Array.from({ length: 4 }, (_, index) => currentYear + index);
   const [tab, setTab] = useState<InventoryTab>('planning');
@@ -41,6 +42,50 @@ export function FlujoInventario({ readOnly = false, role }: { readOnly?: boolean
   const toolboxRevision = usePlanningRevision('toolbox');
   const [planningAllClasses, setPlanningAllClasses] = useState(false);
   const [individualHasEdits, setIndividualHasEdits] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null);
+  const [guardSaving, setGuardSaving] = useState(false);
+  const [guardError, setGuardError] = useState(false);
+  const [sheetRevision, setSheetRevision] = useState(0);
+  const saveRequestRef = useRef<(() => Promise<boolean>) | null>(null);
+  const guardDialog = useRef<HTMLDialogElement>(null);
+  const requestNavigation = (action: () => void) => {
+    if (!individualHasEdits) { action(); return; }
+    setGuardError(false);
+    setPendingNavigation(() => action);
+  };
+  useEffect(() => {
+    if (!navigationGuardRef) return;
+    navigationGuardRef.current = requestNavigation;
+    return () => { navigationGuardRef.current = null; };
+  });
+  useEffect(() => {
+    if (!individualHasEdits) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [individualHasEdits]);
+  useEffect(() => {
+    const dialog = guardDialog.current;
+    if (!pendingNavigation || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [pendingNavigation]);
+  const continueNavigation = (discard: boolean) => {
+    const action = pendingNavigation;
+    setPendingNavigation(null);
+    setIndividualHasEdits(false);
+    if (discard) setSheetRevision(value => value + 1);
+    action?.();
+  };
+  const saveAndContinue = async () => {
+    if (!saveRequestRef.current || guardSaving) { setGuardError(true); return; }
+    setGuardSaving(true); setGuardError(false);
+    try {
+      if (await saveRequestRef.current()) continueNavigation(false);
+      else setGuardError(true);
+    } catch { setGuardError(true); }
+    finally { setGuardSaving(false); }
+  };
   const isPlanningAllClasses = isPlanningView && planningAllClasses;
   const [className, setClassName] = useState('CALZADO');
   const [projectionYear, setProjectionYear] = useState(currentYear);
@@ -89,7 +134,7 @@ export function FlujoInventario({ readOnly = false, role }: { readOnly?: boolean
 
     <div ref={controlsRef} className={styles.stickyControls}>
     <div className={styles.tabs} role="tablist" aria-label="Formularios de Flujo de Inventario">
-      {TABS.map(({ key, label, icon: Icon }) => <button key={key} id={`inventory-tab-${key}`} type="button" role="tab" aria-selected={tab === key} aria-controls={`inventory-panel-${key}`} className={tab === key ? styles.activeTab : ''} onClick={() => setTab(key)}><Icon size={16} aria-hidden="true" />{label}</button>)}
+      {TABS.map(({ key, label, icon: Icon }) => <button key={key} id={`inventory-tab-${key}`} type="button" role="tab" aria-selected={tab === key} aria-controls={`inventory-panel-${key}`} className={tab === key ? styles.activeTab : ''} onClick={() => { if (key !== tab) requestNavigation(() => setTab(key)); }}><Icon size={16} aria-hidden="true" />{label}</button>)}
     </div>
 
     {tab !== 'detail' && <>
@@ -102,22 +147,23 @@ export function FlujoInventario({ readOnly = false, role }: { readOnly?: boolean
           disabled={catalogLoading || Boolean(catalogError) || brands.length === 0}
           placeholder={catalogLoading ? 'Cargando marcas...' : catalogError ? 'Error de conexion' : brands.length === 0 ? 'Sin marcas disponibles' : 'Selecciona una marca'}
           onChange={(value) => {
-            if (isPlanningView && individualHasEdits
-              && !window.confirm('Cambiar marca reinicia la planificación individual actual. ¿Continuar?')) return;
-            setSelectedBrands(value);
+            if (JSON.stringify(value) !== JSON.stringify(activeBrands)) requestNavigation(() => setSelectedBrands(value));
           }} />
         <label>Clase<select value={requiresPlanningBrand ? '' : isPlanningAllClasses ? ALL_CLASSES_VALUE : selectedClass} disabled={requiresPlanningBrand || catalogLoading || Boolean(catalogError) || classes.length === 0} onChange={(event) => {
           const value = event.target.value;
-          if (isPlanningView && value === ALL_CLASSES_VALUE) { setPlanningAllClasses(true); return; }
-          setPlanningAllClasses(false);
-          setClassName(value);
+          const current = isPlanningAllClasses ? ALL_CLASSES_VALUE : selectedClass;
+          if (value === current) return;
+          requestNavigation(() => {
+            if (isPlanningView && value === ALL_CLASSES_VALUE) { setPlanningAllClasses(true); return; }
+            setPlanningAllClasses(false); setClassName(value);
+          });
         }}>
           {requiresPlanningBrand && <option value={''}>Selecciona una marca</option>}
           {classes.length === 0 && <option value={''}>{catalogLoading ? 'Cargando clases...' : catalogError ? 'Error de conexion' : 'Sin clases disponibles'}</option>}
           {isPlanningView && classes.length > 0 && <option value={ALL_CLASSES_VALUE}>TODAS</option>}
           {classes.map((item) => <option key={item} value={item}>{item}</option>)}
         </select></label>
-        <label>Año planificado<select value={projectionYear} disabled={requiresPlanningBrand} onChange={(event) => setProjectionYear(Number(event.target.value))}>
+        <label>Año planificado<select value={projectionYear} disabled={requiresPlanningBrand} onChange={(event) => { const value = Number(event.target.value); if (value !== projectionYear) requestNavigation(() => setProjectionYear(value)); }}>
           {projectionYears.map((year) => <option key={year} value={year}>{year}</option>)}
         </select></label>
         {tab === 'dashboard' && isPlanningAllClasses && !multipleBrands && !requiresPlanningBrand && <p className={styles.filterStatus} role="status">
@@ -139,7 +185,7 @@ export function FlujoInventario({ readOnly = false, role }: { readOnly?: boolean
       {waitingForFilters && <LoadingStatus title="Aplicando filtros" detail="Preparando la información seleccionada." />}
       {missingHistoricalClasses && <div className={styles.emptyState} role="status">No hay clases históricas disponibles para {selectedIndividualBrand}.</div>}
       <div hidden={multipleBrands || isPlanningAllClasses || requiresPlanningBrand || waitingForFilters || missingHistoricalClasses}>
-      <ProyeccionesFlujoInventario key={`${selectedIndividualBrand}|${projectionClass}`} readOnly={readOnly} active={filtersReady && !isPlanningAllClasses} onEditsChange={setIndividualHasEdits} view={tab === 'dashboard' ? 'dashboard' : 'planning'} brand={selectedIndividualBrand} className={projectionClass}
+      <ProyeccionesFlujoInventario key={`${selectedIndividualBrand}|${projectionClass}|${projectionYear}|${sheetRevision}`} saveRequestRef={saveRequestRef} readOnly={readOnly} active={filtersReady && !isPlanningAllClasses} onEditsChange={setIndividualHasEdits} view={tab === 'dashboard' ? 'dashboard' : 'planning'} brand={selectedIndividualBrand} className={projectionClass}
         historicalYears={projectionHistoricalYears} selectedYear={projectionYear}
         catalogLoading={catalogLoading} catalogError={catalogError} />
       </div>
@@ -150,5 +196,15 @@ export function FlujoInventario({ readOnly = false, role }: { readOnly?: boolean
           catalogLoading={catalogLoading} catalogError={catalogError} />
       </div>}
     </div>
+    {pendingNavigation && <dialog ref={guardDialog} className={styles.planSaveDialog} aria-labelledby="unsaved-title" onCancel={event => { event.preventDefault(); if (!guardSaving) setPendingNavigation(null); }}>
+      <h4 id="unsaved-title">Cambios sin guardar</h4>
+      <p>La hoja mensual tiene cambios sin guardar. ¿Deseas guardarlos antes de continuar?</p>
+      {guardError && <p role="alert">No se pudo completar el guardado. Continúa editando para revisar el error y vuelve a intentarlo.</p>}
+      <div className={styles.unsavedActions}>
+        <button type="button" className={styles.targetButton} disabled={guardSaving} onClick={() => setPendingNavigation(null)}>Seguir editando</button>
+        <button type="button" className={styles.targetButton} disabled={guardSaving} onClick={() => continueNavigation(true)}>Salir sin guardar</button>
+        <button type="button" className={styles.planSaveButton} disabled={guardSaving} onClick={() => { void saveAndContinue(); }}>{guardSaving ? 'Guardando...' : 'Guardar y continuar'}</button>
+      </div>
+    </dialog>}
   </div></PlanningDisplayProvider>;
 }

@@ -12,7 +12,7 @@ const react = 'data:text/javascript,' + encodeURIComponent(`
     return [h.slots[i], value => { h.slots[i] = typeof value === 'function' ? value(h.slots[i]) : value; }]; };
   export const useEffect = () => {};
   export const useMemo = fn => fn();
-  export const useRef = value => ({ current: value });
+  export const useRef = value => { const h = globalThis.__inventoryFilter, i = h.index++; return h.slots[i] ??= { current: value }; };
   export const useId = () => 'test-brand';
 `);
 const stubs = {
@@ -113,7 +113,7 @@ test('a non-administrator can select all individual brands without seeing the TO
   tree.find(item => item.type === 'button').props.onClick();
   tree = selector();
   const options = tree.filter(item => item.props?.role === 'option');
-  assert.deepEqual(options.map(item => item.props.children[0].props.children), ['A', 'B']);
+  assert.deepEqual(options.map(item => item.props.children[1].props.children), ['A', 'B']);
   options[0].props.onClick();
   assert.deepEqual(value, ['B']);
 });
@@ -156,4 +156,67 @@ test('multiple brands offer their combined classes without loading a single-bran
   assert.deepEqual(tree.find(item => item.type === BrandCombobox).props.value, []);
   select = tree.find(item => item.type === 'label' && Array.isArray(item.props.children) && item.props.children[0] === 'Clase').props.children[1];
   assert.equal(select.props.disabled, true);
+});
+
+
+test('unsaved changes block filter and tab changes until the user decides', () => {
+  globalThis.__inventoryFilter.slots = [];
+  let tree = render();
+  tree.find(item => item.type === BrandCombobox).props.onChange(['B']);
+  tree = render();
+  tree.find(item => item.type?.name === 'ProyeccionesFlujoInventario').props.onEditsChange(true);
+  tree = render();
+  let select = tree.find(item => item.type === 'label' && item.props.children?.[0] === 'Clase').props.children[1];
+  select.props.onChange({ target: { value: 'VESTUARIO' } });
+  tree = render();
+  assert.equal(tree.find(item => item.type === 'label' && item.props.children?.[0] === 'Clase').props.children[1].props.value, 'CALZADO');
+  assert.ok(tree.some(item => item.type === 'dialog'));
+  tree.find(item => item.type === 'button' && item.props.children === 'Seguir editando').props.onClick();
+  tree = render();
+  assert.equal(tree.some(item => item.type === 'dialog'), false);
+  tree.find(item => item.props?.id === 'inventory-tab-dashboard').props.onClick();
+  tree = render();
+  assert.equal(tree.find(item => item.props?.id === 'inventory-tab-planning').props['aria-selected'], true);
+  tree.find(item => item.type === 'button' && item.props.children === 'Salir sin guardar').props.onClick();
+  tree = render();
+  assert.equal(tree.find(item => item.props?.id === 'inventory-tab-dashboard').props['aria-selected'], true);
+});
+
+
+test('guard only continues after a successful save and retains changes on failure', async () => {
+  globalThis.__inventoryFilter.slots = [];
+  let tree = render();
+  tree.find(item => item.type === BrandCombobox).props.onChange(['A']);
+  tree = render();
+  let sheet = tree.find(item => item.type?.name === 'ProyeccionesFlujoInventario');
+  sheet.props.onEditsChange(true);
+  sheet.props.saveRequestRef.current = async () => false;
+  tree = render();
+  tree.find(item => item.props?.id === 'inventory-tab-dashboard').props.onClick();
+  tree = render();
+  await tree.find(item => item.type === 'button' && item.props.children === 'Guardar y continuar').props.onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  tree = render();
+  assert.equal(tree.find(item => item.props?.id === 'inventory-tab-planning').props['aria-selected'], true);
+  assert.ok(tree.some(item => item.props?.role === 'alert' && String(item.props.children).includes('No se pudo completar')));
+  tree.find(item => item.type?.name === 'ProyeccionesFlujoInventario').props.saveRequestRef.current = async () => true;
+  tree.find(item => item.type === 'button' && item.props.children === 'Guardar y continuar').props.onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  tree = render();
+  assert.equal(tree.find(item => item.props?.id === 'inventory-tab-dashboard').props['aria-selected'], true);
+  assert.equal(tree.some(item => item.type === 'dialog'), false);
+});
+
+
+test('changing brand also requests a decision when the current sheet has edits', () => {
+  globalThis.__inventoryFilter.slots = [];
+  let tree = render();
+  tree.find(item => item.type === BrandCombobox).props.onChange(['A']);
+  tree = render();
+  tree.find(item => item.type?.name === 'ProyeccionesFlujoInventario').props.onEditsChange(true);
+  tree = render();
+  tree.find(item => item.type === BrandCombobox).props.onChange(['B']);
+  tree = render();
+  assert.deepEqual(tree.find(item => item.type === BrandCombobox).props.value, ['A']);
+  assert.ok(tree.some(item => item.type === 'dialog'));
 });

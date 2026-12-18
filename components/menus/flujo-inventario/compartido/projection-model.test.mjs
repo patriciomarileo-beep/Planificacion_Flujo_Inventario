@@ -321,3 +321,15 @@ test('confirmed no movements recover stored automatic gaps and following balance
   assert.equal(get(historical.months, 2026, 8).closing, null);
   assert.equal(savedMonths[0].sales, null); assert.equal(savedMonths[0].cost, null);
 });
+
+
+test('restored version receipts survive source refresh and remain editable', () => {
+  const context = buildProjectionContext(history), key = '2026-8';
+  const saved = { ...get(simulateInventory(context, inputs).months, 2026, 8), receipts: 777, receiptsOrigin: 'Automatic source' };
+  const sourcedReceipts = { [key]: { value: 500, origin: 'Updated source' } };
+  const restored = get(simulateInventory(context, { ...inputs, savedMonths: [saved], sourcedReceipts, restoredMonthKeys: new Set([key]) }).months, 2026, 8);
+  assert.equal(restored.receipts, 777);
+  const edited = get(simulateInventory(context, { ...inputs, savedMonths: [saved], sourcedReceipts, restoredMonthKeys: new Set([key]), receipts: { [key]: 900 } }).months, 2026, 8);
+  assert.equal(edited.receipts, 900);
+  assert.equal(saved.receipts, 777);
+});

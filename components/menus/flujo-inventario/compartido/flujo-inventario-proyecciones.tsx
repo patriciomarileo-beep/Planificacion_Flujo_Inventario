@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { provisionalSalesBase, toolboxMarginBase } from '@/lib/menus/flujo-inventario/compartido/inventory-budget';
 import type { MissingMarginChoice, SalesSource } from '@/lib/menus/flujo-inventario/compartido/inventory-budget';
 import type { SalesMarginBases, SourcedSalesValues } from '@/lib/menus/flujo-inventario/compartido/flujo-inventario-sales';
@@ -9,6 +10,8 @@ import { TOTAL_BRAND_VALUE } from '@/lib/menus/flujo-inventario/compartido/inven
 import { monthlySheetCommercialData } from './monthly-sheet-commercial-data';
 import type { CommercialMonth } from './monthly-sheet-commercial-data';
 import type { AnnualInventoryPlan } from '@/lib/menus/flujo-inventario/compartido/inventory-annual-plan';
+import type { AnnualPlanVersion } from '@/lib/menus/flujo-inventario/compartido/inventory-annual-plan-version';
+import { versionAccountingSource } from '../planificacion/monthly-plan-version-grid';
 import type { InventoryReceiptsResponse } from '@/lib/menus/flujo-inventario/compartido/inventory-receipts';
 import { businessPlanTotals, editBusinessDetail, editBusinessTotal } from '@/lib/menus/flujo-inventario/planificacion/inventory-business-plan';
 import type { BusinessField, BusinessMonthPlans, BusinessPlanEntry } from '@/lib/menus/flujo-inventario/planificacion/inventory-business-plan';
@@ -50,6 +53,7 @@ interface Props {
   catalogError: string | null;
   view: 'planning' | 'dashboard';
   onEditsChange?: (hasEdits: boolean) => void;
+  saveRequestRef?: RefObject<(() => Promise<boolean>) | null>;
   onConsolidation?: (value: ConsolidationSnapshot) => void;
 }
 
@@ -73,7 +77,7 @@ const numericOverrides = (raw: Record<string, string>): Record<string, number> =
   Object.entries(raw).map(([key, value]) => [key, value.trim() === '' ? Number.NaN : Number(value)]),
 );
 
-export function ProyeccionesFlujoInventario({ active, brand, className, historicalYears, selectedYear, catalogLoading, catalogError, view, onEditsChange, onConsolidation, readOnly = false }: Props) {
+export function ProyeccionesFlujoInventario({ active, brand, className, historicalYears, selectedYear, catalogLoading, catalogError, view, onEditsChange, saveRequestRef, onConsolidation, readOnly = false }: Props) {
   const allClasses = className === TOTAL_BRAND_VALUE;
   const currentYear = new Date().getFullYear();
   const budgetYear = currentYear + 1;
@@ -87,6 +91,8 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   const [manualOpening] = useState('');
   const [salesBases] = useState<Record<number, string>>({});
   const [receiptPlan, dispatchReceipts] = useReducer(receiptPlanReducer, undefined, createReceiptPlan);
+  const [invalidSheetDraft, setInvalidSheetDraft] = useState(false);
+  const [restoredVersion, setRestoredVersion] = useState<{ version: AnnualPlanVersion; revision: number } | null>(null);
   const [monthlySales, setMonthlySales] = useState<Record<string, string>>({});
   const [monthlyMargins, setMonthlyMargins] = useState<Record<string, string>>({});
   const [monthlyCosts, setMonthlyCosts] = useState<Record<string, string>>({});
@@ -127,13 +133,18 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   const refreshSales = () => { sourcedSales.retry(); sales2024.retry(); sales2025.retry(); previousSales.retry(); olderSales.retry(); };
   const receipts = receiptPlan.values;
   const draftSignature = JSON.stringify({ growth, marginOverride, manualOpening, salesBases, receipts,
-    monthlySales, monthlyMargins, monthlyCosts, monthlyRoyalties, salesMarginBases, businessMonths, marginSource, missingMarginChoice, missingManualMargin });
+    monthlySales, monthlyMargins, monthlyCosts, monthlyRoyalties, salesMarginBases, businessMonths, marginSource, missingMarginChoice, missingManualMargin, restoredVersion: restoredVersion && [restoredVersion.version.id, restoredVersion.revision] });
   const annualPlan = useAnnualInventoryPlan(active && !allClasses && !catalogLoading && !catalogError, brand, className, selectedYear, draftSignature,
     comparisonSourceYears);
+  const restoredMonths = useMemo(() => restoredVersion?.version.months.map(month => ({ ...month,
+    receiptsOrigin: 'Supuesto manual · Recuperado de versión · ' + month.receiptsOrigin })) ?? null, [restoredVersion]);
+  const baseSavedMonths = useMemo(() => restoredMonths ? [...annualPlan.savedMonths.filter(month => month.year !== selectedYear), ...restoredMonths] : annualPlan.savedMonths,
+    [annualPlan.savedMonths, restoredMonths, selectedYear]);
+  const restoredMonthKeys = useMemo(() => new Set(restoredMonths?.map(month => `${month.year}-${month.month}`) ?? []), [restoredMonths]);
   const effectiveBusinessMonths = useMemo<BusinessMonthPlans>(() => ({
-    ...Object.fromEntries(annualPlan.savedMonths.filter(month => month.businessDetails?.length)
+    ...Object.fromEntries(baseSavedMonths.filter(month => month.businessDetails?.length)
       .map(month => [`${month.year}-${month.month}`, month.businessDetails!])), ...businessMonths,
-  }), [annualPlan.savedMonths, businessMonths]);
+  }), [baseSavedMonths, businessMonths]);
 
   const yearsKey = historicalYears.join(',');
   const historyRevision = usePlanningRevision('history');
@@ -185,7 +196,8 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
     monthlyMargins: numericOverrides(monthlyMargins),
     monthlyCosts: numericOverrides(monthlyCosts),
     salesMarginBases,
-    savedMonths: annualPlan.savedMonths,
+    savedMonths: baseSavedMonths,
+    restoredMonthKeys,
     businessTotals: Object.fromEntries(Object.entries(effectiveBusinessMonths).map(([key, entries]) => [key, businessPlanTotals(entries)])),
     sourcedSales: allSourcedSales,
     sourcedCosts: allSourcedCosts,
@@ -196,7 +208,7 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
       choice: missingMarginChoice, historical: context.suggestedMargin, manual: parse(missingManualMargin, 0, 100),
       generalOverride: marginOverride === null ? undefined : parse(marginOverride, 0, 100),
     }), year: budgetYear } : undefined,
-  }), [selectedYear, growth, marginOverride, manualOpening, salesBases, receipts, monthlySales, monthlyMargins, monthlyCosts, salesMarginBases, allSourcedSales, allSourcedCosts, allSourcedMargins, sourcedReceipts.values, context, marginSource, toolbox.budget, nextYearBudget, currentYear, budgetYear, missingMarginChoice, missingManualMargin, annualPlan.savedMonths, effectiveBusinessMonths]);
+  }), [selectedYear, growth, marginOverride, manualOpening, salesBases, receipts, monthlySales, monthlyMargins, monthlyCosts, salesMarginBases, allSourcedSales, allSourcedCosts, allSourcedMargins, sourcedReceipts.values, context, marginSource, toolbox.budget, nextYearBudget, currentYear, budgetYear, missingMarginChoice, missingManualMargin, baseSavedMonths, restoredMonthKeys, effectiveBusinessMonths]);
   const baseSimulation = useMemo(() => simulateInventory(context, inputs), [context, inputs]);
   const comparisonSourceYearsKey = comparisonSourceYears.join(',');
   const classCalendars = useMemo(() => allClasses ? brandMonthlyCalendars({ brand, years: [...comparisonSourceYears, selectedYear, Math.min(selectedYear + 1, 2100)],
@@ -209,10 +221,10 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   const simulation = allClasses ? { ...baseSimulation, months: classCalendars.months } : baseSimulation;
   const selectedMonths = scenarioYearMonths(simulation.months, history, selectedYear, allSourcedSales, allSourcedCosts, allSourcedMargins, sourcedReceipts.values)
     .map(row => allClasses ? { ...row, readOnly: true, sourceLabel: `${ALL_CLASSES_LABEL} de ${brand} · Consolidado de consulta${row.sourceLabel ? ` · ${row.sourceLabel}` : ''}` } : row);
-  const royaltyOverrides = { ...Object.fromEntries((annualPlan.plan?.months ?? []).filter(month => month.royaltyOverride !== null && month.royaltyOverride !== undefined)
+  const royaltyOverrides = { ...Object.fromEntries((restoredMonths ?? annualPlan.plan?.months ?? []).filter(month => month.royaltyOverride !== null && month.royaltyOverride !== undefined)
     .map(month => [`${month.year}-${month.month}`, String(month.royaltyOverride)])), ...monthlyRoyalties };
-  const effectiveAccountingMargin = withRoyaltyOverrides(accountingMargin.response, selectedMonths, royaltyOverrides);
-  const savedRoyalties = deriveSavedRoyalties(sourcedSales.response && !sourcedSales.error ? annualPlan.plan?.months ?? [] : [], selectedMonths, accountingMargin.response,
+  const effectiveAccountingMargin = withRoyaltyOverrides(restoredVersion ? versionAccountingSource(restoredVersion.version) : accountingMargin.response, selectedMonths, royaltyOverrides);
+  const savedRoyalties = deriveSavedRoyalties(sourcedSales.response && !sourcedSales.error ? restoredMonths ?? annualPlan.plan?.months ?? [] : [], selectedMonths, effectiveAccountingMargin,
     new Set(Object.entries(allSourcedSales as SourcedSalesValues).filter(([, value]) => value.actual).map(([key]) => key)));
   const reportingPurchases = { ...collectionPurchases,
     loading: collectionPurchases.loading || sourcedReceipts.loading,
@@ -233,7 +245,7 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
   const hasEdits = [monthlySales, monthlyMargins, monthlyCosts, monthlyRoyalties, salesMarginBases, businessMonths, receipts, salesBases].some((values) => Object.keys(values).length > 0)
     || growth !== '0' || marginOverride !== null || manualOpening !== '' || missingMarginChoice !== 'pending' || missingManualMargin !== '';
 
-  useEffect(() => { onEditsChange?.(hasEdits); }, [hasEdits, onEditsChange]);
+  useEffect(() => { onEditsChange?.(invalidSheetDraft || (annualPlan.hasLoaded ? annualPlan.dirty : hasEdits)); }, [invalidSheetDraft, annualPlan.hasLoaded, annualPlan.dirty, hasEdits, onEditsChange]);
   const consolidationError = catalogError || error || (allClasses ? brandPlans.error : annualPlan.readError)
     || sourcedReceipts.error || sourcedSales.error || sales2024.error || sales2025.error || previousSales.error || olderSales.error
     || Object.values(annualPlan.comparisonErrors)[0] || toolbox.error || accountingMargin.error;
@@ -310,6 +322,13 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
     }
     setMonthlyCosts(current => ({ ...current, [key]: value }));
   };
+  const restoreVersion = (version: AnnualPlanVersion) => {
+    setMonthlySales({}); setMonthlyMargins({}); setMonthlyCosts({}); setMonthlyRoyalties({});
+    setSalesMarginBases({}); setBusinessMonths({}); dispatchReceipts({ type: 'reset-all' });
+    setMarginOverride(null); setMissingMarginChoice('pending'); setMissingManualMargin('');
+    setInvalidSheetDraft(false);
+    setRestoredVersion(current => ({ version, revision: (current?.revision ?? 0) + 1 }));
+  };
   const resetMonth = (key: string) => {
     const remove = (current: Record<string, string>) => { const next = { ...current }; delete next[key]; return next; };
     setMonthlySales(remove); setMonthlyMargins(remove); setMonthlyCosts(remove); setMonthlyRoyalties(remove); resetMarginBasis(key); dispatchReceipts({ type: 'reset', key });
@@ -383,7 +402,8 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
       {showRoyalty(brand, className) && royalty.loading && <p role="status">Cargando royalty de Toolbox...</p>}
       {showRoyalty(brand, className) && royalty.error && <p role="alert">No se pudo cargar royalty. <button type="button" className={styles.targetButton} onClick={royalty.retry}>Reintentar</button></p>}
     </>}
-    <PlanificacionFlujoInventario readOnly={readOnly} commercialData={commercialData} year={selectedYear} rows={selectedMonths} scenarioMonths={simulation.months}
+    {restoredVersion && <p className={styles.warning} role="status">Versión recuperada como borrador editable. Puedes guardar una nueva versión o usar GUARDAR para actualizar el forecast principal. Los datos REAL actuales conservan prioridad.</p>}
+    <PlanificacionFlujoInventario key={restoredVersion?.revision ?? 0} restoredMonths={restoredMonths ?? undefined} onRestoreVersion={!allClasses && !readOnly ? restoreVersion : undefined} onInvalidDraftChange={setInvalidSheetDraft} saveRequestRef={saveRequestRef} readOnly={readOnly} commercialData={commercialData} year={selectedYear} rows={selectedMonths} scenarioMonths={simulation.months}
       versionScope={{ brand, className }}
       variationReferences={allClasses ? consolidated.references : undefined}
       accountingMargin={effectiveAccountingMargin}
@@ -394,7 +414,7 @@ export function ProyeccionesFlujoInventario({ active, brand, className, historic
       royaltyOverrides={royaltyOverrides} royaltyDrafts={monthlyRoyalties}
       royaltyEditable={!allClasses && !sourcedSales.loading && !sourcedSales.error && Boolean(sourcedSales.response && royalty.response && accountingMargin.response)}
       onRoyaltyChange={(key, value) => setMonthlyRoyalties(current => ({ ...current, [key]: value }))}
-      persistence={allClasses ? undefined : { plan: annualPlan.plan, pristine: annualPlan.pristine, dirty: annualPlan.dirty, saving: annualPlan.saving,
+      persistence={allClasses ? undefined : { plan: annualPlan.plan, pristine: annualPlan.pristine, dirty: annualPlan.dirty || invalidSheetDraft, saving: annualPlan.saving,
         confirmation: annualPlan.confirmation,
         onReload: annualPlan.retry,
         error: annualPlan.saveError, onSave: annualPlan.save }}

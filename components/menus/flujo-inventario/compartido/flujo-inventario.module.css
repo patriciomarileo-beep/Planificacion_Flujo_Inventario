@@ -239,9 +239,9 @@
 .brandOptions [role=option] {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 34px;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 38px;
   padding: 7px 9px;
   border-radius: 4px;
   color: var(--ink);
@@ -252,7 +252,45 @@
 
 .brandOptions [role=option]:hover,
 .brandOptions .activeBrandOption { background: var(--input-bg); }
-.brandOptions [aria-selected=true] { color: var(--accent-strong); }
+.brandOptions [aria-selected=true] { color: var(--accent-strong); background: #edf5fb; }
+.brandCheckbox {
+  display: inline-flex;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #72859b;
+  border-radius: 4px;
+  background: #fff;
+  color: #fff;
+}
+.brandOptions [aria-selected=true] .brandCheckbox { border-color: var(--accent-strong); background: var(--accent-strong); }
+.brandFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.brandDone {
+  min-height: 36px;
+  min-width: 76px;
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--accent-strong);
+  color: #fff;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+}
+.brandDone:hover { filter: brightness(1.12); }
+.brandDone:focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }
 .brandNoResults { padding: 12px 9px; color: var(--muted); font-size: 12px; }
 
 .filterStatus {
@@ -1389,3 +1427,5 @@
 .module .commercialSummaryTable :is(th, td) { padding-block: 4px; }
 .module .commercialSummaryTable thead th { padding-block: 5px; }
 .module .commercialSummaryTable th small { margin-top: 1px; line-height: 1.2; }
+
+.unsavedActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 22px; }

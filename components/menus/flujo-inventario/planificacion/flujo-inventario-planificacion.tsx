@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { RefObject } from 'react';
 import { LoaderCircle, Save } from 'lucide-react';
 import type { AnnualInventoryPlan, AnnualPlanMonth } from '@/lib/menus/flujo-inventario/compartido/inventory-annual-plan';
 import type { AccountingMarginResponse } from '@/lib/menus/flujo-inventario/planificacion/inventory-accounting-margin';
@@ -35,7 +36,7 @@ import { planningActualOrigin } from '../compartido/planning-actuals';
 import styles from '../compartido/flujo-inventario.module.css';
 import { MonthlyPlanSaveStatus } from './monthly-plan-save-status';
 import { MonthlyPlanVersions } from './monthly-plan-versions';
-import type { AnnualPlanVersionMonth } from '@/lib/menus/flujo-inventario/compartido/inventory-annual-plan-version';
+import type { AnnualPlanVersion, AnnualPlanVersionMonth } from '@/lib/menus/flujo-inventario/compartido/inventory-annual-plan-version';
 import { accountingMarginPercent } from '@/lib/menus/flujo-inventario/planificacion/inventory-accounting-margin';
 import { useMonthlyPlanVersionSelection } from './use-monthly-plan-version-selection';
 import type { MonthlyPlanVersionSelection } from './use-monthly-plan-version-selection';
@@ -48,6 +49,10 @@ import { AccountingMarginHistoryRow } from './accounting-margin-history-row';
 
 interface PlanningSheetProps {
   readOnly?: boolean;
+  saveRequestRef?: RefObject<(() => Promise<boolean>) | null>;
+  onInvalidDraftChange?: (invalid: boolean) => void;
+  onRestoreVersion?: (version: AnnualPlanVersion) => void;
+  restoredMonths?: AnnualPlanMonth[];
   versionScope?: { brand: string; className: string };
   versions?: MonthlyPlanVersionSelection;
   variationReferences?: SourcedSalesValues;
@@ -68,7 +73,7 @@ interface PlanningSheetProps {
     plan: AnnualInventoryPlan | null; pristine: boolean; dirty: boolean; saving: boolean; error: string | null;
     confirmation?: AnnualInventoryPlan | null;
     onReload?: () => void;
-    onSave: (months: AnnualPlanMonth[]) => Promise<void>;
+    onSave: (months: AnnualPlanMonth[]) => Promise<boolean>;
   };
   sourcedSales?: SourcedSalesValues;
   sourcedCosts?: SourcedSalesValues;
@@ -183,7 +188,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   const variationReferenceFor = (month: number) => {
     const consolidated = props.variationReferences?.[`${year}-${month}`];
     if (consolidated) return consolidated.value === null ? null : { year: year - 1, month, value: consolidated.value, origin: consolidated.origin };
-    const stored = persistence?.plan?.months.find(row => row.month === month);
+    const stored = (props.restoredMonths ?? persistence?.plan?.months)?.find(row => row.month === month);
     return stored ? stored.previousYearSales === null ? null : { year: year - 1, month, value: stored.previousYearSales, origin: 'Referencia del plan guardado en BigQuery' }
       : previousYearSalesReference(scenarioMonths, history, year, month, props.sourcedSales);
   };
@@ -199,6 +204,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     const result = calculatePlanningReceiptsFromFinancialDays(rows, year, row.month, Number(raw));
     return result.error ? [`${MONTHS[row.month - 1]} ${year}: ${result.error}`] : [];
   });
+  useEffect(() => { props.onInvalidDraftChange?.(financialDaysErrors.length > 0); }, [financialDaysErrors.length, props.onInvalidDraftChange]);
   const label = (concept: string, row: ScenarioMonth) => `${concept} ${MONTHS[row.month - 1]} ${row.year}`;
   const kpis = [
     { label: 'Venta proyectada del año', value: summary.sales, unit: 'MM CLP' },
@@ -517,11 +523,16 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       accountingMarginPct: accountingMarginPercent(accountingSource?.months.find(point => point.month === row.month)?.value, row.sales),
     }));
   };
-  const saveSheet = () => {
+  const saveSheet = async () => {
     const months = snapshotSheet();
-    if (months) void persistence?.onSave(months);
+    return months && persistence ? persistence.onSave(months) : false;
   };
-  const saveAction = !props.readOnly && persistence && <button type="button" className={styles.planSaveButton} disabled={persistence.saving} aria-busy={persistence.saving} onClick={saveSheet}>
+  useEffect(() => {
+    if (!props.saveRequestRef) return;
+    props.saveRequestRef.current = saveSheet;
+    return () => { if (props.saveRequestRef) props.saveRequestRef.current = null; };
+  });
+  const saveAction = !props.readOnly && persistence && <button type="button" className={styles.planSaveButton} disabled={persistence.saving} aria-busy={persistence.saving} onClick={() => { void saveSheet(); }}>
     {persistence.saving ? <LoaderCircle size={19} className={styles.planSaveSpinner} aria-hidden="true" /> : <Save size={19} aria-hidden="true" />}
     {persistence.saving ? 'Guardando...' : 'GUARDAR'}
   </button>;
@@ -547,7 +558,11 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     <MonthlyPlanningGrid mode="class" year={year} readOnly={viewingVersion || Boolean(props.readOnly)}
       showComparisons={!viewingVersion} readOnlyLabel={viewingVersion ? 'Versión guardada · Solo lectura' : 'Acceso de solo lectura'}
       rows={viewingVersion ? selectedVersion ? monthlyPlanVersionGrid(selectedVersion) : [] : [...semesterRows, financialDaysRow, coverageDaysRow, gmroiRow]}
-      controls={props.versionScope && props.versions && <MonthlyPlanVersionBrowser filters={{ ...props.versionScope, year }} selection={props.versions} />}
+      controls={props.versionScope && props.versions && <MonthlyPlanVersionBrowser filters={{ ...props.versionScope, year }} selection={props.versions}
+        onRestore={!props.readOnly && props.onRestoreVersion && selectedVersion ? () => {
+          if (persistence?.dirty && !window.confirm('Hay cambios sin guardar en el forecast. Recuperar esta versión reemplazará el borrador actual. ¿Continuar?')) return;
+          props.onRestoreVersion?.(selectedVersion); props.versions?.select('');
+        } : undefined} />}
       bodyStatus={viewingVersion && !selectedVersion && <p role="status">{props.versions?.loadingVersion ? 'Cargando los 12 meses de la versión seleccionada…' : 'Selecciona otra versión, reintenta la consulta o vuelve a la hoja actual.'}</p>}
       actions={!viewingVersion && !props.readOnly && (props.versionScope ? <>
       {saveAction}

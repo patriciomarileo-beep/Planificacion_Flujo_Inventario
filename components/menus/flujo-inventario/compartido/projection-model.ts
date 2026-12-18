@@ -40,6 +40,7 @@ export interface SimulationInputs {
   receipts: Record<string, number>;
   adjustments: Record<string, number>;
   savedMonths?: ScenarioMonth[];
+  restoredMonthKeys?: ReadonlySet<string>;
   businessTotals?: Record<string, { sales: number | null; cost: number | null; margin: number | null }>;
   monthlySales?: Record<string, number>;
   monthlyMargins?: Record<string, number>;
@@ -233,12 +234,12 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
       item.readOnly = saved.readOnly;
       item.sourceLabel = 'Plan anual guardado en BigQuery · ' + (saved.readOnly ? 'Solo lectura' : 'Editable');
       item.phase = saved.phase;
-      const recoverEmptySales = saved.sales === null && !business && monthlySale === undefined && sourced?.noMovements === true
+      const recoverEmptySales = !inputs.restoredMonthKeys?.has(key) && saved.sales === null && !business && monthlySale === undefined && sourced?.noMovements === true
         && !/manual|supuesto/i.test(saved.salesOrigin);
       item.sales = recoverEmptySales ? 0 : saved.readOnly || (!business && monthlySale === undefined) ? saved.sales : sales;
       const editedMargin = business !== undefined || held !== undefined || inputs.monthlyMargins?.[key] !== undefined || inputs.manualMargin === true;
       item.margin = saved.readOnly || !editedMargin ? saved.margin : margin;
-      const replaceAutomaticReceipt = sourcedReceipt !== undefined && !saved.receiptsOrigin.includes('Supuesto manual');
+      const replaceAutomaticReceipt = !inputs.restoredMonthKeys?.has(key) && sourcedReceipt !== undefined && !saved.receiptsOrigin.includes('Supuesto manual');
       item.receipts = receiptOverride !== undefined && !saved.readOnly ? receipts
         : replaceAutomaticReceipt ? sourcedReceiptValue : saved.receipts;
       item.adjustments = saved.readOnly || adjustmentOverride === undefined ? saved.adjustments : adjustments;
@@ -248,7 +249,7 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
       const candidateCost = item.sales !== null && item.margin !== null ? item.sales * (1 - item.margin / 100) : null;
       item.cost = saved.readOnly ? saved.cost : business ? business.cost : costOverride !== undefined ? cost
         : !editedCost ? saved.cost : candidateCost !== null && Number.isFinite(candidateCost) ? candidateCost : null;
-      const recoverEmptyCost = item.cost === null && !business && costOverride === undefined && !editedCost && sourcedCost?.noMovements === true
+      const recoverEmptyCost = !inputs.restoredMonthKeys?.has(key) && item.cost === null && !business && costOverride === undefined && !editedCost && sourcedCost?.noMovements === true
         && !/manual/i.test(saved.costOrigin ?? '') && !/manual/i.test(saved.marginOrigin ?? '');
       if (recoverEmptyCost) item.cost = 0;
       const recoverDerivedAdjustment = !saved.readOnly && saved.adjustments === null && saved.closing === null && adjustmentOverride === undefined

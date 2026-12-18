@@ -130,11 +130,15 @@ export function BrandCombobox({ brands, value, disabled, placeholder, includeAll
             aria-selected={isSelected(option.value)} className={index === activeIndex ? styles.activeBrandOption : undefined}
             onMouseEnter={() => setActiveIndex(index)} onMouseDown={(event) => event.preventDefault()}
             onClick={() => select(option.value)}>
-            <span>{option.label}</span>{isSelected(option.value) && <Check size={15} aria-hidden={'true'} />}
+            <span className={styles.brandCheckbox} aria-hidden={'true'}>{isSelected(option.value) && <Check size={14} strokeWidth={3} />}</span>
+            <span>{option.label}</span>
           </li>)}
           {results.length === 0 && <li className={styles.brandNoResults}>No se encontraron marcas</li>}
         </ul>
-        <button type="button" className="secondary-button" onClick={() => close(true)}>Listo</button>
+        <div className={styles.brandFooter}>
+          <span>{value.length === 1 ? '1 marca seleccionada' : `${value.length} marcas seleccionadas`}</span>
+          <button type="button" className={styles.brandDone} onClick={() => close(true)}>Listo</button>
+        </div>
       </div>}
     </div>
   </div>;

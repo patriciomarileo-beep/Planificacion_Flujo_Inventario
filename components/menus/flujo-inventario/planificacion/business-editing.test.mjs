@@ -11,7 +11,7 @@ globalThis.__businessEditingHooks = { useState: initial => globalThis.__business
   ? globalThis.__businessEditingState.useState(initial) : [typeof initial === 'boolean' ? true : initial, () => {}] };
 const source = (businessDetail, value) => ({ businessDetail, months: Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`2027-${index + 1}`, { value, origin: 'Toolbox' }])) });
 globalThis.__businessEditingSource = { rows: [source('ONLINE', 100), source('TIENDAS', 300)], costs: [source('ONLINE', 60), source('TIENDAS', 210)], loading: false, error: null, retry() {} };
-const stateStub = 'data:text/javascript,' + encodeURIComponent('export const {useState} = globalThis.__businessEditingHooks;');
+const stateStub = 'data:text/javascript,' + encodeURIComponent('export const {useState} = globalThis.__businessEditingHooks; export const useEffect = () => {};');
 const detailStub = 'data:text/javascript,' + encodeURIComponent('export const useSalesBusinessDetails = () => globalThis.__businessEditingSource;');
 registerHooks({
   resolve(specifier, context, next) {
@@ -1076,4 +1076,29 @@ test('stored individual amounts, pending drafts, absent source businesses and we
   assert.equal(sales.breakdown.find(row => row.label === 'Sin negocio informado').cells[2].props.value, '');
   const annual = calculateAnnual(grid.props.rows.find(row => row.id === 'margin').breakdown.find(row => row.label === 'ONLINE').semester);
   assert.ok(Math.abs(annual.value - 40) < 1e-8);
+});
+
+
+test('a selected version can be recovered for editing without modifying the saved version, after confirming draft replacement', () => {
+  const value = props(), changes = [], selection = [];
+  const saved = { id: 'f8319b85-283e-4329-8da1-f60cb9d3d30c', year: 2027, brand: 'KEDS', className: 'CALZADO',
+    createdAt: '2026-12-01T12:00:00Z', createdBy: 'planner@forus.cl', description: 'Original',
+    months: value.rows.map(row => ({ ...row, previousYearSales: 100, variation: 0, inventoryDays: 10,
+      coverageDays: 20, gmroi: 2, accountingMarginAmount: 10, accountingMarginPct: 10 })) };
+  value.versionScope = { brand: saved.brand, className: saved.className };
+  value.versions = { selectedId: saved.id, version: saved, versions: [saved], select: id => selection.push(id), refresh: noop };
+  value.persistence = { plan: null, dirty: true, saving: false, onSave: noop };
+  value.onRestoreVersion = version => changes.push(version);
+  const original = structuredClone(saved), oldWindow = globalThis.window;
+  try {
+    globalThis.window = { confirm: () => false };
+    gridFor(value).props.controls.props.onRestore();
+    assert.equal(changes.length, 0); assert.equal(selection.length, 0);
+    globalThis.window.confirm = () => true;
+    gridFor(value).props.controls.props.onRestore();
+    assert.equal(changes[0], saved); assert.deepEqual(selection, ['']);
+    assert.deepEqual(saved, original);
+    value.readOnly = true;
+    assert.equal(gridFor(value).props.controls.props.onRestore, undefined);
+  } finally { if (oldWindow === undefined) delete globalThis.window; else globalThis.window = oldWindow; }
 });

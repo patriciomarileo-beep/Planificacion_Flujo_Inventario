@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { LayoutDashboard, LogOut, ShieldCheck, UserRound, Warehouse } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -27,6 +27,8 @@ const MENU_ITEMS: Array<{ id: ActiveMenu; label: string; icon: LucideIcon }> = [
 export function DashboardShell({ email, role, permissionScope }: DashboardShellProps) {
   const [activeMenu, setActiveMenu] = useState<ActiveMenu>('flujo-inventario');
   const readOnly = !canEditCompanyData({ role });
+  const navigationGuardRef = useRef<((action: () => void) => void) | null>(null);
+  const navigate = (action: () => void) => { if (navigationGuardRef.current) navigationGuardRef.current(action); else action(); };
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -83,7 +85,7 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
               <span>{role.toLocaleLowerCase('es-CL')}</span>
               <strong title={email}>{email}</strong>
             </div>
-            <button className="portal-signout" type="button" onClick={handleLogout} aria-label="Cerrar sesión" title="Cerrar sesión">
+            <button className="portal-signout" type="button" onClick={() => navigate(() => { void handleLogout(); })} aria-label="Cerrar sesión" title="Cerrar sesión">
               <LogOut size={16} aria-hidden="true" />Salir
             </button>
           </div>
@@ -102,7 +104,7 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
                 onMouseEnter={() => { if (item.id === 'flujo-inventario') void preloadInventoryEntry(); }}
                 onFocus={() => { if (item.id === 'flujo-inventario') void preloadInventoryEntry(); }}
                 onClick={() => {
-                  setActiveMenu(item.id);
+                  if (item.id !== activeMenu) navigate(() => setActiveMenu(item.id));
                 }}
               >
                 <Icon size={16} aria-hidden="true" />
@@ -118,7 +120,7 @@ export function DashboardShell({ email, role, permissionScope }: DashboardShellP
         {activeMenu !== 'resumen' && <div className="content">
           {activeMenu === 'administracion' && role === 'ADMINISTRADOR'
             ? <UserAdministration currentEmail={email} />
-            : <FlujoInventario readOnly={readOnly} role={role} />}
+            : <FlujoInventario readOnly={readOnly} role={role} navigationGuardRef={navigationGuardRef} />}
         </div>}
       </main>
     </div>

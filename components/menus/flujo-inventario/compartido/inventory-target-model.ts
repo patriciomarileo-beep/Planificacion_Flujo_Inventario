@@ -130,6 +130,7 @@ export interface ReceiptPlanState {
 }
 export const createReceiptPlan = (): ReceiptPlanState => ({ values: {}, application: null, notice: null });
 export type ReceiptPlanAction =
+  | { type: 'reset-all' }
   | { type: 'edit'; key: string; value: string }
   | { type: 'reset'; key: string }
   | { type: 'apply'; draft: DistributionDraft; rows: ScenarioMonth[]; expectedValues: string; afterSignature: string }
@@ -149,6 +150,7 @@ export function previewReceipts(values: Record<string, string>, rows: ScenarioMo
 }
 
 export function receiptPlanReducer(state: ReceiptPlanState, action: ReceiptPlanAction): ReceiptPlanState {
+  if (action.type === 'reset-all') return createReceiptPlan();
   if (action.type === 'edit') return { ...state, values: { ...state.values, [action.key]: action.value }, notice: null };
   if (action.type === 'reset') {
     const values = { ...state.values }; delete values[action.key];
