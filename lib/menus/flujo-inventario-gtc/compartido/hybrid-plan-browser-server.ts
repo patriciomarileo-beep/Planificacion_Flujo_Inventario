@@ -48,7 +48,7 @@ export function hybridBrowserRecoveryResponse(value:RecoveredHybridPlanning){
   tables[level].push({...row,DETALLE_JSON:JSON.stringify(d)});
  }
  const plan={...original,tables,sizes:{...original.sizes,compressedBytes:gzip.length,jsonBytes:hybridPlanTablesBytes(tables),largestDetailBytes:Math.max(...Object.values(tables).flat().map(r=>Buffer.byteLength(r.DETALLE_JSON)))}};
- const packet={version:1,plan,expected:value.expected,recovery:{general:hybridReceiptGeneralPlan(original,{...value.archive.metadata,counts:Object.fromEntries(Object.entries(original.tables).map(([k,v])=>[k,v.length])) as HybridSaveReceipt['counts']}),metadata:value.archive.metadata,editable:value.editable,sourceState:value.sourceState,reasons:value.reasons,validity:value.validity??null,simulated:value.simulated!==false}};
+ const packet={version:1,plan,expected:value.expected,recovery:{general:hybridReceiptGeneralPlan(original,{...value.archive.metadata,counts:Object.fromEntries(Object.entries(original.tables).map(([k,v])=>[k,v.length])) as HybridSaveReceipt['counts']}),metadata:value.archive.metadata,editable:value.editable,sourceState:value.sourceState,reasons:value.reasons,validity:value.validity??null,simulated:value.simulated!==false,...(value.originals?{originals:value.originals}:{})}};
  const body=gzipSync(Buffer.from(JSON.stringify(packet)));saveAssert(body.length<=8*1024*1024,413,'wire-size','Respuesta demasiado grande.');
  return new Response(body,{headers:{'Content-Type':HYBRID_BROWSER_MEDIA,'X-Hybrid-Content-SHA256':sha(body),'Cache-Control':'private, no-store'}});
 }

@@ -38,7 +38,7 @@ export function observedPlanningRevision(sources:Record<string,SegmentSource>):s
 /** Expected content identity for ordinary originals and the explicitly derived Hybrid frame. */
 export function observedPlanningSnapshotRevision(snapshot:ObservedPlanningSnapshot):string {
   if(snapshot.kind==='hybrid-inventory-planning-2026'&&snapshot.method===HYBRID_STOCK_METHOD&&snapshot.hybridStocks)
-    return JSON.stringify([HYBRID_STOCK_METHOD,snapshot.hybridStocks.base.revision,hybridStockIdentity(snapshot.hybridStocks.source)]);
+    return JSON.stringify([HYBRID_STOCK_METHOD,snapshot.hybridStocks.base.revision,hybridStockIdentity(snapshot.hybridStocks.source),...(snapshot.hybridStocks.calendar?[snapshot.hybridStocks.calendar]:[])]);
   return snapshot.kind==='hybrid-inventory-planning-2026'&&snapshot.method===HYBRID_RECEIPTS_METHOD&&snapshot.hybridReceipts
     ?JSON.stringify([HYBRID_RECEIPTS_METHOD,snapshot.hybridReceipts.base.revision,hybridReceiptIdentity(snapshot.hybridReceipts.source)])
     :observedPlanningRevision(snapshot.sources);

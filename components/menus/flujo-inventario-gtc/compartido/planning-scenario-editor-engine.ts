@@ -32,7 +32,7 @@ export function createPlanningEditorEngine(original:FrozenPlanningScenario,sourc
   const accept=(r:ScenarioSessionResult)=>{if(!r.ok)throw Error(r.reason);session=r.session;};
   const request=()=>({id:nextId('experimental-apply'),token:scenarioDraftToken(session)!,currentSources:sources,policies});
   const draft=(cell:PlanningEditorCell)=>{
-    if(original.identity.year!==2026||!['general','gender','type'].includes(cell.scope.kind)||!(original.tbx?[9,10,11,12]:[11,12]).includes(cell.month))throw Error(original.tbx?'Solo proyecciones compatibles de septiembre a diciembre de 2026.':'Solo contextos compatibles de 2026, noviembre y diciembre.');
+    if(original.identity.year!==2026||!['general','gender','type'].includes(cell.scope.kind)||!(original.tbx?[9,10,11,12]:original.inventory?.originals.distribution.independentInventory?original.months.filter(m=>m.editable).map(m=>m.month):[11,12]).includes(cell.month))throw Error(original.tbx?'Solo proyecciones compatibles de septiembre a diciembre de 2026.':original.inventory?.originals.distribution.independentInventory?'Solo meses comerciales proyectados compatibles; los datos observados están protegidos.':'Solo contextos compatibles de 2026, noviembre y diciembre.');
     if(!session.draft)accept(createPlanningDraft(session,nextId('experimental-draft'),cell.scope));
   };
   return {

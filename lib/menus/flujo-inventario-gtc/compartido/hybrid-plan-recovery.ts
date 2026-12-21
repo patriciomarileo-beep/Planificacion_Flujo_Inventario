@@ -1,6 +1,5 @@
 import { assertHybridExecution } from './hybrid-plan-execution';
 import type { HybridPersistenceMode, HybridStorageKind } from './hybrid-plan-execution';
-import { hybridRecoveryOriginalsMatch } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-hybrid-saved-identity';
 export { hybridRecoveryOriginalsMatch } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-hybrid-saved-identity';
 import { canAccessBrand, canEditCompanyData } from '../../../compartido/company-policy';
 import { parseAnnualPlanFilters } from '../../flujo-inventario/compartido/inventory-annual-plan';
@@ -11,8 +10,8 @@ import { freezeScenario } from '../../../../components/menus/flujo-inventario-gt
 import { financialGraphEqual } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-financial-integrity';
 import { recoverPlanningScenarioSession } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-recovery';
 import { createPlanningEditorEngine } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-editor-engine';
-import { planningRuntimeSnapshotContent, planningRuntimeValidityCurrent } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-runtime-identity';
 import type { PlanningRuntimeValidity } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-runtime-identity';
+import type { HybridOriginalRegistration } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-hybrid-saved-identity';
 import type { CompanyUser } from '../../../compartido/company-policy';
 import type { AnnualPlanFilters } from '../../flujo-inventario/compartido/inventory-annual-plan';
 import type { HybridPreparedPlan, HybridMonthlyRecord, RestoredHybridPlan } from './hybrid-plan-persistence';
@@ -49,13 +48,14 @@ export interface HybridRecoveryDependencies {
   mode: HybridPersistenceMode; realEnabled?: () => boolean; maximumBytesBilled: string; policies: ScenarioPlanningPolicies; now(): number;
   authorize(request: Request): Promise<{ user: CompanyUser | null; permissionScope: string; status: number }>;
   backend: { kind: HybridStorageKind; snapshot(query: HybridRecoveryQuery): Promise<AsyncIterable<HybridStoredPlanRow>> };
-  // Current originals use normal authorized readers; failure never erases the stored plan.
-  current(context: AnnualPlanFilters, permissionScope: string, user?: CompanyUser, request?: Request): Promise<CurrentHybridRecoverySources | null>;
+  // Kept for existing callers; recovering an archive never refreshes its financial sources.
+  current?(context: AnnualPlanFilters, permissionScope: string, user?: CompanyUser, request?: Request): Promise<CurrentHybridRecoverySources | null>;
 }
 export interface RecoveredHybridPlanning {
   kind: 'saved-hybrid-planning'; simulated?: boolean; namespace: string; automatic: false;
   archive: RestoredHybridPlan; plan: HybridPreparedPlan; expected: HybridSaveHeads;
-  sourceState: 'same' | 'changed' | 'unverifiable';
+  sourceState: 'same' | 'changed' | 'unverifiable' | 'archived';
+  originals?: HybridOriginalRegistration;
   editable: boolean; reasons: readonly string[]; validity?:PlanningRuntimeValidity|null;
   editor(): ReturnType<typeof createPlanningEditorEngine>;
 }
@@ -71,7 +71,7 @@ function validateContext(request: Request) {
 export function createHybridPlanRecovery(deps: HybridRecoveryDependencies) {
   type Loaded = { plan: HybridPreparedPlan; archive: RestoredHybridPlan; hashes: Record<HybridSaveLevel,string[]> };
   // Bound memory to one archive. Concurrent callers share only an immutable read;
-  // authorization, current-source checks and mutable editors remain per request.
+  // authorization and mutable editors remain per request.
   let active: { key: string; read: Promise<Loaded>; callers: number } | undefined;
   async function load(context: AnnualPlanFilters, requestedId: string | null, permissionScope: string): Promise<Loaded> {
   const query = prepareHybridRecoveryQuery(context, deps.maximumBytesBilled);
@@ -151,21 +151,13 @@ export function createHybridPlanRecovery(deps: HybridRecoveryDependencies) {
         403, 'recovery-auth', 'La autorizaci\u00f3n cambi\u00f3 durante la recuperaci\u00f3n.');
       access = refreshed;
       const saved = archive.checkpoint, policies = saved.applied.financial?.policies;
-      let current: CurrentHybridRecoverySources | null = null;
-      try { current = await deps.current(context, access.permissionScope, refreshed.user!, request); } catch { /* Preserve the archive, mark current sources unverifiable. */ }
-      let sourceState: RecoveredHybridPlanning['sourceState'] = 'unverifiable';
-      try {
-        if (current && planningRuntimeValidityCurrent(current.validity, deps.now()))
-          sourceState = financialGraphEqual(current.session.sources, saved.sources) && hybridRecoveryOriginalsMatch(current.session.original, saved.original) ? 'same' : 'changed';
-      } catch { current = null; }
       const selectedPolicies = policies ?? deps.policies;
       saveAssert(selectedPolicies, 409, 'recovery-policy', 'Falta un perfil compatible para verificar la planificaci\u00f3n original.');
       try { recoverPlanningScenarioSession(saved, selectedPolicies); }
       catch { throw new HybridSaveError(409, 'recovery-financial', 'El aplicado guardado no supera las validaciones financieras de V2.'); }
       const reasons = [
         ...(!canEditCompanyData(refreshed.user) ? ['read-only-role'] : []),
-        ...(sourceState !== 'same' ? ['sources-' + sourceState] : []),
-        ...(!financialGraphEqual(deps.policies, selectedPolicies) || current && !financialGraphEqual(current.policies, selectedPolicies) ? ['policies-changed'] : []),
+        ...(!financialGraphEqual(deps.policies, selectedPolicies) ? ['policies-changed'] : []),
       ];
       assertHybridExecution(deps,deps.backend.kind);
       const editable = reasons.length === 0;
@@ -173,8 +165,8 @@ export function createHybridPlanRecovery(deps: HybridRecoveryDependencies) {
         updatedAt: archive.metadata.updatedAt,contentHash:hybridStorageContentHash(hashes[l]) }])) as HybridSaveHeads;
       let editor: ReturnType<typeof createPlanningEditorEngine> | undefined;
       return { kind: 'saved-hybrid-planning', automatic: false, simulated: deps.backend.kind==='local-simulation',
-        namespace: JSON.stringify(['hybrid', 'saved', savedId, context, access.permissionScope]), archive, plan, expected: freezeScenario(expected), sourceState,
-        editable, reasons: Object.freeze(reasons),validity:sourceState==='same'?current?.validity:null,
+        namespace: JSON.stringify(['hybrid', 'saved', savedId, context, access.permissionScope]), archive, plan, expected: freezeScenario(expected), sourceState:'archived',
+        editable, reasons: Object.freeze(reasons),validity:null,
         editor() {
           saveAssert(editable, 409, 'recovery-edit-blocked', 'Se conserva el guardado; revisa fuentes, permisos y pol\u00edticas antes de continuar editando.');
           return editor ??= createPlanningEditorEngine(saved.original, saved.sources, selectedPolicies, () => Date.now(), saved);

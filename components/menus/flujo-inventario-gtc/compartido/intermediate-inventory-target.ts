@@ -26,13 +26,14 @@ export function intermediateInventoryTargets(s: ObservedPlanningSnapshot | null,
   try {
     if (!s || !c || !d) throw Error('Falta una simulación conjunta con fuentes compatibles.');
     validateObservedPlanningSnapshot(s, scope, now);
+    const last=d.independentInventory?d.lastObservedMonth??0:9,months=d.independentInventory?d.months.map(m=>m.month):[10,11,12];
     const coveragePolicy = d.allocationPolicy === 'future-coverage';
     const expectedDays = coveragePolicy ? FUTURE_INVENTORY_POLICY.referenceDays : 0;
     const cr = JSON.parse(c.revision) as unknown[], dr = JSON.parse(d.revision) as unknown[];
     if (c.brand !== scope.brand || c.className !== scope.className || c.year !== 2026 || d.brand !== scope.brand || d.className !== scope.className || d.year !== 2026
       || cr[0] !== INTERMEDIATE_COMMERCIAL_METHOD || cr[1] !== s.brand || cr[2] !== s.className || cr[3] !== 2026 || cr[4] !== s.revision
       || dr[0] !== REPLENISHMENT_METHOD || dr[1] !== s.brand || dr[2] !== s.className || dr[3] !== s.revision || dr[4] !== s.fetchedAt || dr[5] !== c.revision
-      || dr[7] !== 'base-september' || dr[8] !== expectedDays || d.scenario !== 'base-september' || d.coverageDays !== expectedDays || d.lastObservedMonth !== 9
+      || dr[7] !== 'base-september' || dr[8] !== expectedDays || d.scenario !== 'base-september' || d.coverageDays !== expectedDays || d.lastObservedMonth !== last
       || coveragePolicy && dr[9] !== COVERAGE_REPLENISHMENT_POLICY || !coveragePolicy && dr.length !== 9
       || c.projection?.cutoffMonth !== 9 || !c.projection.policy) throw Error('Corte, escenario o revisiones de inventario y costos incompatibles.');
     const groups = s.study.input.composition.groups;
@@ -44,7 +45,7 @@ export function intermediateInventoryTargets(s: ObservedPlanningSnapshot | null,
       throw Error('Meses ausentes o duplicados en la simulación.');
     for (const month of months) {
       const cm = c.months.find(m => m.month === month), dm = d.months.find(m => m.month === month);
-      if (!cm || !dm || cm.mode !== 'estimated' || cm.origin === 'REAL' && !compatibleEstimatedAggregateActual(c, cm) || !['available', 'partial'].includes(cm.status)
+      if (!cm || !dm || !d.independentInventory&&cm.mode !== 'estimated' || cm.origin === 'REAL' && !compatibleEstimatedAggregateActual(c, cm) || !['available', 'partial'].includes(cm.status)
         || cm.allocations.length !== groups.length || new Set(cm.allocations.map(g => g.id)).size !== groups.length
         || cm.allocations.some(g => g.id !== JSON.stringify([g.gender, g.type]) || !groups.some(x => x.id === g.id))
         || dm.rows.length !== groups.length || new Set(dm.rows.map(g => g.id)).size !== groups.length
@@ -52,7 +53,7 @@ export function intermediateInventoryTargets(s: ObservedPlanningSnapshot | null,
     }
     const eligible = selected.filter(g => {
       try {
-        const historical = s.study.reconstruction.rows.find(r => r.month === 9 && r.groupId === g.id);
+        const historical = s.study.reconstruction.rows.find(r => r.month === last && r.groupId === g.id);
         if (!historical || q(historical.closing) < 0n) throw Error('septiembre: cierre no disponible');
         let previous = q(historical.closing);
         for (const month of months) {
@@ -73,7 +74,7 @@ export function intermediateInventoryTargets(s: ObservedPlanningSnapshot | null,
     result.state = eligible.length ? 'provisional' : 'pending';
     result.reason = eligible.length ? (result.partial ? 'SUBTOTAL PARCIAL ' + eligible.length + '/' + selected.length + ' Tipos. ' : 'Selección compatible. ')
       + 'Stock y costos futuros del mismo conjunto fijo; estimación provisional, no inventario físico observado.' : result.excluded.join(' · ');
-    result.provenance = ['Revisión histórica: ' + s.revision, 'Corte histórico septiembre 2026; horizonte máximo diciembre 2026.', ...months.map(month => {
+    result.provenance = ['Revisión histórica: ' + s.revision, 'Corte histórico '+last+'/2026; horizonte máximo diciembre 2026.', ...months.map(month => {
       const m = c.months.find(m => m.month === month)!;
       return month + '/2026: ' + m.provenance + ' ' + eligible.map(g => [m.allocations.find(a => a.id === g.id)?.evidence?.confidence === 'low' ? 'Confianza baja.' : '', m.allocations.find(a => a.id === g.id)?.evidence?.description ?? ''].join(' ')).filter(Boolean).join(' ');
     })];
@@ -83,9 +84,9 @@ export function intermediateInventoryTargets(s: ObservedPlanningSnapshot | null,
       value: eligible.length ? sum(eligible.map(g => c.months.find(m => m.month === month)!.allocations.find(a => a.id === g.id)!.cost)) : null,
       evidence: eligible.length ? eligible.every(g => q(c.months.find(m => m.month === month)!.allocations.find(a => a.id === g.id)!.cost) === 0n) ? 'certified-zero' : 'projected' : 'unknown',
       zeroCertificate: eligible.length && eligible.every(g => q(c.months.find(m => m.month === month)!.allocations.find(a => a.id === g.id)!.cost) === 0n) ? eligible.map(g => c.months.find(m => m.month === month)!.allocations.find(a => a.id === g.id)!.costEvidence!.reference).join(' · ') : undefined,
-      revision: c.revision, provenance: result.provenance[month - 8] }));
-    result.rows = [9, ...months].map(month => {
-      const stock = eligible.length ? sum(eligible.map(g => month === 9 ? s.study.reconstruction.rows.find(r => r.month === 9 && r.groupId === g.id)!.closing
+      revision: c.revision, provenance: result.provenance[months.indexOf(month)+2] }));
+    result.rows = [last, ...months].map(month => {
+      const stock = eligible.length ? sum(eligible.map(g => month === last ? s.study.reconstruction.rows.find(r => r.month === 9 && r.groupId === g.id)!.closing
         : d.months.find(m => m.month === month)!.rows.find(r => r.id === g.id)!.closing)) : selected.length === 1 && month === 9
         ? s.study.reconstruction.rows.find(r => r.month === 9 && r.groupId === selected[0].id)?.closing ?? null : null;
       const row = evaluateFutureInventory({ groupId: aggregateId, close: { year: 2026, month }, stock,

@@ -1,3 +1,4 @@
+import { hybridInventoryCalendarActive } from './planning-hybrid-financial-calendar';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import { intermediateInventoryTargets } from './intermediate-inventory-target';
 import { inventoryMoney, inventoryUnits } from './inventory-distribution-money';
@@ -19,7 +20,7 @@ const months = [10, 11, 12] as const;
 function hybridPartialDays(scope:GtcHistoryFilters,d:JointReplenishment,context:PartialFinancialDaysContext,end:number){
   const result={ready:false,count:0,total:0,groupIds:[] as string[],reason:'',provenance:'',series:[] as Array<{year:number;month:number;cost:number;closing:number|null}>};
   try{
-    if(!context.snapshot||!Number.isInteger(end)||end<10||end>12)throw Error('Período híbrido no compatible.');
+    if(!context.snapshot||!Number.isInteger(end)||end<(hybridInventoryCalendarActive(context.snapshot)?1:10)||end>12)throw Error('Período híbrido no compatible.');
     const input=hybridIndicatorInputs(context.snapshot,context.commercial,d,scope,context.now??Date.now());
     const cohort=hybridIndicatorCohort(input.groups,end,g=>({closing:input.stock(g,end),costs:Array.from({length:end},(_,i)=>input.cost(g,2026,i+1))}));
     result.groupIds=cohort.membership.groupIds;result.total=cohort.membership.total;result.count=result.groupIds.length;

@@ -6,7 +6,7 @@ import { createHybridPlanAuthorizer } from './hybrid-plan-access';
 import { createHybridPlanEndpoints } from './hybrid-plan-endpoints';
 import { createHybridPlanStorageBackend } from './hybrid-plan-storage-backend';
 import { createHybridBigQueryStorageClient } from './hybrid-plan-bigquery';
-import { createHybridTrustedOriginalResolver } from './hybrid-plan-server-originals';
+import { createHybridTrustedOriginalResolver, createHybridSessionOriginalRegistry } from './hybrid-plan-server-originals';
 import { hybridOriginalSourceService } from './hybrid-plan-source-registry';
 import { EXPERIMENTAL_PLANNING_POLICIES } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-runtime';
 import { saveAssert } from './hybrid-plan-save-transport';
@@ -28,10 +28,10 @@ export function hybridRealConfiguration(env: NodeJS.ProcessEnv = process.env): H
     maximumBytesBilled = writes ? env.HYBRID_REAL_PERSISTENCE_MAXIMUM_BYTES_BILLED ?? '' : readMaximumBytesBilled;
   if (!/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(projectId) || !/^[1-9][0-9]{0,18}$/.test(maximumBytesBilled) || !/^[1-9][0-9]{0,18}$/.test(readMaximumBytesBilled)) return null;
   try {
-    const raw = env.HYBRID_REAL_PERSISTENCE_CONTEXTS ?? '';
+    const raw = writes ? env.HYBRID_REAL_PERSISTENCE_CONTEXTS ?? '' : '[]';
     if (raw.length > 16384) return null;
     const values: unknown = JSON.parse(raw);
-    if (!Array.isArray(values) || !values.length || values.length > 32) return null;
+    if (!Array.isArray(values) || writes&&!values.length || values.length > 32) return null;
     const contexts = values.map(parseAnnualPlanFilters);
     if(contexts.some(c=>!approvedPilot.contexts.some(p=>p.brand===c.brand&&p.className===c.className&&p.year===c.year)))return null;
     if (new Set(contexts.map(c => JSON.stringify(c))).size !== contexts.length) return null;
@@ -53,13 +53,26 @@ export function createHybridRealPlanService(options: {
   const backend = createHybridPlanStorageBackend({ ...gate, ...options.config, client });
   const authorize = createHybridPlanAuthorizer(async request => {
     const context = parseAnnualPlanFilters(Object.fromEntries(new URL(request.url).searchParams));
-    saveAssert(options.config.contexts.some(c => c.brand === context.brand && c.className === context.className && c.year === context.year), 403, 'storage-context', 'Contexto fuera de la autorización de persistencia.');
+    const readOnly=request.method==='GET'&&new URL(request.url).searchParams.get('intent')!=='originals';
+    saveAssert(readOnly||options.config.contexts.some(c => c.brand === context.brand && c.className === context.className && c.year === context.year), 403, 'storage-context', 'Contexto fuera de la autorización de persistencia.');
     return options.authorize(request);
   });
-  const original=options.original ?? createHybridTrustedOriginalResolver({ sources: hybridOriginalSourceService, now });
+  const currentOriginal=options.original ?? createHybridTrustedOriginalResolver({ sources: hybridOriginalSourceService, now });
+  const registered=createHybridSessionOriginalRegistry({original:currentOriginal,now});
+  const registerOriginals=async(request:Request)=>{
+    const access=await authorize(request);saveAssert(access.user,access.status===401?401:403,'authentication','Debes iniciar sesion corporativa.');
+    return registered.register(parseAnnualPlanFilters(Object.fromEntries(new URL(request.url).searchParams)),access.permissionScope,access.user,
+      request.headers.get('x-hybrid-original-fingerprint')??'',request);
+  };
+  const registerRecoveredOriginals:NonNullable<Parameters<typeof createHybridPlanEndpoints>[0]>['registerRecoveredOriginals']=async(plan,request)=>{
+    const access=await authorize(request);saveAssert(access.user,access.status===401?401:403,'authentication','Debes iniciar sesion corporativa.');
+    const saved=plan.archive.checkpoint;
+    return registered.registerRecovered(parseAnnualPlanFilters(saved.original.identity),access.permissionScope,access.user,saved,
+      saved.applied.financial?.policies??EXPERIMENTAL_PLANNING_POLICIES);
+  };
   return createHybridPlanEndpoints({ ...gate, ...options.config, realEnabled:options.enabled, readEnabled, origin: options.origin, now, backend, authorize,
-    original, revalidateOriginal: original,
-    requireAbsent: true, policies: EXPERIMENTAL_PLANNING_POLICIES });
+    originalMode:'session-capture',original:registered.resolve,revalidateOriginal:registered.resolve,currentOriginal,registerOriginals,registerRecoveredOriginals,
+    policies: EXPERIMENTAL_PLANNING_POLICIES });
 }
 
 const state = globalThis as typeof globalThis & { __hybridRealPlanServiceV1?: { key: string; endpoints: ReturnType<typeof createHybridPlanEndpoints> } };

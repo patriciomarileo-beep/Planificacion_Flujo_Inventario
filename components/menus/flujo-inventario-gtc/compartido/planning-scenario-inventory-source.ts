@@ -74,7 +74,7 @@ export async function attachPlanningScenarioInventory(original:FrozenPlanningSce
   let general=scenarioYearMonths(simulateInventory(generalContext,generalInputs).months,history,2026,sourced.sales,sourced.costs,sourced.margins,true);
   const distribution=simulateJointReplenishment(snapshot,structuredClone(original.originals.commercial) as JointCommercialDistribution,structuredClone(input.anchor),
     {scenario:'base-september',allocationPolicy:'future-coverage',now:input.now});
-  scenarioAssert(distribution.months.length===3,'inventory-original-distribution',distribution.reason);
+  scenarioAssert(distribution.months.length===(distribution.independentInventory?12-(distribution.lastObservedMonth??12):3),'inventory-original-distribution',distribution.reason);
   const source:ScenarioInventorySource={snapshot,anchor:structuredClone(input.anchor),history,forecast,generalContext,generalInputs,now:input.now};
   const next=structuredClone(original) as PlanningScenario;
   const templates:ScenarioInventoryScope[]=[
@@ -116,7 +116,7 @@ export async function attachPlanningScenarioInventory(original:FrozenPlanningSce
   ];
   let scopes=inventoryScopes(next,distribution,general,templates);
   scopes.forEach(scope=>checkInventoryContinuity(scope));
-  const hybridPreparation=prepareHybridFinancialAvailability(original,source,scopes,general);
+  const hybridPreparation=prepareHybridFinancialAvailability(original,source,scopes,general,distribution);
   if(hybridPreparation){
     source.hybridFinancialPreparation=hybridPreparation;
     const activated=activateHybridGeneralCalendar(source,general);

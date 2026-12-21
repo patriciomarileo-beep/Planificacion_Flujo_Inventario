@@ -30,7 +30,7 @@ export function scenarioReceiptEngineInput(s: PlanningScenario, commercialRevisi
   }
   const constraints: ReceiptAllocationConstraints = { mode: 'shadow-manual-receipts-v1', brand: s.identity.brand,
     className: s.identity.className, year: 2026, snapshotRevision: state.source.snapshot.revision, commercialRevision,
-    months: [11, 12].map(month => ({ month,
+    months: (state.originals.distribution.independentInventory?state.distribution.months.map(m=>m.month):[11,12]).map(month => ({ month,
       types: plan.targets.filter(p => p.month === month && p.scope.kind === 'type').map(p => ({
         id: JSON.stringify([(p.scope as Extract<ScenarioScope, { kind: 'type' }>).gender,
           (p.scope as Extract<ScenarioScope, { kind: 'type' }>).type]), value: p.value, operationId: p.operationId })),
@@ -42,7 +42,7 @@ export function scenarioReceiptEngineInput(s: PlanningScenario, commercialRevisi
 export function validateScenarioReceiptPlan(s: PlanningScenario) {
   const plan = s.tbx?.receipts??s.inventory?.receiptPlan;
   if (!plan) return;
-  for (const month of s.tbx?[9,10,11,12]:[11, 12]) {
+  for (const month of s.tbx?[9,10,11,12]:s.inventory?.originals.distribution.independentInventory?s.inventory.distribution.months.map(m=>m.month):[11,12]) {
     const budget = scenarioReceiptBudget(s, month), selected = plan.targets.filter(p => p.month === month);
     scenarioAssert(budget !== null || !selected.length, 'receipt-budget-pending', 'Presupuesto mensual pendiente.');
     const genders = selected.filter(p => p.scope.kind === 'gender'), types = selected.filter(p => p.scope.kind === 'type');

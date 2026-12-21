@@ -19,6 +19,7 @@ import styles from './flujo-inventario-gtc.module.css';
 import { PlanningScenarioNavigationGuard } from './planning-scenario-navigation-guard';
 import type { PlanningRuntimeEntry, PlanningRuntimeRegistry } from './planning-scenario-runtime';
 interface RuntimeValue {
+  activateRecovered:(entry:PlanningRuntimeEntry)=>void;
   hybridInventorySources:HybridInventorySourceCache|null;canPersist:boolean;planClient:HybridPlanClient;
   selectedModel:PlanningDataModel;tbxEnabled:boolean;tbxEditing:boolean;setModel:(model:PlanningDataModel)=>boolean;identity:PlanningModelIdentity;enabled:boolean;editing:boolean;revision:number;registry:PlanningRuntimeRegistry;observedCache:ObservedPlanningCache;
   active:{context:string;key:string|null;entry:PlanningRuntimeEntry|null;error:string|null};
@@ -64,20 +65,27 @@ export function PlanningScenarioRuntimeProvider({children,permissionScope='brows
   const setActive=useCallback((value:RuntimeValue['active'])=>{
     registry.activate(value.context,value.key);setActiveStates(states=>({...states,[resourceModel]:value}));
   },[registry,resourceModel]);
+  const activateRecovered=useCallback((entry:PlanningRuntimeEntry)=>{
+    const target=resources.hybrid.registry,context=target.contextKey(entry.session.original.identity);
+    if(!entry.saved?.authorized||target.saved(context)!==entry||registry.pendingEditor()||target.pendingEditor())throw Error('No se puede cambiar de planificación mientras exista un borrador o falte autorización.');
+    target.selectSaved(context,true);target.activate(context,entry.key);
+    setActiveStates(states=>({...states,hybrid:{context,key:entry.key,entry,error:null}}));setSelectedModel('hybrid');
+  },[resources,registry]);
+  useEffect(()=>{if(selectedModel==='hybrid'&&canPersist&&active.entry)void planClient.registerOriginal(active.entry);},[selectedModel,canPersist,active.entry,planClient]);
   useEffect(()=>{setEnabled(localMerrell||planningScenarioReadEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,window.location.search,process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));
     setEditing(localMerrell?canPersist:planningScenarioEditEnabled(process.env.NODE_ENV,process.env.NEXT_PUBLIC_V2_SCENARIO_TEST,window.location.search,process.env.NEXT_PUBLIC_V2_SCENARIO_LOCAL));},[localMerrell,canPersist]);
   useEffect(()=>{
     const unsubscribe=[...Object.values(resources).map(({registry})=>registry.subscribe(()=>setRevision(v=>v+1))),resources.hybrid.inventorySources.subscribe(()=>setRevision(v=>v+1))];
     return()=>unsubscribe.forEach(stop=>stop());
   },[resources]);
-  useEffect(()=>()=>{Object.values(resources).forEach(({registry})=>registry.dispose());resources.hybrid.inventorySources.clear();},[resources]);
-  const value=useMemo(()=>({canPersist,planClient,hybridInventorySources,selectedModel,tbxEnabled,tbxEditing,setModel,identity,enabled,editing,revision,registry,observedCache,active,setActive}),[canPersist,planClient,hybridInventorySources,selectedModel,tbxEnabled,tbxEditing,setModel,identity,enabled,editing,revision,registry,observedCache,active]);
+  useEffect(()=>{planClient.resumeTracking();return()=>{planClient.dispose();Object.values(resources).forEach(({registry})=>registry.dispose());resources.hybrid.inventorySources.clear();};},[resources,planClient]);
+  const value=useMemo(()=>({activateRecovered,canPersist,planClient,hybridInventorySources,selectedModel,tbxEnabled,tbxEditing,setModel,identity,enabled,editing,revision,registry,observedCache,active,setActive}),[activateRecovered,canPersist,planClient,hybridInventorySources,selectedModel,tbxEnabled,tbxEditing,setModel,identity,enabled,editing,revision,registry,observedCache,active]);
   return <PlanningDataCacheContext.Provider value={dataCache}><RuntimeContext.Provider value={value}>{children}{editing&&<PlanningScenarioNavigationGuard registry={registry} />}</RuntimeContext.Provider></PlanningDataCacheContext.Provider>;
 }
 export function usePlanningScenarioRuntime(){return useContext(RuntimeContext);}
 
 /** Disclosure only: reads the same session as the grids, without triggering evaluation. */
-export function PlanningScenarioStatus(){
+export function PlanningScenarioStatus({hybridActions,onHybridRecovered}:{hybridActions?:ReactNode;onHybridRecovered?:(context:string)=>void}={}){
   const runtime=usePlanningScenarioRuntime();
   if(runtime?.selectedModel==='tbx'&&!runtime.tbxEditing)return <p className={styles.planFootnote} role="status">Modelo TBX · Solo lectura · Validaciones pendientes</p>;
   if(runtime?.selectedModel==='tbx'&&runtime.tbxEditing&&runtime.active.entry?.binding?.identity.model!=='tbx')return <p role='status' className={styles.planFootnote}>Preparando escenario TBX · Edición experimental en memoria</p>;
@@ -85,9 +93,9 @@ export function PlanningScenarioStatus(){
   const entry=runtime.active.entry,editor=entry?runtime.registry.existingEditor(entry)?.snapshot():null;
   const blocked=!!runtime.active.error||!!entry&&!planningRuntimeEntryCurrent(entry);
   const retained=runtime.selectedModel==='hybrid'&&!!entry&&runtime.hybridInventorySources?.authorized()&&entry.saved?.authorized!==false&&blocked;
-  const state=entry?.saved?.authorized===false?'Acceso no autorizado':retained?'Escenario conservado · Solo lectura':blocked?'Datos incompatibles o vencidos':!entry?'Preparando escenario':editor?.pending?'Cambios pendientes':entry.session.applied.version?'Escenario aplicado':'Escenario disponible';
+  const state=entry?.saved?.authorized===false?'Acceso no autorizado':entry?.saved?.authorized&&!entry.saved.editable?'Planificación guardada · Solo lectura':retained?'Escenario conservado · Solo lectura':blocked?'Datos incompatibles o vencidos':!entry?'Preparando escenario':editor?.pending?'Cambios pendientes':entry.session.applied.version?'Escenario aplicado':'Escenario disponible';
   return <><p className={styles.planFootnote} role="status" aria-live="polite" data-scenario-status={state}>
     {state} · {runtime.editing?'Edición compartida experimental':'Escenario compartido de lectura'}{entry?' · Versión aplicada '+entry.session.applied.version:''}
     {blocked?' · '+(runtime.active.error??'Actualiza las fuentes compatibles antes de editar.')+(retained?' · Edición y guardado bloqueados hasta revalidar.':''):''}
-  </p><PlanningHybridPlanControls /></>;
+  </p><PlanningHybridPlanControls actions={hybridActions} onRecovered={onHybridRecovered}/></>;
 }

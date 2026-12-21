@@ -4,7 +4,6 @@ import type { AccountingMarginResponse } from '../../../../lib/menus/flujo-inven
 import { shareHybridOriginalBaselines } from './planning-scenario-recovery-working-copy';
 import { hybridSavedRuntimeEntry, hybridSavedGeneralRows } from './planning-hybrid-saved-entry';
 import { compactHybridScenarioTexts, initialHybridScenarioTexts } from './planning-hybrid-text';
-import { hybridRecoveryOriginalsMatch } from './planning-hybrid-saved-identity';
 import { financialGraphEqual } from './planning-scenario-financial-integrity';
 import type { HybridBrowserRecovery } from '../../../../lib/menus/flujo-inventario-gtc/compartido/hybrid-plan-browser';
 import { createTbxPlanningScenario } from './planning-tbx-scenario';
@@ -114,7 +113,7 @@ export interface PlanningRuntimeEntry {
 /** Cached originals are readable only while their original catalog and financial source remain fresh. */
 export function planningRuntimeEntryCurrent(entry:PlanningRuntimeEntry|null|undefined,now=Date.now()):entry is PlanningRuntimeEntry {
   if(!entry)return false;
-  if(entry.saved&&(!entry.saved.authorized||!entry.saved.editable||!entry.saved.ready))return false;
+  if(entry.saved)return entry.saved.authorized&&entry.saved.editable&&entry.saved.ready&&!entry.sourceConflict&&!!entry.session.original.inventory&&!!entry.session.original.indicators;
   if(entry.direct){try{entry.direct.originals.validity();return !entry.sourceConflict;}catch{return false;}}
   const s=entry.session.original;
   return !entry.sourceConflict&&!!s.inventory&&!!s.indicators&&planningRuntimeValidityCurrent(entry.validity??
@@ -123,7 +122,7 @@ export function planningRuntimeEntryCurrent(entry:PlanningRuntimeEntry|null|unde
 /** Last verified Hybrid results remain readable under the same authorization; this never grants editing. */
 export function planningRuntimeEntryReadable(entry:PlanningRuntimeEntry|null|undefined,identity:PlanningModelIdentity,authorized:boolean,now=Date.now()):entry is PlanningRuntimeEntry {
   if(!entry||entry.binding?.identity.model!==identity.model||entry.binding.identity.permissionScope!==identity.permissionScope)return false;
-  if(entry.saved&&!entry.saved.authorized)return false;
+  if(entry.saved)return identity.model==='hybrid'&&entry.saved.authorized&&entry.saved.ready&&!!entry.session.original.inventory&&!!entry.session.original.indicators;
   if(identity.model!=='hybrid')return planningRuntimeEntryCurrent(entry,now);
   return authorized&&!!entry&&entry.binding?.identity.model==='hybrid'&&entry.binding.identity.permissionScope===identity.permissionScope
     &&!!entry.session.original.inventory&&!!entry.session.original.indicators;
@@ -163,11 +162,10 @@ export function createPlanningRuntimeRegistry(build=preparePlanningRuntime,ident
   const activeSources=new Map<string,string|null>();
   const boundContexts=new Map<string,PlanningRuntimeEntry>();
   const savedEntries=new Map<string,PlanningRuntimeEntry>(),savedModes=new Set<string>(),initializingSaved=new Set<PlanningRuntimeEditor>();let savedEpoch=0;
-  const syncSaved=(context:string)=>{const e=savedEntries.get(context),a=boundContexts.get(context);if(!e?.saved)return;
-    const same=!!a&&planningRuntimeEntryCurrent(a)&&financialGraphEqual(e.session.sources,a.session.sources)&&hybridRecoveryOriginalsMatch(e.session.original,a.session.original);
-    e.saved.editable=e.saved.authorized&&e.saved.packet.recovery.editable&&same;e.validity=same?a!.validity:e.saved.packet.recovery.validity??undefined;
-    e.sourceConflict=same?null:'La planificación guardada se conserva; las fuentes actuales no son compatibles para editar o guardar.';
-    if(same&&e.saved.ready)editors.get(e.binding?.source??storageKey(e.key))?.resume();};
+  const syncSaved=(context:string)=>{const e=savedEntries.get(context);if(!e?.saved)return;
+    e.saved.editable=e.saved.authorized&&e.saved.packet.recovery.editable;
+    if(e.saved.authorized)e.sourceConflict=e.saved.editable?null:'La planificación archivada se conserva en solo lectura; revisa los permisos de edición o la compatibilidad financiera.';
+    if(e.saved.editable&&e.saved.ready)editors.get(e.binding?.source??storageKey(e.key))?.resume();};
   // In-memory presentation intent only: never an applied financial result or a source revision.
   const inventoryTargets=new Map<string,PlanningInventoryTargetDays>();
   const targetKey=(context:{brand:string;className:string;year:number},scope:PlanningModelIdentity)=>{
@@ -249,10 +247,12 @@ export function createPlanningRuntimeRegistry(build=preparePlanningRuntime,ident
       const entry=hybridSavedRuntimeEntry(checkpoint,packet,namespace);
       entry.binding=Object.freeze({identity:namespace,context,source:storageKey(entry.key)});
       const previous=savedEntries.get(context),previousEditor=previous?editors.get(storageKey(previous.key)):null;
-      const editor=makeEditor(entry,EXPERIMENTAL_PLANNING_POLICIES,notify,undefined,()=>activeSources.get(context)===entry.key&&savedModes.has(context)&&authorized()&&planningRuntimeEntryCurrent(entry),()=>planningRuntimeEntryReadable(entry,namespace,authorized()));
+      const editor=makeEditor(entry,EXPERIMENTAL_PLANNING_POLICIES,notify,undefined,()=>activeSources.get(context)===entry.key&&savedModes.has(context)&&planningRuntimeEntryCurrent(entry),()=>planningRuntimeEntryReadable(entry,namespace,authorized()));
       initializingSaved.add(editor);
       try{await editor.ready;}catch(error){editor.dispose();throw error;}finally{initializingSaved.delete(editor);}
-      if(savedGeneration!==savedEpoch||!authorized()||!accept()){editor.dispose();throw Error('La recuperación quedó obsoleta; se conservan los cambios actuales.');}
+      // A GET-validated read-only archive has its own current corporate authorization.
+      // It does not require loading live complementary sources or grant editing access.
+      if(savedGeneration!==savedEpoch||!accept()){editor.dispose();throw Error('La recuperación quedó obsoleta; se conservan los cambios actuales.');}
       entry.saved!.ready=true;savedEntries.set(context,entry);entries.set(storageKey(entry.key),entry);editors.set(storageKey(entry.key),editor);syncSaved(context);
       if(previous&&previous!==entry){previousEditor?.dispose();if(previous.key!==entry.key){entries.delete(storageKey(previous.key));editors.delete(storageKey(previous.key));}}
       notify();return entry;
@@ -348,7 +348,7 @@ export function createPlanningRuntimeRegistry(build=preparePlanningRuntime,ident
     },
     read(entry:PlanningRuntimeEntry,scope:Parameters<PlanningRuntimeEntry['adapter']['read']>[0],candidate=false,identity:PlanningModelIdentity=namespace) {
       if(identity.permissionScope!==namespace.permissionScope||entry.binding&&planningModelKey(identity,entry.key)!==entry.binding.source)throw Error('Lectura de otro modelo o ámbito de permisos.');
-      if(!authorized())throw Error('La autorización del escenario ya no está vigente.');
+      if(entry.saved?!entry.saved.authorized:!authorized())throw Error('La autorización del escenario ya no está vigente.');
       reads++;const started=performance.now();
       if(planningRuntimeContextKey(scope)!==planningRuntimeContextKey(entry.session.original.identity))throw Error('Lectura de otro contexto.');
       const state=candidate?editors.get(entry.binding?.source??storageKey(entry.key))?.snapshot().candidate??entry.session.applied.financial?.scenario??entry.session.applied.commercial
@@ -360,7 +360,7 @@ export function createPlanningRuntimeRegistry(build=preparePlanningRuntime,ident
     },
     rememberGeneral(entry:PlanningRuntimeEntry,rows:MonthlyGridRow[],summary:PlanningFinancialSummary|null,candidate=false,identity:PlanningModelIdentity=namespace){
       if(identity.permissionScope!==namespace.permissionScope||entry.binding&&planningModelKey(identity,entry.key)!==entry.binding.source)throw Error('Resumen de otro modelo o ámbito de permisos.');
-      if(!authorized())throw Error('La autorización del escenario ya no está vigente.');
+      if(entry.saved?!entry.saved.authorized:!authorized())throw Error('La autorización del escenario ya no está vigente.');
       if(summary&&planningRuntimeContextKey(summary.context)!==planningRuntimeContextKey(entry.session.original.identity))throw Error('Resumen general de otro contexto.');
       rows=hybridSavedGeneralRows(entry,rows);
       entry.general={rows:hybridReceiptRows(entry.session.original.inventory?.source.snapshot as import('./observed-inventory-planning').ObservedPlanningSnapshot,readOnlyPlanningRows(rows)),summary};

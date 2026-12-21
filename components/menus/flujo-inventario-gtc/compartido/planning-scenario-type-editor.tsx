@@ -1,4 +1,5 @@
 'use client';
+import { hybridDirectReceiptProtected } from './planning-hybrid-financial-calendar';
 import { usePlanningScenarioRuntime } from './planning-scenario-runtime-provider';
 import { planningRuntimeScope } from './planning-scenario-runtime-presentation';
 import { selectedScenarioBusinesses } from './planning-scenario-business-periods';
@@ -21,7 +22,7 @@ export function usePlanningScopeEditor(entry:PlanningRuntimeEntry|null,filters:G
     const field=id==='receipts'?(scope.kind==='general'?'receipt-budget':'receipt-assignment'):id==='financial-days'?'financial-days-target':id==='variation'?'sales':id;
     const reference=id==='variation'?variationReference?.(month):undefined;
     if(id==='variation'&&(!(Number(reference)>0)||reference==null))return c;
-    if(!['sales','cost','margin','receipt-budget','receipt-assignment','financial-days-target'].includes(field)||!((scenario.tbx?[9,10,11,12]:[11,12]).includes(month))||!scenario.months.find(m=>m.month===month)?.editable||c.kind!=='value'||c.value==null&&!(scenario.tbx&&id==='receipts'))return c;
+    if(!['sales','cost','margin','receipt-budget','receipt-assignment','financial-days-target'].includes(field)||!((scenario.tbx?[9,10,11,12]:scenario.inventory?.originals.distribution.independentInventory?scenario.months.filter(m=>m.editable).map(m=>m.month):[11,12]).includes(month))||!scenario.months.find(m=>m.month===month)?.editable||c.kind!=='value'||c.value==null&&!(scenario.tbx&&id==='receipts'))return c;
     // Capability belongs to the compatible original trajectory. A failed trial must remain editable so it can be corrected.
     const sameScope=(a:typeof scope)=>JSON.stringify(a)===JSON.stringify(scope);
     const flow=entry.session.original.inventory?.scopes.find(p=>sameScope(p.scope))?.months.find(m=>m.month===month);
@@ -33,6 +34,7 @@ export function usePlanningScopeEditor(entry:PlanningRuntimeEntry|null,filters:G
       if(selected?.sales==null||selected.cost==null)return c;
       if(field==='receipt-assignment'&&!entry.session.original.tbx?.packet.scopes.some(p=>p.planningScope&&JSON.stringify(p.planningScope)===JSON.stringify(scope)&&p.inventoryProjection.state==='available'))return c;
     }else if(flow?.closing==null||flow.opening==null||flow.cost==null||flow.availability==='pending'||flow.availability==='infeasible')return c;
+    if(['receipt-budget','receipt-assignment','financial-days-target'].includes(field)&&hybridDirectReceiptProtected(entry.session.original,scope,month))return c;
     if(field==='financial-days-target'){
       const point=scenario.indicators?.points.find(p=>p.id==='financial-days'&&sameScope(p.scope)&&p.period.kind==='month'&&p.period.month===month);
       if(point?.audit.denominator==null||!(Number(point.audit.denominator)>0)||point.partial||point.value==null)return c;

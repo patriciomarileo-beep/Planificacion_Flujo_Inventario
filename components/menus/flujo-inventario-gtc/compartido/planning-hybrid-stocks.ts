@@ -24,9 +24,11 @@ export interface HybridStockFrame {
   method:typeof HYBRID_STOCK_METHOD;source:HybridStockSource;
   base:Omit<ObservedPlanningSnapshot,'checkedAt'|'expiresAt'|'hybridStocks'>;
   decisions:HybridStockDecision[];
+  calendar?:'independent-tbx-calendar-v1';
 }
 const q=(v:string|number|null)=>inventoryUnits(v,9),money=(v:bigint)=>inventoryMoney(v,9);
 const fields=['opening','receipts','adjustments','observedCost','closing'] as const;
+const immutableStockDecisions=new WeakMap<object,readonly HybridStockDecision[]>();
 export function hybridStockSource(bundle:HybridInventorySources,permissionScope:string):HybridStockSource {
   validateHybridInventorySources(bundle,bundle.context,{model:'hybrid',permissionScope});
   if(bundle.tables.stock.revisionState!=='unchanged-in-record')throw Error('La revisi\u00f3n del stock complementario cambi\u00f3.');
@@ -40,19 +42,11 @@ export function hybridStockBase(s:ObservedPlanningSnapshot):ObservedPlanningSnap
   if(!s.hybridStocks)throw Error('Falta la prueba del stock h\u00edbrido.');
   return {...s.hybridStocks.base,checkedAt:s.checkedAt,expiresAt:s.expiresAt} as ObservedPlanningSnapshot;
 }
-function prepare(base:ObservedPlanningSnapshot,source:HybridStockSource,now:number) {
-  hybridInventoryExpiry(source.table,base.expiresAt,now);
-  if(base.method!==HYBRID_RECEIPTS_METHOD||!base.hybridReceipts||base.hybridStocks
-    ||!hybridInventoryContextSupported(base)
-    ||source.identity.model!=='hybrid'||source.identity.permissionScope!==base.hybridReceipts.source.identity.permissionScope
-    ||source.context.brand!==base.brand||source.context.className!==base.className||source.context.year!==base.year
-    ||source.table.table!=='forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_TOTAL_STOCK_TBX'
-    ||source.table.revisionState!=='unchanged-in-record'||source.table.revision!==source.table.recordedRevision
-    ||source.table.originalUnit!=='unknown'||!source.table.capture.jobId
-    ||source.table.capture.parameters.marca!==base.brand||source.table.capture.parameters.clase!==base.className
-    ||source.table.capture.parameters.anio!==base.year||source.table.capture.parameters.anio_anterior!==base.year-1)
-    throw Error('Stock complementario de otro contexto, modelo, permisos o revisi\u00f3n.');
-  const input=structuredClone(base.study.input),groups=input.composition.groups,ids=new Set(groups.map(g=>g.id));
+/** Reuse the exact source, duplicate, null and scale checks for every requested month. */
+export function hybridStockDecisions(base:ObservedPlanningSnapshot,source:HybridStockSource,fullYear=false):HybridStockDecision[]{
+  const key=fullYear&&base.hybridStocks?.source===source&&Object.isFrozen(base.hybridStocks)&&Object.isFrozen(source.table.rows)?base.hybridStocks:null;
+  const held=key?immutableStockDecisions.get(key):null;if(held)return [...held];
+  const input=base.study.input,groups=input.composition.groups,ids=new Set(groups.map(g=>g.id));
   const buckets=new Map<string,{year:number;month:number;groupId:string;sum:bigint;records:number;reason:string;nulls:number;invalid:boolean}>(),keys=new Set<string>();
   for(const row of source.table.rows){
     const year=Number(row.ANO),month=Number(row.MES),id=JSON.stringify([row.GENERO_NAME,row.TIPO_NAME]);
@@ -66,7 +60,7 @@ function prepare(base:ObservedPlanningSnapshot,source:HybridStockSource,now:numb
     try{b.sum+=inventoryUnits(row.STOCK_COST,3);}catch{if(row.STOCK_COST===null)b.nulls++;else b.invalid=true;b.reason='Stock nulo o con precisi\u00f3n incompatible; no cero observado.';}
     buckets.set(key,b);
   }
-  const decisions:HybridStockDecision[]=[],periods=[[base.year-1,12],...input.months.map(m=>[base.year,m.month])];
+  const decisions:HybridStockDecision[]=[],periods=[[base.year-1,12],...(fullYear?Array.from({length:12},(_,i)=>i+1):input.months.map(m=>m.month)).map(month=>[base.year,month])];
   for(const [year,month]of periods)for(const g of groups){
     const b=buckets.get(JSON.stringify([year,month,g.id]));
     const reason=!b?'Sin registros; metodo original, no cero observado.':b.reason||(b.sum<0n?'Saldo agregado negativo incompatible; respaldo original sin recorte.':'');
@@ -84,6 +78,23 @@ function prepare(base:ObservedPlanningSnapshot,source:HybridStockSource,now:numb
         d.candidate=d.direct!;d.direct=null;d.availability='possible-scale';d.reason='Posible unidad/escala incompatible con el control original; sin conversion adicional.';
       }
   }
+  if(key)immutableStockDecisions.set(key,Object.freeze(decisions.map(p=>Object.freeze(p))));
+  return decisions;
+}
+function prepare(base:ObservedPlanningSnapshot,source:HybridStockSource,now:number) {
+  hybridInventoryExpiry(source.table,base.expiresAt,now);
+  if(base.method!==HYBRID_RECEIPTS_METHOD||!base.hybridReceipts||base.hybridStocks
+    ||!hybridInventoryContextSupported(base)
+    ||source.identity.model!=='hybrid'||source.identity.permissionScope!==base.hybridReceipts.source.identity.permissionScope
+    ||source.context.brand!==base.brand||source.context.className!==base.className||source.context.year!==base.year
+    ||source.table.table!=='forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_TOTAL_STOCK_TBX'
+    ||source.table.revisionState!=='unchanged-in-record'||source.table.revision!==source.table.recordedRevision
+    ||source.table.originalUnit!=='unknown'||!source.table.capture.jobId
+    ||source.table.capture.parameters.marca!==base.brand||source.table.capture.parameters.clase!==base.className
+    ||source.table.capture.parameters.anio!==base.year||source.table.capture.parameters.anio_anterior!==base.year-1)
+    throw Error('Stock complementario de otro contexto, modelo, permisos o revisi\u00f3n.');
+  const input=structuredClone(base.study.input),groups=input.composition.groups;
+  const decisions=hybridStockDecisions(base,source);
   const lookup=new Map(decisions.map(d=>[JSON.stringify([d.year,d.month,d.groupId]),d]));
   const paths=new Map<string,ObservedInventoryRow[]>(),oldRows=new Map(base.study.reconstruction.rows.map(r=>[JSON.stringify([r.month,r.groupId]),r]));
   for(const g of groups){
@@ -132,17 +143,18 @@ export function deriveHybridStockSnapshot(base:ObservedPlanningSnapshot,source:H
   validateObservedPlanningSnapshot(base,{brand:base.brand,className:base.className,year:base.year},now);
   const {input,reconstruction,decisions}=prepare(base,source,now);
   const {checkedAt:_checked,expiresAt:_expires,hybridStocks:_stocks,...original}=base;
-  const proof:HybridStockFrame={method:HYBRID_STOCK_METHOD,base:structuredClone(original),source:structuredClone(source),decisions};
+  const proof:HybridStockFrame={method:HYBRID_STOCK_METHOD,base:structuredClone(original),source:structuredClone(source),decisions,calendar:'independent-tbx-calendar-v1'};
   const snapshot:ObservedPlanningSnapshot={...base,method:HYBRID_STOCK_METHOD,
-    revision:JSON.stringify([HYBRID_STOCK_METHOD,base.revision,hybridStockIdentity(source)]),hybridStocks:proof,expiresAt:hybridInventoryExpiry(source.table,base.expiresAt,now),
+    revision:JSON.stringify([HYBRID_STOCK_METHOD,base.revision,hybridStockIdentity(source),proof.calendar]),hybridStocks:proof,expiresAt:hybridInventoryExpiry(source.table,base.expiresAt,now),
     study:{...base.study,input,reconstruction,validation:validateObservedInventory(input,reconstruction),technical:assessInventoryTechnically(input,reconstruction)}};
   return validateObservedPlanningSnapshot(snapshot,{brand:base.brand,className:base.className,year:base.year},now);
 }
 export function validateHybridStockFrame(snapshot:ObservedPlanningSnapshot,now:number):void {
   const proof=snapshot.hybridStocks;
-  if(!proof||proof.method!==HYBRID_STOCK_METHOD||snapshot.method!==HYBRID_STOCK_METHOD||!snapshot.hybridReceipts)throw Error('Prueba del stock h\u00edbrido incompleta.');
+  if(!proof||proof.calendar!==undefined&&proof.calendar!=='independent-tbx-calendar-v1'||proof.method!==HYBRID_STOCK_METHOD||snapshot.method!==HYBRID_STOCK_METHOD||!snapshot.hybridReceipts)throw Error('Prueba del stock h\u00edbrido incompleta.');
   const base=hybridStockBase(snapshot);validateObservedPlanningSnapshot(base,{brand:base.brand,className:base.className,year:base.year},now);
   const expected=prepare(base,proof.source,now);
+  if(proof.calendar&&snapshot.revision!==JSON.stringify([HYBRID_STOCK_METHOD,base.revision,hybridStockIdentity(proof.source),proof.calendar]))throw Error('Calendario de otra revisión de originales.');
   if(!financialGraphEqual(expected.input,snapshot.study.input)||!financialGraphEqual(expected.reconstruction,snapshot.study.reconstruction)
     ||!financialGraphEqual(expected.decisions,proof.decisions)||!financialGraphEqual(snapshot.hybridReceipts,base.hybridReceipts)
     ||!financialGraphEqual(snapshot.sources,base.sources)||!financialGraphEqual(snapshot.commercial,base.commercial)
@@ -154,7 +166,8 @@ export function hybridStockNote(s:ScenarioReadonly<ObservedPlanningSnapshot>,mon
   const p=s.hybridStocks;if(!p)return '';
   const general=!scope||scope.gender==='__GTC_ALL__',matches=(id:string)=>{const [g,t]=JSON.parse(id);return !scope||
     (scope.gender==='__GTC_ALL__'||JSON.stringify(g)===scope.gender)&&(scope.type==='__GTC_ALL__'||JSON.stringify(t)===scope.type);};
-  const selected=p.decisions.filter(d=>d.year===s.year&&d.month===month&&matches(d.groupId));
+  const decisions=p.calendar&&!p.decisions.some(d=>d.year===s.year&&d.month===month)?hybridStockDecisions(s as ObservedPlanningSnapshot,p.source as HybridStockSource,true):p.decisions;
+  const selected=decisions.filter(d=>d.year===s.year&&d.month===month&&matches(d.groupId));
   const control=s.study.reconstruction.controls.find(c=>c.month===month);
   const openingDec=month===1?p.decisions.filter(d=>d.year===s.year-1&&matches(d.groupId)&&d.direct===null):[];
   return HYBRID_STOCK_METHOD+' \u00b7 '+(general?'Control General original conservado. ':'')

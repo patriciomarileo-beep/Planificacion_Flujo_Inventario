@@ -46,7 +46,7 @@ export function createHybridPlanStorageBackend(options:HybridExecutionGate&{proj
     &&job.configuration.query.queryParameters.length===12&&job.configuration.query.queryParameters.map(p=>p.name).sort().join()==='archive,author,brand,className,heads,manifest,rowCount,rows,saveId,savedAt,texts,year'
     &&job.jobReference.projectId===options.projectId&&job.jobReference.location==='us-east4'
     &&/^hybrid_save_[a-f0-9]{64}$/.test(job.jobReference.jobId)&&job.configuration.query.query===HYBRID_SAVE_TRANSACTION_SQL
-    &&job.configuration.query.maximumBytesBilled===(options.readMaximumBytesBilled??options.maximumBytesBilled)
+    &&job.configuration.query.maximumBytesBilled===options.maximumBytesBilled
     &&/^[a-f0-9]{64}$/.test(fingerprint)&&job.labels.hybrid_digest+job.labels.hybrid_digest_tail===fingerprint,
     400,'storage-job','El trabajo no corresponde al contrato coordinado autorizado.');
   const metadata=async(job:StorageJob,id:string)=>{
@@ -55,7 +55,12 @@ export function createHybridPlanStorageBackend(options:HybridExecutionGate&{proj
       &&m.configuration?.query?.query===HYBRID_SAVE_TRANSACTION_SQL,409,'storage-job','El identificador pertenece a otro trabajo.');
     const fingerprint=(m.labels?.hybrid_digest??'')+(m.labels?.hybrid_digest_tail??'');
     saveAssert(/^[a-f0-9]{64}$/.test(fingerprint),409,'storage-job','Falta la identidad del trabajo coordinado.');
-    if(m.status?.errorResult)failure({message:m.status.errorResult.message,errors:[{reason:m.status.errorResult.reason}]});
+    if(m.status?.errorResult){
+      try{failure({message:m.status.errorResult.message,errors:[{reason:m.status.errorResult.reason}]});}
+      catch(error){throw Object.assign(error instanceof HybridSaveError&&error.code==='storage-unconfirmed'
+        ?new HybridSaveError(409,'storage-job-failed','BigQuery terminó el trabajo con error. Se conserva el escenario aplicado.'):error as object,
+        {jobFailed:m.status.state==='DONE'});}
+    }
     return {m,fingerprint};
   };
   const completed=async(job:StorageJob,id:string):Promise<HybridSavedJob|HybridPendingJob>=>{
@@ -86,7 +91,7 @@ export function createHybridPlanStorageBackend(options:HybridExecutionGate&{proj
         return (async function*(){let pageToken:string|undefined,rows=0,bytes=0;const seen=new Set<string>();
           do{
             let page:readonly Record<string,unknown>[],next:{pageToken?:string}|null|undefined;
-            try{[page,next]=await job.getQueryResults({autoPaginate:false,maxResults:16,...(pageToken?{pageToken}:{})});}catch(error){failure(error);}
+            try{[page,next]=await job.getQueryResults({autoPaginate:false,maxResults:128,...(pageToken?{pageToken}:{})});}catch(error){failure(error);}
             for(const value of page!){
               saveAssert(value.oversized!==true,413,'recovery-size','La planificación supera los límites de recuperación.');
               saveAssert(['general','gender','type'].includes(String(value.level))&&typeof value.rowJson==='string',409,'recovery-row','Registro coordinado inválido.');

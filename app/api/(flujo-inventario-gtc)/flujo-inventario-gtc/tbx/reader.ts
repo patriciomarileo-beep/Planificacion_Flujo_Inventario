@@ -5,6 +5,7 @@ import { TBX_QUERIES, TBX_COLUMNS } from './queries';
 import { TBX_MAXIMUM_BYTES, TBX_TABLES, TBX_TOTAL_ESTIMATED_LIMIT, TBX_COMMERCIAL_REFERENCE_CONTRACT } from '../../../../../components/menus/flujo-inventario-gtc/compartido/planning-tbx-model';
 import type { TbxContext,TbxRead,TbxRawRow,PlanningTbxBundle,TbxReadStats,TbxTableData } from '../../../../../components/menus/flujo-inventario-gtc/compartido/planning-tbx-model';
 const ids=['stock','receipts','commercial'] as const,inventoryIds=['stock','receipts'] as const,TTL=300000,RECHECK=30000;
+const HYBRID_INVENTORY_MAXIMUM_BYTES=Object.freeze({...TBX_MAXIMUM_BYTES,stock:1_000_000_000,receipts:100_000_000});
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export class TbxReadError extends Error { readonly kind='tbx-read-error-v1';readonly status:number;constructor(message:string,status:number){super(message);this.status=status;} }
 /** Global reader caches can outlive a module generation. Legacy cached readers have no kind tag. */
@@ -47,6 +48,7 @@ export function createTbxReader(client:Pick<BigQuery,'dataset'|'createQueryJob'>
     return[id,hash([m.lastModifiedTime,fields,m.type??'TABLE'])];
   }))) as Partial<Record<TbxRead,string>>;}
   async function readSources(selected:readonly TbxRead[],context:TbxContext,permissionScope:string,refresh:boolean,includeReference:boolean):Promise<TbxSourceRead>{
+    const maximumBytes=selected===inventoryIds?HYBRID_INVENTORY_MAXIMUM_BYTES:TBX_MAXIMUM_BYTES;
     const key=JSON.stringify([selected,permissionScope,context.brand,context.className,context.year,includeReference?TBX_COMMERCIAL_REFERENCE_CONTRACT:'selected-year']);
     const running=pending.get(key);if(running)return structuredClone(await running);
     const held=cache.get(key);
@@ -76,17 +78,17 @@ export function createTbxReader(client:Pick<BigQuery,'dataset'|'createQueryJob'>
         cache.set(key,renewed);counters.cacheHits++;return renewed;
       }
       let estimatedTotal=0;const estimates={} as Record<TbxRead,number>;
-      const totalLimit=selected.length===ids.length?TBX_TOTAL_ESTIMATED_LIMIT:selected.reduce((n,id)=>n+TBX_MAXIMUM_BYTES[id],0);
+      const totalLimit=selected.length===ids.length?TBX_TOTAL_ESTIMATED_LIMIT:selected.reduce((n,id)=>n+maximumBytes[id],0);
       // Every required preflight precedes every new data job; publish only a revision-consistent complete set.
       for(const id of missing){counters.dryRuns++;
-        const [job]=await client.createQueryJob({query:TBX_QUERIES[id],params:parameters[id],location,useLegacySql:false,dryRun:true,maximumBytesBilled:String(TBX_MAXIMUM_BYTES[id])});
+        const [job]=await client.createQueryJob({query:TBX_QUERIES[id],params:parameters[id],location,useLegacySql:false,dryRun:true,maximumBytesBilled:String(maximumBytes[id])});
         const estimate=stat(job.metadata.statistics?.totalBytesProcessed);estimatedTotal+=estimate;estimates[id]=estimate;
-        if(estimate>TBX_MAXIMUM_BYTES[id]||estimatedTotal>totalLimit)throw new TbxReadError('El paquete TBX supera su presupuesto; no se ejecutó la lectura de datos.',413);
+        if(estimate>maximumBytes[id]||estimatedTotal>totalLimit)throw new TbxReadError('El paquete TBX supera su presupuesto; no se ejecutó la lectura de datos.',413);
       }
       const tables:TbxSourceRead['tables']={},stats:TbxReadStats[]=[],acquiredAt:TbxSourceRead['acquiredAt']={};
       for(const id of selected){
         const prior=reusable.get(id);if(prior){tables[id]=structuredClone(prior.tables[id]!);stats.push(structuredClone(prior.stats.find(s=>s.id===id)!));acquiredAt[id]=prior.acquiredAt[id];continue;}
-        counters.dataJobs++;const [job]=await client.createQueryJob({query:TBX_QUERIES[id],params:parameters[id],location,useLegacySql:false,maximumBytesBilled:String(TBX_MAXIMUM_BYTES[id])});
+        counters.dataJobs++;const [job]=await client.createQueryJob({query:TBX_QUERIES[id],params:parameters[id],location,useLegacySql:false,maximumBytesBilled:String(maximumBytes[id])});
         const [result]=await job.getQueryResults(),[metadata]=await job.getMetadata();tables[id]={table:TBX_TABLES[id],revision:before[id]!,rows:tbxWireRows(result)};acquiredAt[id]=new Date(now()).toISOString();
         stats.push({id,jobId:job.id??null,estimatedBytes:estimates[id],processedBytes:stat(metadata.statistics?.totalBytesProcessed??metadata.statistics?.query?.totalBytesProcessed??0),billedBytes:stat(metadata.statistics?.query?.totalBytesBilled??0),cacheHit:metadata.statistics?.query?.cacheHit===true});
       }

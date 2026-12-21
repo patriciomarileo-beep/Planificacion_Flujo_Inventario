@@ -17,13 +17,13 @@ export function selectedReplenishment(d: JointReplenishment, scope: GtcHistoryFi
   if (scope.year !== 2026 || scope.brand !== d.brand || scope.className !== d.className || scope.collection !== GTC_ALL || scope.gender === GTC_ALL) return null;
   const m = d.months.find(m => m.month === month); if (!m) return null;
   const selected = m.rows.filter(r => JSON.stringify(r.gender) === scope.gender && (scope.type === GTC_ALL || JSON.stringify(r.type) === scope.type));
-  const cohort = selected.length === 1 ? selected : selected.filter(r => r.state === 'provisional');
+  const cohort = d.independentInventory||selected.length === 1 ? selected : selected.filter(r => r.state === 'provisional');
   const valid = selected.filter(r => r.state === 'provisional');
   const partial = selected.length === 0 || valid.length !== selected.length;
   const infeasible = selected.some(r => r.state === 'infeasible' || r.reason.includes('NO VIABLE'));
   return { month: m, selected, cohort, valid, partial, infeasible,
     opening: sum(cohort, 'opening'), receipts: sum(cohort, 'receipts'), adjustments: sum(cohort, 'adjustments'), closing: sum(cohort, 'closing'), cost: sum(cohort, 'cost'),
-    description: (d.scenario === 'base-september' ? 'Planificación base · Proyección desde septiembre 2026. ' : 'SIMULACIÓN ' + d.scenario + ' · ') + (d.scenario === 'base-september' ? d.allocationPolicy === 'future-coverage' ? 'Propuesta provisional: ingreso mínimo y adicional por cobertura futura; referencia técnica de 30 días.' : 'Ingresos proyectados; atribución mínima conjunta.' : d.scenario === 'O2' ? 'Mínimo viable hipotético de octubre.' : 'Octubre sin entradas supuestas.')
+    description: (d.independentInventory?'Calendario de inventario independiente; cierres efectivos por Tipo. ':d.scenario === 'base-september' ? 'Planificación base · Proyección desde septiembre 2026. ' : 'SIMULACIÓN ' + d.scenario + ' · ') + (d.scenario === 'base-september' ? d.allocationPolicy === 'future-coverage' ? 'Propuesta provisional: ingreso mínimo y adicional por cobertura futura; referencia técnica de 30 días.' : 'Ingresos proyectados; atribución mínima conjunta.' : d.scenario === 'O2' ? 'Mínimo viable hipotético de octubre.' : 'Octubre sin entradas supuestas.')
       + ' ' + (partial ? 'SUBTOTAL PARCIAL: ' + valid.length + '/' + selected.length + ' Tipos con trayectoria válida; no es el total del Género. ' : 'Todos los Tipos seleccionados tienen trayectoria válida. ')
       + 'Costo del subconjunto financiero calculable: ' + (sum(valid, 'cost') ?? 'no disponible') + ' MM$. La fila comercial conserva su propio alcance, incluidos costos de Tipos cuyo stock no puede simularse. '
       + 'Ancla Marca/Clase: ' + (m.budget ?? 'sin ancla') + '; ingreso asignado conjunto ' + (m.assigned ?? 'no verificable') + '; residual sin atribuir ' + (m.residual ?? 'no verificable') + ' MM$. '
@@ -31,13 +31,13 @@ export function selectedReplenishment(d: JointReplenishment, scope: GtcHistoryFi
       + m.origin + ' ' + m.budgetQuantization + ' ' + selected.filter(r => r.state !== 'provisional').map(r => r.gender + '/' + r.type + ': ' + r.reason).join(' ')
       + 'Objetivo de cobertura: ' + (d.coverageDays ? '30 días de referencia técnica provisional, no política aprobada; solo con horizonte compatible y sin prolongar diciembre a 2027.' : 'Sin colchón adicional, necesidades mínimas.')
       + (d.coverageDays ? ' Meta de stock del subconjunto: ' + (sum(valid, 'target') ?? 'sin horizonte válido') + ' MM$; brecha de cobertura: ' + (sum(valid, 'targetGap') ?? 'no calculable') + ' MM$. Alcanzar stock no negativo no implica cumplir el objetivo adicional. ' : '')
-      + ' Stock inicial arrastrado del cierre válido anterior; ajustes cero SUPUESTOS, no observados. Ingresos estadísticos simulados, no recepciones físicas confirmadas. '
+      + (d.independentInventory?' Apertura desde el cierre efectivo anterior; directos TBX condicionados y proyecciones identificados por separado. Los ajustes residuales son calculados, no observados. ':' Stock inicial arrastrado del cierre válido anterior; ajustes cero SUPUESTOS, no observados. Ingresos estadísticos simulados, no recepciones físicas confirmadas. ')
       + 'Las recepciones se suponen disponibles antes del consumo mensual. No existe propagación a otros niveles ni guardado. Revisión ' + d.revision };
 }
 /** Future presentation only. Keeps historical cells, commercial amounts and their provenance untouched. */
 export function connectReplenishmentRows(rows: MonthlyGridRow[], scope: GtcHistoryFilters, d: JointReplenishment | null, partialContext?: PartialFinancialDaysContext): MonthlyGridRow[] {
   if (!d || scope.year !== 2026 || scope.collection !== GTC_ALL || scope.gender === GTC_ALL || scope.brand !== d.brand || scope.className !== d.className || !d.months.length) return rows;
-  const partial = scope.gender === JSON.stringify('MUJER') && scope.type === GTC_ALL && d.scenario === 'base-september'
+  const partial = d.independentInventory?partialPlanningFinancialDays(scope,d,partialContext??{snapshot:null,commercial:null}):scope.gender === JSON.stringify('MUJER') && scope.type === GTC_ALL && d.scenario === 'base-september'
     && d.months.some(m => selectedReplenishment(d, scope, m.month)?.partial)
     ? partialPlanningFinancialDays(scope, d, partialContext ?? { snapshot: null, commercial: null }) : null;
   const targets = new Set(d.months.map(m => m.month));
@@ -54,7 +54,7 @@ export function connectReplenishmentRows(rows: MonthlyGridRow[], scope: GtcHisto
     return { kind: 'value', context: 'segment', value, unit: 'money', emptyLabel: invalid ? 'NO VIABLE' : '—', focusable: true,
       availability: value === null ? invalid ? 'invalid' : 'not-connected' : selected.partial ? 'partial' : 'provisional',
       warning: selected.selected.length > 1 && selected.partial ? 'SUBTOTAL PARCIAL' : invalid ? 'Continuidad no viable' : undefined,
-      status: value !== null && id === 'receipts' ? 'Simulado' : undefined,
+      status: value !== null && id === 'receipts' ? selected.selected.every(r=>r.receiptOrigin==='direct-conditioned')?'Directo condicionado':'Simulado' : undefined,
       provenance: selected.description + (id === 'closing' ? ' Solo se muestran cierres válidos no negativos. ' : '')
         + selected.selected.map(r => r.reason).join(' ') };
   };
@@ -85,12 +85,12 @@ export function connectReplenishmentRows(rows: MonthlyGridRow[], scope: GtcHisto
   return changed.map(row => {
     if (!fields.includes(row.id)) return row;
     const periodCells = { ...row.periodCells };
-    for (const period of [2, 'year'] as const) {
-      if (row.id === 'financial-days') { periodCells[period] = { ...financialDays(12), provenance: 'Indicador de cierre del período, no promedio. ' + financialDays(12).provenance }; continue; }
+    for (const period of (d.independentInventory&&d.months.some(m=>m.month<=6)?[1,2,'year']:[2,'year']) as Array<1|2|'year'>) {
+      if (row.id === 'financial-days') { periodCells[period] = { ...financialDays(period===1?6:12), provenance: 'Indicador de cierre del período, no promedio. ' + financialDays(period===1?6:12).provenance }; continue; }
       const spec: SemesterRule = { rule: row.id === 'opening' ? 'opening' : row.id === 'closing' ? 'closing' : 'sum',
         values: row.cells.map((c, i) => ({ month: i + 1, value: c.kind === 'value' ? c.value : null })) };
       const value = period === 'year' ? calculateAnnual(spec) : calculateSemester(spec, period);
-      const relevant = row.cells.slice(period === 2 ? 6 : 0);
+      const relevant = row.cells.slice(period === 2 ? 6 : 0,period===1?6:undefined);
       const partial = relevant.some(c => c.kind === 'value' && (c.value === null || c.availability === 'partial' || c.availability === 'invalid'));
       periodCells[period] = { kind: 'value', context: 'segment', value: value.value, unit: 'money', focusable: true,
         availability: partial ? 'partial' : 'provisional', emptyLabel: value.status === 'partial' ? 'Parcial' : '—', warning: partial && value.value !== null ? 'SUBTOTAL PARCIAL' : undefined,

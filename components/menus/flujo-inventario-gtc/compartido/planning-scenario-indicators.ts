@@ -24,16 +24,17 @@ export function scenarioIndicatorInputs(s:PlanningScenario,source:ScenarioIndica
   const inv=s.inventory!;
   const shared=canShareHybridFinancialData(s);
   const base=s.originals.commercial!,distribution=original?inv.originals.distribution:inv.distribution;
+  const editableMonth=(month:number)=>distribution.independentInventory?!!s.months.find(m=>m.month===month)?.editable:month>10;
   // Indicator adapters only replace revision bindings and the future commercial cells.
   // Frozen histories and all inventory rows remain shared read-only inputs.
-  const c=(shared?original?base:{...base,months:base.months.map(m=>m.month>10?{...m,allocations:m.allocations.map(g=>({...g}))}:m)}
+  const c=(shared?original?base:{...base,months:base.months.map(m=>editableMonth(m.month)?{...m,allocations:m.allocations.map(g=>({...g}))}:m)}
     :structuredClone(base)) as JointCommercialDistribution;
   const d=(shared?original?distribution:{...distribution}:structuredClone(distribution)) as JointReplenishment;
   if(!original){
     const cr=JSON.parse(c.revision) as unknown[];
     cr.splice(cr.length-1,0,{mode:'shadow-indicators',scenario:s.identity.key,version:s.version});
     c.revision=JSON.stringify(cr);
-    for(const m of c.months.filter(m=>m.month>10)){
+    for(const m of c.months.filter(m=>editableMonth(m.month))){
       const actual=s.commerce!.months.find(p=>p.month===m.month)!;
       m.sales=actual.general.salesLedger;m.cost=actual.general.costLedger;
       m.provenance='Importes efectivos del escenario sombra. '+m.provenance;
@@ -75,7 +76,7 @@ export function computeScenarioIndicators(s:PlanningScenario,source:ScenarioIndi
     const coverage=intermediateCoverageDays(snapshot,c,d,filters,h,source.now);
     const variation=intermediateSalesVariation(view.rows,filters,snapshot,c,source.now);
     const targets=intermediateInventoryTargets(snapshot,c,d,filters,undefined,source.now);
-    const partial=scope.kind==='gender'&&scope.gender==='MUJER'&&d.months.some(m=>m.rows.some(r=>r.gender==='MUJER'&&r.state!=='provisional'))
+    const partial=d.independentInventory?partialPlanningFinancialDays(filters,d,{snapshot,commercial:c,now:source.now}):scope.kind==='gender'&&scope.gender==='MUJER'&&d.months.some(m=>m.rows.some(r=>r.gender==='MUJER'&&r.state!=='provisional'))
       ?partialPlanningFinancialDays(filters,d,{snapshot,commercial:c,now:source.now}):null;
     const partialCache=new Map<number,typeof partial>([[12,partial]]);
     const readCell=(id:string,month:number)=>{const p=view.rows.find(r=>r.id===id)?.cells[month-1];return p?.kind==='value'?p.value??null:null;};
@@ -99,11 +100,11 @@ export function computeScenarioIndicators(s:PlanningScenario,source:ScenarioIndi
           cell=structuredClone(p.cell);partialState=p.partial;provisionalState=p.provisional;
           if(id==='financial-days'){
             let scopedPartial=partial;
-            if(partial&&hybridIndicatorSnapshot(snapshot)&&end>9){
+            if(partial&&hybridIndicatorSnapshot(snapshot)&&(d.independentInventory||end>9)){
               if(!partialCache.has(end))partialCache.set(end,partialPlanningFinancialDays(filters,d,{snapshot,commercial:c,now:source.now},end));
               scopedPartial=partialCache.get(end)!;
             }
-            const series=end>9&&scopedPartial?.ready?scopedPartial.series:member.months.map(m=>({year:2026,month:m.month,
+            const series=(d.independentInventory||end>9)&&scopedPartial?.ready?scopedPartial.series:member.months.map(m=>({year:2026,month:m.month,
               closing:readCell('closing',m.month),cost:readCell('cost',m.month)??(end<=9&&m.cost===0?0:null)}));
             const info=calculatePlanningFinancialDays(series,2026,end);
             ids=end>9&&scopedPartial?.ready?scopedPartial.groupIds:member.months[end-1].financialIds;

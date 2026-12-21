@@ -180,14 +180,14 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
         variation: intermediateSalesVariation(rows, scope, s, c, clock()),
         gmroi: intermediateCommercialGmroi(s, c, d, scope, clock()),
         coverage: intermediateCoverageDays(s, c, d, scope, h, clock()),
-        partialDays: d && scope.type === GTC_ALL && scope.gender === gtcValue('MUJER')
+        partialDays: d && (d.independentInventory||scope.type === GTC_ALL && scope.gender === gtcValue('MUJER'))
           ? partialPlanningFinancialDays(scope, d, { snapshot: s, commercial: c, now: clock() }) : null,
       };
     }
     const universe = (id: string, months: number[], end: number): IntermediateIndicatorUniverse => {
       detail ??= describe();
       let partialDays=detail.partialDays;
-      if(id==='financial-days'&&hybridIndicatorSnapshot(s)&&end>9&&d&&scope.type===GTC_ALL&&scope.gender===gtcValue('MUJER')){
+      if(id==='financial-days'&&hybridIndicatorSnapshot(s)&&d&&(d.independentInventory||end>9&&scope.type===GTC_ALL&&scope.gender===gtcValue('MUJER'))){
         if(!partialDaysCache.has(end))partialDaysCache.set(end,partialPlanningFinancialDays(scope,d,{snapshot:s,commercial:c,now:clock()},end));
         partialDays=partialDaysCache.get(end)!;
       }
@@ -199,7 +199,7 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
           basis = 'comparable-sales';
           ids = (detail!.variation?.months.find(p => p.month === month)?.comparableTypes ?? [])
             .map(type => JSON.stringify([JSON.parse(scope.gender), type]));
-        } else if (id === 'gmroi' || id === 'coverage-days' || id === 'financial-days' && end > 9 && (partialDays?.ready||hybridIndicatorSnapshot(s)&&partialDays)) {
+        } else if (id === 'gmroi' || id === 'coverage-days' || id === 'financial-days' && (d?.independentInventory||end > 9) && (partialDays?.ready||hybridIndicatorSnapshot(s)&&partialDays)) {
           basis = 'fixed-financial';
           ids = id === 'gmroi' ? detail!.gmroi?.memberships?.[end-1].groupIds??detail!.gmroi?.groupIds??[] : id === 'coverage-days'
             ? detail!.coverage?.memberships?.[end-1].groupIds??detail!.coverage?.ids??[] : partialDays?.groupIds??[];
@@ -215,7 +215,7 @@ export function createIntermediatePlanningAdapter(input: IntermediateAdapterInpu
               return point?.present && (id === 'margin' ? point.sales !== null && point.cost !== null : point[id as 'sales' | 'cost'] !== null);
             });
           }
-        } else if (month > 9 && d) {
+        } else if (d?.independentInventory&&d.months.some(m=>m.month===month)||month > 9 && d) {
           ids = (selectedReplenishment(d, scope, month)?.cohort ?? []).map(g => g.id);
         } else if (s) {
           ids = s.study.reconstruction.rows.filter(r => r.month === month && selected.includes(r.groupId)).map(r => r.groupId);

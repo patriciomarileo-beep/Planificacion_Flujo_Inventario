@@ -6,7 +6,7 @@ import { validateObservedPlanningSnapshot } from './observed-inventory-planning'
 import { financialGraphEqual } from './planning-scenario-financial-integrity';
 import { planningModelIdentity } from './planning-data-model';
 import { hybridInventoryContextSupported, hybridTableFinancialContent, hybridInventoryExpiry, validateHybridInventorySources } from './planning-hybrid-inventory-sources';
-import { hybridPilotPolicy, hybridReceiptEvidence, possibleHybridScale } from './planning-hybrid-compatibility';
+import { hybridReceiptMonth } from './planning-hybrid-compatibility';
 import type { ObservedPlanningSnapshot } from './observed-inventory-planning';
 import type { HybridInventorySources, HybridInventoryTable } from './planning-hybrid-inventory-sources';
 import type { HybridAvailabilityState } from './planning-hybrid-inventory-sources';
@@ -62,27 +62,11 @@ function prepareInput(base:ObservedPlanningSnapshot,source:HybridReceiptSource,c
   for(const month of input.months){
     const matches=controls.filter(c=>c.month===month.month),control=matches[0];
     if(matches.length!==1||!financialGraphEqual(receiptControl(base,month.month,Number(control.original)),control)||control.value!==month.receipts)throw Error('El control general no conserva su importe original.');
-    const rows=source.table.rows.filter(row=>Number(row.ANO)===base.year&&Number(row.MES)===month.month),direct=new Map<string,bigint>();
-    const evidence=hybridReceiptEvidence(rows),policy=hybridPilotPolicy(source.context,month.month);
-    let reason='',complete=true,availability:HybridAvailabilityState=evidence.absent?'absent':evidence.invalid?'incompatible':!evidence.known?'null':evidence.nulls?'partial':'available';
-    if(policy.originalOnly)reason=policy.scale?'Escala incompatible del piloto aprobado: método original conservado.':'Excepción del piloto aprobado: método original conservado en este mes.';
-    else if(!rows.length)reason='Sin registros directos; método original, no cero observado.';
-    if(evidence.invalid){complete=false;reason||='Conteos o precision monetaria incompatibles; metodo original conservado.';}
-    for(const row of rows){
-      const id=JSON.stringify([row.GENERO_NAME,row.TIPO_NAME]);
-      if(!groups.some(g=>g.id===id)){complete=false;reason||='Existe un Tipo sin correspondencia compatible.';continue;}
-      if(row.receipts_original_unit===null||Number(row.known_cost_rows)!==Number(row.source_rows)||Number(row.null_cost_rows)!==0){complete=false;reason||='Ingresos nulos o incompletos; método original.';continue;}
-      try{
-        // CLP hypothesis; exact boundary into the existing 9-decimal MM CLP ledger, never rounding a direct amount.
-        const amount=inventoryUnits(row.receipts_original_unit,3);
-        if(amount<0n){complete=false;reason||='Retorno directo conservado como evidencia; no compatible con los límites de este reparto.';continue;}
-        direct.set(id,(direct.get(id)??0n)+amount);
-      }catch{complete=false;reason||='Importe o precisión directa incompatible; no se corrige ni redondea.';}
-    }
-    const parent=inventoryUnits(month.receipts,9),sum=[...direct.values()].reduce((n,v)=>n+v,0n),difference=sum-parent;
-    if(evidence.known>0&&!evidence.invalid&&evidence.nulls===0&&(policy.scale||complete&&possibleHybridScale(sum,parent,groups.every(g=>direct.has(g.id))))){
-      availability='possible-scale';reason||='Posible diferencia de unidad/escala con el control original; sin corregir importes, método original conservado.';
-    }
+    const rows=source.table.rows.filter(row=>Number(row.ANO)===base.year&&Number(row.MES)===month.month);
+    const parent=inventoryUnits(month.receipts,9);
+    const {evidence,policy,direct,sum,complete,availability,...decision}=hybridReceiptMonth(source.context,month.month,rows,groups,parent);
+    let reason=decision.reason;
+    const difference=sum-parent;
     // The 11 CLP cap compares original FLOAT64 evidence, independently of the ledger's existing boundary rounding.
     const rawDifferenceClp=Number(inventoryMoney(difference,3))+Number(control.difference)*1e6;
     const materiality=!reason&&difference>0n&&policy.materialityClp>0&&rawDifferenceClp<=policy.materialityClp;
@@ -143,7 +127,7 @@ export function validateHybridReceiptFrame(snapshot:ObservedPlanningSnapshot,now
 export function hybridReceiptNote(snapshot:ObservedPlanningSnapshot,month:number,scope?:Pick<GtcHistoryFilters,'gender'|'type'>):string {
   const proof=snapshot.hybridReceipts,d=proof?.decisions.find(d=>d.month===month);
   if(!proof)return '';
-  if(!d)return HYBRID_RECEIPTS_METHOD+' · Proyección original octubre–diciembre conservada; no recepción observada TBX.';
+  if(!d)return HYBRID_RECEIPTS_METHOD+(snapshot.hybridStocks?.calendar?' · Disponibilidad TBX independiente; el flujo efectivo identifica directos compatibles, proyecciones y pendientes. No se supone recepción cero.':' · Proyección original octubre–diciembre conservada; no recepción observada TBX.');
   let label=d.accepted?'Recepción directa TBX compatible + atribución original del saldo, bajo hipótesis CLP. ':d.reason+' ';
   if(!scope||scope.gender==='__GTC_ALL__')label='Control general original conservado; el directo TBX se contrasta sin sustituirlo. '+(d.accepted?'':d.reason+' ');
   if(scope&&scope.gender!=='__GTC_ALL__'){

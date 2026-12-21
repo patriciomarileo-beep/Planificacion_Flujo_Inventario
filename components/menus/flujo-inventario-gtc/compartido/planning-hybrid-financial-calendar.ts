@@ -7,6 +7,37 @@ import type { ScenarioReadonly } from './planning-scenario-model';
 import type { ScenarioMonth } from './projection-model';
 import type { ScenarioInventorySource } from './planning-scenario-inventory-model';
 import type { HistoricalRatioInputs } from './general-historical-ratios';
+import { hybridStockDecisions } from './planning-hybrid-stocks';
+import type { HybridStockDecision } from './planning-hybrid-stocks';
+import type { ObservedPlanningSnapshot } from './observed-inventory-planning';
+import type { FrozenPlanningScenario, ScenarioScope } from './planning-scenario-model';
+
+/** Shared UI/reducer protection; source-backed receipts are never manual distribution targets. */
+export function hybridDirectReceiptProtected(s:ScenarioReadonly<FrozenPlanningScenario>,scope:ScenarioScope,month:number):boolean {
+  const inventory=s.inventory;
+  if(!inventory?.originals.distribution.independentInventory)return false;
+  if(scope.kind==='general')return hybridFinancialCalendarActive(inventory.source.hybridFinancialPreparation)
+    &&month<=(inventory.source.hybridFinancialPreparation.effectiveGeneralAnchorMonth??0);
+  const historical=inventory.source.snapshot.hybridReceipts?.decisions.find(p=>p.month===month);
+  if(historical?.accepted&&Object.keys(historical.direct).some(id=>{const [gender,type]=JSON.parse(id);return gender===scope.gender&&(scope.kind==='gender'||type===scope.type);}))return true;
+  return inventory.originals.distribution.months.find(m=>m.month===month)?.rows.some(r=>r.gender===scope.gender
+    &&(scope.kind==='gender'||r.type===scope.type)&&r.receiptOrigin==='direct-conditioned')??false;
+}
+
+/** Old saved snapshots keep their original interpretation; only newly prepared sources opt in. */
+export const hybridInventoryCalendarActive=(s:ObservedPlanningSnapshot|null|undefined)=>s?.hybridStocks?.calendar==='independent-tbx-calendar-v1';
+const stockCalendars=new WeakMap<object,ReadonlyMap<string,HybridStockDecision>>();
+export function hybridInventoryStockCalendar(s:ObservedPlanningSnapshot):ReadonlyMap<string,HybridStockDecision>|null {
+  if(!hybridInventoryCalendarActive(s))return null;
+  const immutable=Object.isFrozen(s)&&Object.isFrozen(s.hybridStocks!.source.table.rows),held=immutable?stockCalendars.get(s):null;
+  if(held)return held;
+  const decisions=hybridStockDecisions(s,s.hybridStocks!.source,true);
+  // A rejected historical trajectory must not be resurrected by the independent future selector.
+  for(const old of s.hybridStocks!.decisions){const at=decisions.findIndex(p=>p.year===old.year&&p.month===old.month&&p.groupId===old.groupId);if(at>=0)decisions[at]=old;}
+  const result=new Map(decisions.map(p=>[JSON.stringify([p.year,p.month,p.groupId]),p]));
+  if(immutable)stockCalendars.set(s,result);
+  return result;
+}
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const ledger = (v: number) => inventoryUnits(quantizeInventorySource(v, 9).value, 9);

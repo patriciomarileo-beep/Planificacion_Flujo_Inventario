@@ -1,4 +1,13 @@
 'use client';
+import { PlanningSavedPlansDrawer } from './compartido/planning-saved-plans-drawer';
+import { PlanificacionFlujoInventario } from './planificacion/flujo-inventario-gtc-planificacion';
+import { hybridSavedGeneralSheetProps } from './compartido/planning-hybrid-saved-entry';
+import { confirmSavedPlanNavigation } from './compartido/planning-saved-plans';
+import { hybridAppliedSaved } from './compartido/planning-hybrid-plan-client';
+import type { SavedPlanDirectoryItem } from '@/lib/menus/flujo-inventario-gtc/compartido/hybrid-plan-directory';
+import { buildFinancialTree, financialTreeScopeKey } from './compartido/planning-financial-tree';
+import { PlanningFinancialTreeDrawer } from './compartido/planning-financial-tree-drawer';
+import type { ScenarioScope } from './compartido/planning-scenario-model';
 import { HYBRID_LOCAL_CONTEXT } from '@/lib/compartido/hybrid-local-mode';
 import type { HybridLocalContext } from '@/lib/compartido/hybrid-local-mode';
 
@@ -18,7 +27,7 @@ import { SegmentReconstruction2026 } from './compartido/segment-reconstruction-2
 import type { SegmentReconstructionCache } from './compartido/use-segment-reconstruction-2026';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
-import { Activity, ArrowLeft, BookOpenText, ChartNoAxesCombined, ClipboardList, DatabaseZap, LayoutDashboard } from 'lucide-react';
+import { Activity, ArrowLeft, BookOpenText, ChartNoAxesCombined, ClipboardList, DatabaseZap, FolderOpen, GitFork, LayoutDashboard } from 'lucide-react';
 import { ALL_BRANDS_VALUE, ALL_CLASSES_LABEL, ALL_CLASSES_VALUE } from '@/lib/menus/flujo-inventario/compartido/inventory-history-filter';
 import type { ConsolidationInfo } from '@/lib/menus/flujo-inventario/compartido/inventory-history-filter';
 import { TOTAL_BRAND_VALUE } from '@/lib/menus/flujo-inventario/compartido/inventory-brand-plan';
@@ -52,7 +61,7 @@ import { stockDistributionKey } from './compartido/stock-opening-distribution';
 import type { StockComposition, StockDistributions } from './compartido/stock-opening-distribution';
 import type { AllocationCache } from './compartido/use-allocation-reference';
 import { useGtcCatalog } from './compartido/use-gtc-catalog';
-import { GTC_ALL, isGtcDetailed, reconcileGtcSelection } from '../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
+import { GTC_ALL, gtcValue, isGtcDetailed, reconcileGtcSelection } from '../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import type { GtcSelection } from '../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 
 type InventoryTab = 'history' | 'planning' | 'projection' | 'detail';
@@ -105,6 +114,19 @@ export function FlujoInventarioGtc({ allowAllBrands = true, localMerrell = false
   const [navigationSessions, setNavigationSessions] = useState<Record<string,GtcNavigationSession>>({});
   const [typeAnalysis, setTypeAnalysis] = useModelState<TypeAnalysisSession | null>(workspaceModel,()=>null);
   const analyzeTypesButton = useRef<HTMLButtonElement>(null);
+  const [financialTreeOpen,setFinancialTreeOpen]=useState(false),[financialTreeError,setFinancialTreeError]=useState<string|null>(null);
+  const financialTreeContext=useRef<string|null>(null);
+  const financialSheetStart=useRef<HTMLDivElement>(null),scrollToFinancialSheet=useRef(false);
+  useEffect(()=>{
+    if(financialTreeOpen||!scrollToFinancialSheet.current)return;
+    scrollToFinancialSheet.current=false;
+    const frame=requestAnimationFrame(()=>financialSheetStart.current?.scrollIntoView({block:'start'}));
+    return()=>cancelAnimationFrame(frame);
+  },[financialTreeOpen]);
+  const visibleDirectoryContext=useRef('');
+  const [savedPlansOpen,setSavedPlansOpen]=useState(false);
+  const [directoryDestination,setDirectoryDestination]=useState<SavedPlanDirectoryItem|null>(null);
+  const [pendingDirectoryTree,setPendingDirectoryTree]=useState<string|null>(null);
   // Commit draft and shared distribution metadata together; all financial transitions remain in the existing reducer.
   const [collectionSession, setCollectionSession] = useModelState(workspaceModel,()=>({ drafts: {} as CollectionPlanningDrafts, distributions: {} as StockDistributions }));
   const collectionDrafts = collectionSession.drafts, stockDistributions = collectionSession.distributions;
@@ -159,26 +181,63 @@ export function FlujoInventarioGtc({ allowAllBrands = true, localMerrell = false
   const [historyLoadedKey, setHistoryLoadedKey] = useModelState(workspaceModel,()=>'');
   const [consolidation, setConsolidation] = useModelState<ConsolidationInfo | null>(workspaceModel,()=>null);
 
-  const brands = useMemo(() => [...new Set(catalog?.map((item) => item.brand) ?? [])].sort(collator.compare), [catalog]);
+  const directoryOption=directoryDestination&&scenarioRuntime?.selectedModel==='hybrid'?directoryDestination:null;
+  const brands = useMemo(() => [...new Set([...(catalog?.map((item) => item.brand) ?? []),...(directoryOption?[directoryOption.brand]:[])])].sort(collator.compare), [catalog,directoryOption]);
   const selectedIndividualBrand = brands.includes(brand) ? brand : brands[0] ?? (localMerrell ? localContext.brand : '');
   const isAllBrands = tab === 'history' && allBrands;
   const isAllClasses = tab === 'history' && allClasses;
   const isConsolidated = isAllBrands || isAllClasses;
   const selectedBrand = isAllBrands ? ALL_BRANDS_VALUE : selectedIndividualBrand;
-  const classes = useMemo(() => [...new Set(catalog?.filter((item) => isAllBrands || item.brand === selectedBrand).map((item) => item.className) ?? [])].sort(collator.compare), [catalog, isAllBrands, selectedBrand]);
+  const classes = useMemo(() => [...new Set([...(catalog?.filter((item) => isAllBrands || item.brand === selectedBrand).map((item) => item.className) ?? []),...(directoryOption?.brand===selectedBrand?[directoryOption.className]:[])])].sort(collator.compare), [catalog, isAllBrands, selectedBrand,directoryOption]);
   const individualClassSelection = isAllBrands ? allClassName : className;
   const selectedClass = isAllClasses ? ALL_CLASSES_VALUE : classes.includes(individualClassSelection) ? individualClassSelection : classes[0] ?? (localMerrell ? localContext.className : '');
   const years = useMemo(() => [...new Set(catalog?.filter((item) => (isAllBrands || item.brand === selectedBrand) && (isAllClasses || item.className === selectedClass)).map((item) => item.year) ?? [])].sort((a, b) => a - b), [catalog, isAllBrands, isAllClasses, selectedBrand, selectedClass]);
-  const individualClasses = useMemo(() => [...new Set(catalog?.filter((item) => item.brand === selectedIndividualBrand).map((item) => item.className) ?? [])].sort(collator.compare), [catalog, selectedIndividualBrand]);
+  const individualClasses = useMemo(() => [...new Set([...(catalog?.filter((item) => item.brand === selectedIndividualBrand).map((item) => item.className) ?? []),...(directoryOption?.brand===selectedIndividualBrand?[directoryOption.className]:[])])].sort(collator.compare), [catalog, selectedIndividualBrand,directoryOption]);
   const projectionClass = individualClasses.includes(className) ? className : individualClasses[0] ?? '';
   const projectionHistoricalYears = useMemo(() => [...new Set(catalog?.filter((item) => item.brand === selectedIndividualBrand && item.className === projectionClass && item.year >= 2024 && item.year <= 2026).map((item) => item.year) ?? [])].sort((a, b) => a - b), [catalog, selectedIndividualBrand, projectionClass]);
   const tbx=usePlanningTbx(tbxSelected&&!catalogLoading&&!catalogError&&!!selectedIndividualBrand&&!!projectionClass,
     {brand:selectedIndividualBrand,className:projectionClass,year:projectionYear},scenarioRuntime?.registry??null,scenarioRuntime?.identity??null);
   const directCatalog=useMemo(()=>tbx.bundle?tbxCatalog(tbx.bundle):null,[tbx.bundle]);
-  usePlanningHybridInventory(scenarioRuntime?.selectedModel==='hybrid'&&!catalogLoading&&!catalogError,
+  const savedContext=scenarioRuntime?.selectedModel==='hybrid'?scenarioRuntime.registry.contextKey({brand:selectedIndividualBrand,className:projectionClass,year:projectionYear}):null;
+  const savedPlan=savedContext&&scenarioRuntime?.registry.savedSelected(savedContext)?scenarioRuntime.registry.saved(savedContext):null;
+  usePlanningHybridInventory(scenarioRuntime?.selectedModel==='hybrid'&&!catalogLoading&&!catalogError&&!savedPlan,
     {brand:selectedIndividualBrand,className:projectionClass,year:projectionYear},scenarioRuntime?.hybridInventorySources??null);
-  const currentCommercial=useGtcCatalog(tab === 'planning' && !tbxSelected && !catalogLoading && !catalogError, selectedIndividualBrand,planningDataCache.identity);
-  const commercial=tbxSelected?{catalog:directCatalog,loading:tbx.loading,error:tbx.error,retry:tbx.retry}:currentCommercial;
+  const recoveredPlan=savedContext?scenarioRuntime?.registry.saved(savedContext):null;
+  const financialTree=useMemo(()=>{
+    if(!recoveredPlan?.saved?.authorized||!recoveredPlan.saved.ready)return {data:null,error:null};
+    try{return {data:buildFinancialTree(recoveredPlan),error:null};}
+    catch(error){return {data:null,error:error instanceof Error?error.message:'No se pudo preparar el Árbol Financiero.'};}
+  },[recoveredPlan,recoveredPlan?.saved?.packet]);
+  financialTreeContext.current=savedContext;
+  visibleDirectoryContext.current=JSON.stringify([selectedIndividualBrand,projectionClass,projectionYear,scenarioRuntime?.selectedModel]);
+  useEffect(()=>{setFinancialTreeOpen(false);setFinancialTreeError(null);},[savedContext]);
+  const openFinancialTree=useCallback((context:string)=>{if(context===financialTreeContext.current){setFinancialTreeError(null);setFinancialTreeOpen(true);}},[]);
+  useEffect(()=>{if(pendingDirectoryTree&&pendingDirectoryTree===savedContext){setFinancialTreeError(null);setFinancialTreeOpen(true);setPendingDirectoryTree(null);}},[pendingDirectoryTree,savedContext]);
+  const browseSavedPlan=async(item:SavedPlanDirectoryItem)=>{
+    if(!scenarioRuntime||!item.id||item.state!=='candidate')throw Error('Selecciona una candidata coordinada compatible.');
+    if(localMerrell)throw Error('El explorador no cambia el contexto de una captura local aislada.');
+    const runtime=scenarioRuntime,previous=runtime.active.entry,applied=previous?.session.applied,visibleContext=visibleDirectoryContext.current;
+    const draft=!!runtime.registry.pendingEditor()||!!previous?.session.draft;
+    const unsaved=!!applied&&applied.version>0&&!hybridAppliedSaved(applied,runtime.planClient.state(runtime.active.context).savedApplied);
+    if(!confirmSavedPlanNavigation(draft,unsaved,message=>window.confirm(message)))return;
+    const restored=await runtime.planClient.recoverContext(item,item.id,()=>visibleDirectoryContext.current===visibleContext&&!runtime.registry.pendingEditor()&&(!previous||previous.session.applied===applied));
+    if(!restored)throw Error(runtime.planClient.state(runtime.planClient.contextKey(item)).error??'No se pudo abrir la planificación. Se conserva el escenario anterior.');
+    runtime.activateRecovered(restored);
+    setDirectoryDestination(item);setBrand(item.brand);setClassName(item.className);setProjectionYear(item.year);
+    setAllBrands(false);setAllClasses(false);setTotalBrand(false);setTypeAnalysis(null);
+    setSavedPlansOpen(false);setPendingDirectoryTree(restored.binding!.context);
+  };
+  const savedCatalog=useMemo(()=>{
+    const catalog=savedPlan?.saved?.authorized?savedPlan.viewInput?.catalog:null;
+    if(!catalog)return null;
+    const {brand,className,year}=savedPlan!.session.original.identity;
+    return {...catalog,combinations:savedPlan!.saved!.packet.plan.tables.type.filter(row=>row.MES===1)
+      .map(row=>({brand,className,collection:null,gender:row.GENERO??null,type:row.TIPO??null,years:[year]}))};
+  },[savedPlan]);
+  const currentCommercial=useGtcCatalog(tab === 'planning' && !tbxSelected && !savedPlan && !catalogLoading && !catalogError, selectedIndividualBrand,planningDataCache.identity);
+  // Recovered navigation belongs to the stored plan, independently of today's catalog or edit lease.
+  const commercial=tbxSelected?{catalog:directCatalog,loading:tbx.loading,error:tbx.error,retry:tbx.retry}:savedPlan
+    ?{catalog:savedCatalog,loading:false,error:savedPlan.saved?.authorized?savedCatalog?null:'Catálogo de la planificación guardada no disponible.':'No hay autorización vigente para consultar la planificación guardada.',retry:currentCommercial.retry}:currentCommercial;
   const commercialRows = useMemo(() => commercial.catalog?.combinations.filter(row =>
     totalBrand || row.className === projectionClass) ?? [], [commercial.catalog, totalBrand, projectionClass]);
   const navigationKey = navigationScopeKey({ brand: selectedIndividualBrand,
@@ -193,6 +252,26 @@ export function FlujoInventarioGtc({ allowAllBrands = true, localMerrell = false
     if (!scenarioRuntime?.tbxEnabled && commercial.catalog && storedNavigation && resolvedNavigation !== storedNavigation)
       setNavigationSessions(all=>({...all,[navigationKey]:resolvedNavigation}));
   }, [commercial.catalog, navigationKey, storedNavigation, resolvedNavigation]);
+  const selectFinancialTreeNode=(scope:ScenarioScope)=>{
+    try{
+      if(!savedContext||!scenarioRuntime||!recoveredPlan?.saved?.authorized||!financialTree.data)throw Error('La planificación guardada ya no está disponible para navegar.');
+      if(scenarioRuntime.registry.pendingEditor())throw Error('Aplica o descarta los cambios pendientes antes de abrir otra hoja.');
+      const tree=financialTree.data,rows=tree.root.children.flatMap(gender=>gender.children.map(type=>({brand:tree.brand,className:tree.className,year:tree.year,
+        collection:null,gender:gender.scope.kind==='gender'?gender.scope.gender:null,type:type.scope.kind==='type'?type.scope.type:null,years:[tree.year]})));
+      const all=[tree.root,...tree.root.children,...tree.root.children.flatMap(node=>node.children)];
+      if(!all.some(node=>node.id===financialTreeScopeKey(scope)))throw Error('La hoja no pertenece a la planificación recuperada.');
+      if(scope.kind!=='general')scenarioRuntime.registry.read(recoveredPlan,{brand:tree.brand,className:tree.className,year:tree.year,collection:GTC_ALL,
+        gender:gtcValue(scope.gender),type:scope.kind==='type'?gtcValue(scope.type):GTC_ALL});
+      scenarioRuntime.registry.selectSaved(savedContext,true);
+      updateNavigation(current=>{
+        let next=visitNavigation(current,'general');
+        if(scope.kind!=='general')next=selectNavigation(next,'gender',gtcValue(scope.gender),rows);
+        if(scope.kind==='type')next=selectNavigation(next,'type',gtcValue(scope.type),rows);
+        return visitNavigation(next,scope.kind);
+      });
+      scrollToFinancialSheet.current=true;setTypeAnalysis(null);setFinancialTreeOpen(false);
+    }catch(error){setFinancialTreeError(error instanceof Error?error.message:'No se pudo abrir la hoja guardada.');}
+  };
   const setCommercialSelection = (selection:GtcSelection) => {
     setTypeAnalysis(null);
     const visibleSelection=visiblePlanningSelection(selection);
@@ -241,9 +320,9 @@ export function FlujoInventarioGtc({ allowAllBrands = true, localMerrell = false
 
   useEffect(() => { if(!tbxSelected)void preloadInventoryEntry(planningDataCache.read, undefined, allowAllBrands); }, [tbxSelected,planningDataCache]);
   useEffect(() => {
-    if (tbxSelected || !catalog || catalogLoading || catalogError || tab === 'detail') return;
+    if (tbxSelected || savedPlan || !catalog || catalogLoading || catalogError || tab === 'detail') return;
     void preloadPlanningData(selectedIndividualBrand, projectionClass, projectionYear, projectionHistoricalYears,planningDataCache.read);
-  }, [catalog, catalogLoading, catalogError, selectedIndividualBrand, projectionClass, projectionYear, projectionHistoryKey, historyRevision, tab, tbxSelected,planningDataCache]);
+  }, [catalog, catalogLoading, catalogError, selectedIndividualBrand, projectionClass, projectionYear, projectionHistoryKey, historyRevision, tab, tbxSelected,planningDataCache,savedPlan]);
 
   useEffect(() => {
     if (!catalog || catalog.length === 0) return;
@@ -326,12 +405,14 @@ export function FlujoInventarioGtc({ allowAllBrands = true, localMerrell = false
       </button>}
     </div>}
   </> : undefined;
+  const sheetNavigation=savedPlan?undefined:hierarchyBar;
   const unconnected = isCommercialDetail && !reconstructSegment;
 
-  const planningWorkspaces = (
+  const savedGeneralProps=useMemo(()=>savedPlan?.saved?.authorized&&savedPlan.saved.ready&&!isCommercialDetail?hybridSavedGeneralSheetProps(savedPlan):null,[savedPlan,savedPlan?.saved?.authorized,savedPlan?.saved?.ready,savedPlan?.session.applied,isCommercialDetail]);
+  const planningWorkspaces = savedPlan?(savedGeneralProps?<PlanificacionFlujoInventario {...savedGeneralProps}/>:null):(
       <div data-gtc-aggregate hidden={isCommercialDetail && !reconstructSegment}>
       <div hidden={isBrandTotal}>
-      {scenarioRuntime?.editing&&projectionYear!==2026?<div className={styles.emptyState} role="status">La edición experimental compartida está disponible solo para 2026. Regresa a ese año para continuar con el escenario aplicado.</div>:<GtcProjectionWorkspace scenarioCatalog={commercial.catalog} scenarioObservedCache={observedInventoryCache} showPlanningSheet={!unconnected} navigation={hierarchyBar} navigationAdvanced={!unconnected && !reconstructSegment ? compatibilityControls : undefined} key={`${workspaceModel}|${selectedIndividualBrand}|${projectionClass}`} active={(tab === 'projection' || tab === 'planning') && !isBrandTotal} onEditsChange={setIndividualHasEdits} onReceiptScenarioChange={setReceiptScenario} view={tab === 'planning' ? 'planning' : 'projection'} brand={selectedIndividualBrand} className={projectionClass}
+      {scenarioRuntime?.editing&&projectionYear!==2026?<div className={styles.emptyState} role="status">La edición experimental compartida está disponible solo para 2026. Regresa a ese año para continuar con el escenario aplicado.</div>:<GtcProjectionWorkspace scenarioCatalog={tbxSelected?directCatalog:currentCommercial.catalog} scenarioObservedCache={observedInventoryCache} showPlanningSheet={!unconnected} navigation={sheetNavigation} navigationAdvanced={!unconnected && !reconstructSegment ? compatibilityControls : undefined} key={`${workspaceModel}|${selectedIndividualBrand}|${projectionClass}`} active={(tab === 'projection' || tab === 'planning') && !isBrandTotal} onEditsChange={setIndividualHasEdits} onReceiptScenarioChange={setReceiptScenario} view={tab === 'planning' ? 'planning' : 'projection'} brand={selectedIndividualBrand} className={projectionClass}
         collection={isCollectionPlanning ? { scope: { brand: selectedIndividualBrand, className: projectionClass,
           year: projectionYear, ...resolvedCommercialSelection }, catalogRows: commercialRows, drafts: collectionDrafts,
           dispatch: dispatchCollection, cache: collectionCache.current, commercialCompositionCache:commercialCompositionCache.current, receiptCache: receiptCache.current, receiptCompositionCache: receiptCompositionCache.current, stockDistributions, setStockDistributions, stockCache: stockCache.current } : undefined}
@@ -344,12 +425,19 @@ export function FlujoInventarioGtc({ allowAllBrands = true, localMerrell = false
   return <PlanningDisplayProvider><div className={styles.module} data-inventory-version="gtc" data-planning-model={scenarioRuntime?.selectedModel??'current'}>
     <header className={styles.moduleHeader}>
       <div><span className={styles.miniLabel}>Flujo Inventario · V2</span><h2>Flujo Inventario (Género, Tipo{GTC_COLLECTION_NAVIGATION_ENABLED ? ', Colección' : ''})</h2><p>Consulta histórica y simulación de inventario</p></div>
+      <button type="button" className={styles.targetButton} disabled={!scenarioRuntime?.enabled} onClick={()=>setSavedPlansOpen(true)}><FolderOpen size={17} aria-hidden="true"/>Planificaciones guardadas</button>
       <span className={styles.demoBadge}><DatabaseZap size={15} aria-hidden={'true'} />{tbxSelected ? scenarioRuntime?.tbxEditing?'MODELO TBX · EDICIÓN EXPERIMENTAL':'MODELO TBX · SOLO LECTURA' : scenarioRuntime?.editing ? 'EDICIÓN COMPARTIDA EXPERIMENTAL · EN MEMORIA' : reconstructSegment ? 'RECONSTRUCCIÓN 2026 · LOCAL' : isCollectionPlanning ? 'PLANIFICACIÓN POR COLECCIÓN · LOCAL' : isCommercialDetail ? 'CONSULTA DETALLADA · SOLO LECTURA' : tab === 'history' ? 'Datos históricos — BigQuery' : tab === 'projection' || tab === 'planning' ? 'PLAN SIMULADO · BIGQUERY' : 'MODELO CONCEPTUAL'}</span>
     </header>
 
-    <p className={styles.planFootnote} role="note">V2 independiente · Guardado en BigQuery deshabilitado. La planificación automática utiliza fuentes originales; {GTC_COLLECTION_NAVIGATION_ENABLED ? 'los planes guardados solo se recuperan explícitamente en el escenario separado de Colección.' : 'la recuperación explícita de escenarios guardados se conserva fuera de la navegación pública actual.'}</p>
+    <p className={styles.planFootnote} role="note">{scenarioRuntime?.selectedModel==='hybrid'?'Modelo híbrido · Guardado coordinado desde GUARDAR, sujeto a permisos y autorización del servidor.':'V2 independiente · Guardado en BigQuery deshabilitado.'} La planificación automática utiliza fuentes originales; {scenarioRuntime?.selectedModel==='hybrid' ? 'la planificación vigente se recupera desde el selector del Híbrido.' : GTC_COLLECTION_NAVIGATION_ENABLED ? 'los planes guardados solo se recuperan explícitamente en el escenario separado de Colección.' : 'la recuperación explícita de escenarios guardados se conserva fuera de la navegación pública actual.'}</p>
 
-    <PlanningScenarioStatus />
+    <PlanningScenarioStatus onHybridRecovered={openFinancialTree} hybridActions={<button type="button" className={styles.targetButton}
+      disabled={!recoveredPlan?.saved?.authorized||!recoveredPlan.saved.ready||!!scenarioRuntime?.registry.pendingEditor()}
+      title={recoveredPlan?.saved?.authorized?'Explorar las hojas de la planificación recuperada':'Recupera una planificación para explorar sus hojas'}
+      onClick={()=>savedContext&&openFinancialTree(savedContext)}><GitFork size={16} aria-hidden="true"/>Árbol Financiero</button>}/>
+    <PlanningSavedPlansDrawer open={savedPlansOpen} permissionScope={scenarioRuntime?.identity.permissionScope??''} onClose={()=>setSavedPlansOpen(false)} onSelect={browseSavedPlan}/>
+    <PlanningFinancialTreeDrawer onExplore={()=>{setFinancialTreeOpen(false);setSavedPlansOpen(true);}} open={financialTreeOpen&&!!recoveredPlan?.saved?.authorized} tree={financialTree.data}
+      error={financialTreeError??financialTree.error} onClose={()=>setFinancialTreeOpen(false)} onSelect={selectFinancialTreeNode}/>
     <div className={styles.tabs} role="tablist" aria-label="Formularios de Flujo de Inventario">
       {TABS.filter(item => item.key === 'planning').map(({ key, label, icon: Icon }) => <button key={key} id={`gtc-inventory-tab-${key}`} type="button" role="tab" aria-selected={tab === key} aria-controls={`gtc-inventory-panel-${key}`} className={tab === key ? styles.activeTab : ''} onClick={() => setTab(key)}><Icon size={16} aria-hidden="true" />{label}</button>)}
     </div>
@@ -419,13 +507,14 @@ export function FlujoInventarioGtc({ allowAllBrands = true, localMerrell = false
         <HistoricoFlujoInventario rows={realHistory} warnings={historyWarnings} complete={historyComplete} consolidation={consolidation} />
       )}
     </div>}
-    <div id={`gtc-inventory-panel-${tab === 'planning' ? 'planning' : 'projection'}`} role="tabpanel" aria-labelledby={`gtc-inventory-tab-${tab === 'planning' ? 'planning' : 'projection'}`} hidden={tab !== 'projection' && tab !== 'planning'}>
+    <div ref={financialSheetStart} id={`gtc-inventory-panel-${tab === 'planning' ? 'planning' : 'projection'}`} role="tabpanel" aria-labelledby={`gtc-inventory-tab-${tab === 'planning' ? 'planning' : 'projection'}`} hidden={tab !== 'projection' && tab !== 'planning'}>
+      {savedPlan&&hierarchyBar}
       {tbxSelected?<PlanningTbxWorkspace scope={reconstructionScope} bundle={tbx.bundle} originals={tbx.originals} loading={tbx.loading} error={tbx.error} retry={tbx.retry}
-        navigation={hierarchyBar} analysis={{visible:!!showTypeAnalysis,state:activeAnalysis?.state??{scrollTop:0}}} onChooseType={openAnalysisType} onReturnToGender={returnToGender}/>:<>
+        navigation={sheetNavigation} analysis={{visible:!!showTypeAnalysis,state:activeAnalysis?.state??{scrollTop:0}}} onChooseType={openAnalysisType} onReturnToGender={returnToGender}/>:<>
       {scenarioRuntime?.tbxEnabled&&commercial.catalog&&JSON.stringify(reconcileGtcSelection(commercialRows,resolvedCommercialSelection))!==JSON.stringify(resolvedCommercialSelection)&&<p className={styles.warning} role="status">La selección no está disponible en Modelo actual. Se conservan los filtros; selecciona otro Género o Tipo.</p>}
       {unconnected && <IntermediatePlanningSheet key={workspaceModel}
         scope={{...reconstructionScope,className:isBrandTotal?TOTAL_BRAND_VALUE:projectionClass}}
-        navigation={hierarchyBar} navigationAdvanced={compatibilityControls} cache={intermediateHistoryCache} receiptScenario={receiptScenario} observedCache={observedInventoryCache} sourceRevision={historyRevision}
+        navigation={sheetNavigation} navigationAdvanced={compatibilityControls} cache={intermediateHistoryCache} receiptScenario={receiptScenario} observedCache={observedInventoryCache} sourceRevision={historyRevision}
         typeAnalysis={analysisKey ? { visible: !!showTypeAnalysis, catalog: commercial.catalog,
           state: activeAnalysis?.state ?? {scrollTop:0}, onChooseType: openAnalysisType, onReturnToGender: returnToGender } : undefined} />}
       {GTC_COLLECTION_NAVIGATION_ENABLED ? <SegmentReconstruction2026 active={reconstructSegment} scope={reconstructionScope} cache={segmentReconstructionCache.current} navigationAdvanced={compatibilityControls}>

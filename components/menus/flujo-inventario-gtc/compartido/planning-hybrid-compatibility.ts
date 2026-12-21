@@ -24,3 +24,27 @@ export function hybridReceiptEvidence(rows:readonly TbxRawRow[]) {
   }
   return {amount,records,known,nulls,invalid,absent:rows.length===0,backedZero:rows.length>0&&!invalid&&nulls===0&&known>0&&amount===0n};
 }
+
+/** Shared receipt evidence, without changing General or assuming missing groups are zero. */
+export function hybridReceiptMonth(context:TbxContext,month:number,rows:readonly TbxRawRow[],groups:readonly {id:string}[],control?:bigint){
+  const evidence=hybridReceiptEvidence(rows),policy=hybridPilotPolicy(context,month),direct=new Map<string,bigint>();
+  let reason='',complete=true,availability:import('./planning-hybrid-inventory-sources').HybridAvailabilityState=
+    evidence.absent?'absent':evidence.invalid?'incompatible':!evidence.known?'null':evidence.nulls?'partial':'available';
+  if(policy.originalOnly)reason=policy.scale?'Escala incompatible del piloto aprobado: método original conservado.':'Excepción del piloto aprobado: método original conservado en este mes.';
+  else if(!rows.length)reason='Sin registros directos; método original, no cero observado.';
+  if(evidence.invalid){complete=false;reason||='Conteos o precision monetaria incompatibles; metodo original conservado.';}
+  for(const row of rows){
+    const id=JSON.stringify([row.GENERO_NAME,row.TIPO_NAME]);
+    if(!groups.some(g=>g.id===id)){complete=false;reason||='Existe un Tipo sin correspondencia compatible.';continue;}
+    if(row.receipts_original_unit===null||Number(row.known_cost_rows)!==Number(row.source_rows)||Number(row.null_cost_rows)!==0){complete=false;reason||='Ingresos nulos o incompletos; método original.';continue;}
+    try{const amount=inventoryUnits(row.receipts_original_unit,3);
+      if(amount<0n){complete=false;reason||='Retorno directo conservado como evidencia; no compatible con los límites de este reparto.';continue;}
+      direct.set(id,(direct.get(id)??0n)+amount);
+    }catch{complete=false;reason||='Importe o precisión directa incompatible; no se corrige ni redondea.';}
+  }
+  const sum=[...direct.values()].reduce((n,v)=>n+v,0n);
+  if(evidence.known>0&&!evidence.invalid&&evidence.nulls===0&&(policy.scale||control!==undefined&&complete&&possibleHybridScale(sum,control,groups.every(g=>direct.has(g.id))))){
+    availability='possible-scale';reason||='Posible diferencia de unidad/escala con el control original; sin corregir importes, método original conservado.';
+  }
+  return {evidence,policy,direct,sum,reason,complete,availability};
+}

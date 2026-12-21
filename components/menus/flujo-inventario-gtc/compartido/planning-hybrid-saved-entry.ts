@@ -7,6 +7,35 @@ import type { PlanningScenarioSession } from './planning-scenario-session-model'
 import type { HybridBrowserRecovery } from '../../../../lib/menus/flujo-inventario-gtc/compartido/hybrid-plan-browser';
 import type { MonthlyGridRow } from './monthly-planning-grid';
 import type { PlanningModelIdentity } from './planning-data-model';
+import { selectedScenarioBusinesses } from './planning-scenario-business-periods';
+import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
+import type { ComponentProps } from 'react';
+import type { PlanificacionFlujoInventario } from '../planificacion/flujo-inventario-gtc-planificacion';
+
+/** Bind the usual General sheet to the verified archive; no readers or new financial methodology. */
+export function hybridSavedGeneralSheetProps(entry:PlanningRuntimeEntry):ComponentProps<typeof PlanificacionFlujoInventario>{
+ const {session,saved}=entry,s=session.original;
+ scenarioAssert(saved?.authorized&&saved.ready,'saved-access','La planificación guardada no está autorizada.');
+ const context=s.identity,source=s.inventory!.source,state=session.applied.financial?.scenario??session.applied.commercial;
+ const scope={...context,collection:GTC_ALL,gender:GTC_ALL,type:GTC_ALL};
+ const revision=JSON.stringify([entry.key,session.applied.version,state.version]);
+ const businessMonths=Object.fromEntries(saved.packet.recovery.general.months.map(row=>[`${row.year}-${row.month}`,
+   selectedScenarioBusinesses(state,{kind:'general'},{kind:'month',month:row.month}).businesses.map(line=>({name:line.originalName,
+     sales:line.effective.sales,cost:line.effective.cost,margin:line.effective.margin}))]));
+ const unchanged=()=>{};
+ return {year:context.year,historicalRatioScope:context,rows:saved.packet.recovery.general.months,
+   scenarioMonths:state.inventory!.general as ComponentProps<typeof PlanificacionFlujoInventario>['scenarioMonths'],
+   history:source.history as ComponentProps<typeof PlanificacionFlujoInventario>['history'],
+   context:source.generalContext as ComponentProps<typeof PlanificacionFlujoInventario>['context'],
+   financialSummaryBinding:{context:scope,sourceContext:scope,revision,expectedRevision:revision,state:'ready',error:null},
+   historicalAccountingMargin:s.indicators!.source.accounting as ComponentProps<typeof PlanificacionFlujoInventario>['historicalAccountingMargin'],
+   hybridRoyalty:session.hybridRoyalty?.source as ComponentProps<typeof PlanificacionFlujoInventario>['hybridRoyalty']??null,salesSourceResponse:s.originals.totals as ComponentProps<typeof PlanificacionFlujoInventario>['salesSourceResponse'],
+   salesScenario:'Captura guardada',salesSource:'toolbox',budget:null,businessMonths,editedBusinessMonths:[],
+   monthlySales:{},monthlyMargins:{},monthlyCosts:{},salesMarginBases:{},receipts:{},comparisonYears:[],
+   showToolboxReference:false,showToolboxMarginReference:false,onComparisonYearsChange:unchanged,
+   onToolboxReferenceChange:unchanged,onToolboxMarginReferenceChange:unchanged,onSalesChange:unchanged,onMarginChange:unchanged,
+   onResetMargin:unchanged,onCostChange:unchanged,onResetCost:unchanged,onReceiptChange:unchanged,onResetMonth:unchanged,onBusinessChange:unchanged};
+}
 export function hybridSavedRuntimeEntry(raw:PlanningScenarioSession,packet:HybridBrowserRecovery,identity:PlanningModelIdentity):PlanningRuntimeEntry{
  const session=freezeScenario(raw) as PlanningScenarioSession,s=session.original,meta=packet.recovery.metadata;
  scenarioAssert(identity.model==='hybrid'&&meta.identity.model==='hybrid'&&meta.identity.permissionScope===identity.permissionScope

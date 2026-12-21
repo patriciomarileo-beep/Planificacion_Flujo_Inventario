@@ -33,9 +33,42 @@ test('normal Hybrid reads need no pilot fund and retain parameters and individua
   }
   assert.equal(sdk.calls.filter(call => call.kind === 'data').length, 6);
   for (const call of sdk.calls.filter(call => call.request)) {
-    assert.equal(call.request.maximumBytesBilled, call.id === 'stock' ? '389021696' : '10485760');
+    assert.equal(call.request.maximumBytesBilled, call.id === 'stock' ? '1000000000' : '100000000');
     assert.equal(call.request.params.anio, 2026);
     if (call.id === 'stock') assert.equal(call.request.params.anio_anterior, 2025);
+  }
+});
+
+test('Hybrid preflight and data jobs use the authorized individual limits and accept the complete 1.1 GB package', async t => {
+  environment(t);
+  const sdk = simulatedSdk({ rows: { stock: [], receipts: [], commercial: [] } }), submit = sdk.createQueryJob;
+  sdk.createQueryJob = async request => {
+    const result = await submit(request);
+    if (request.dryRun) result[0].metadata.statistics.totalBytesProcessed = request.query.includes('TB_TOTAL_STOCK_TBX') ? '1000000000' : '100000000';
+    return result;
+  };
+  const reader = createTbxReader(sdk, 'us-east4', { allowDataReads: () => true });
+  const result = await reader.readInventory(context, 'synthetic-corporate-scope');
+  assert.equal(result.stats.reduce((sum, stat) => sum + stat.estimatedBytes, 0), 1100000000);
+  assert.equal(sdk.calls.filter(call => call.kind === 'data').length, 2);
+  for (const call of sdk.calls.filter(call => call.request))
+    assert.equal(call.request.maximumBytesBilled, call.id === 'stock' ? '1000000000' : '100000000');
+});
+
+test('Hybrid rejects either individual excess before data reads and the full TBX model retains its original caps', async t => {
+  environment(t);
+  for (const [inventory, stock, receipts] of [[true, 1000000001, 100], [true, 100, 100000001], [false, 389021697, 100], [false, 100, 10485761]]) {
+    const sdk = simulatedSdk({ rows: { stock: [], receipts: [], commercial: [] } }), submit = sdk.createQueryJob;
+    sdk.createQueryJob = async request => {
+      const result = await submit(request);
+      if (request.dryRun) result[0].metadata.statistics.totalBytesProcessed = String(request.query.includes('TB_TOTAL_STOCK_TBX') ? stock : receipts);
+      return result;
+    };
+    const reader = createTbxReader(sdk, 'us-east4', { allowDataReads: () => true });
+    await assert.rejects(inventory ? reader.readInventory(context, 'synthetic-corporate-scope') : reader.read(context, 'synthetic-corporate-scope'), error => error.status === 413);
+    assert.equal(sdk.calls.filter(call => call.kind === 'data').length, 0);
+    for (const call of sdk.calls.filter(call => call.request))
+      assert.equal(call.request.maximumBytesBilled, call.id === 'stock' ? inventory ? '1000000000' : '389021696' : inventory ? '100000000' : '10485760');
   }
 });
 

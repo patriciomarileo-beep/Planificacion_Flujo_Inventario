@@ -1,3 +1,5 @@
+import { hybridInventoryCalendarActive, hybridInventoryStockCalendar } from './planning-hybrid-financial-calendar';
+import { hybridReceiptMonth } from './planning-hybrid-compatibility';
 import { GTC_ALL } from '../../../../lib/menus/flujo-inventario-gtc/compartido/gtc-catalog';
 import { INTERMEDIATE_COMMERCIAL_METHOD, compatibleEstimatedAggregateActual } from './intermediate-commercial-distribution';
 import { REPLENISHMENT_METHOD, COVERAGE_REPLENISHMENT_POLICY } from './intermediate-replenishment';
@@ -28,6 +30,7 @@ export function hybridIndicatorInputs(s: ObservedPlanningSnapshot, c: JointComme
     const groups = s.study.input.composition.groups.filter(g=>JSON.stringify(g.gender)===scope.gender
         && (scope.type===GTC_ALL || JSON.stringify(g.type)===scope.type));
     need(groups.length>0,'Selección fuera del universo híbrido.');
+    const independent=hybridInventoryCalendarActive(s),directStocks=hybridInventoryStockCalendar(s),historical=new Set(s.study.input.months.map(m=>m.month));
     const stocks = new Map<string,number>(), costs = new Map<string,number>();
     const checkedComponents=new Set<string>();
     const margins = new Map<string,{value:number;zeros:NonNullable<ReturnType<typeof auditedCommercialAbsence>>[]}>();
@@ -42,7 +45,7 @@ export function hybridIndicatorInputs(s: ObservedPlanningSnapshot, c: JointComme
             commercialChecked=true;
         }
         const rows=c!.months.filter(m=>m.month===month),m=rows[0];
-        need(rows.length===1 && m.mode==='estimated' && ['available','partial'].includes(m.status)
+        need(rows.length===1 && (m.mode==='estimated'||independent&&m.mode==='observed') && ['available','partial'].includes(m.status)
             && (m.origin!=='REAL' || compatibleEstimatedAggregateActual(c!,m)),'Pareja comercial mensual ausente o incompatible.');
         need(new Set(m.allocations.map(g=>g.id)).size===m.allocations.length
             && m.allocations.length===s.study.input.composition.groups.length
@@ -73,7 +76,9 @@ export function hybridIndicatorInputs(s: ObservedPlanningSnapshot, c: JointComme
     }
     function stock(group: HybridIndicatorGroup, month: number): number {
         const key=JSON.stringify([group.id,month]),held=stocks.get(key);if(held!==undefined)return held;
-        if(month<=9){
+        const direct=directStocks?.get(JSON.stringify([s.year,month,group.id]));
+        if(direct?.direct!=null){const value=Number(direct.direct);stocks.set(key,value);return value;}
+        if(independent?historical.has(month):month<=9){
             const rows=s.study.reconstruction.rows.filter(r=>r.groupId===group.id&&r.month===month);
             need(rows.length===1 && finite(Number(rows[0].closing)) && q(rows[0].closing)>=0n,'Cierre histórico efectivo ausente o incompatible.');
             const n=Number(rows[0].closing);stocks.set(key,n);return n;
@@ -83,10 +88,23 @@ export function hybridIndicatorInputs(s: ObservedPlanningSnapshot, c: JointComme
             const r=JSON.parse(d!.revision) as unknown[],coverage=d!.allocationPolicy==='future-coverage';
             need(d!.brand===s.brand && d!.className===s.className && d!.year===s.year
                 && r[0]===REPLENISHMENT_METHOD && r[1]===s.brand && r[2]===s.className && r[3]===s.revision && r[4]===s.fetchedAt
-                && r[5]===c?.revision && r[7]==='base-september' && d!.scenario==='base-september' && d!.lastObservedMonth===9
+                && r[5]===c?.revision && r[7]==='base-september' && d!.scenario==='base-september' && (independent?d!.independentInventory===true&&d!.lastObservedMonth!==null:d!.lastObservedMonth===9)
                 && r[8]===(coverage?30:0) && d!.coverageDays===(coverage?30:0)
                 && (!coverage||r[9]===COVERAGE_REPLENISHMENT_POLICY),'Cierre futuro de otro escenario, contexto o revisión.');
             financialChecked=true;
+        }
+        if(independent){
+            const frames=d!.months.filter(m=>m.month===month),m=frames[0],rows=m?.rows.filter(r=>r.id===group.id)??[],r=rows[0];
+            const previous=stock(group,month-1),pair=projectedCost(group,month);
+            need(frames.length===1&&rows.length===1&&r.state==='provisional'&&r.opening!==null&&r.closing!==null&&r.receipts!==null&&r.cost!==null&&r.adjustments==='0','Cierre efectivo pendiente o incompatible.');
+            if(r.receiptOrigin==='direct-conditioned'){
+                const proof=hybridReceiptMonth(s.hybridReceipts!.source.context,month,s.hybridReceipts!.source.table.rows.filter(p=>Number(p.ANO)===s.year&&Number(p.MES)===month),s.study.input.composition.groups);
+                need(!proof.reason&&proof.direct.get(group.id)===q(r.receipts!),'Recepción directa de otra evidencia.');
+            }else need(m.budget!==null&&m.assigned!==null&&m.residual!==null&&q(m.assigned)>=0n&&q(m.residual)>=0n
+                &&q(m.assigned)+q(m.residual)===q(m.budget)&&m.rows.reduce((n,p)=>n+(p.receipts===null?0n:q(p.receipts)),0n)===q(m.assigned),'Presupuesto mensual incompatible.');
+            need(q(r.opening!)===q(previous)&&q(r.cost!)===q(pair.cost)&&q(r.receipts!)>=0n&&q(r.closing!)>=0n
+                &&q(r.opening!)+q(r.receipts!)-q(r.cost!)===q(r.closing!),'Continuidad o identidad financiera incompatible.');
+            const value=Number(r.closing);stocks.set(key,value);return value;
         }
         let previous=q(stock(group,9));
         for(let n=10;n<=month;n++){
@@ -98,7 +116,7 @@ export function hybridIndicatorInputs(s: ObservedPlanningSnapshot, c: JointComme
                 && q(m.assigned)+q(m.residual)===q(m.budget)
                 && m.rows.reduce((v,r)=>v+(r.receipts===null?0n:q(r.receipts)),0n)===q(m.assigned),'Presupuesto mensual incompatible.');
             need(q(r.opening!)===previous && q(r.cost!)===q(pair.cost) && q(r.receipts!)>=0n && q(r.closing!)>=0n
-                && q(r.opening!)+q(r.receipts!)+q(r.adjustments)-q(r.cost!)===q(r.closing!), 'Continuidad o identidad financiera incompatible.');
+                && q(r.opening!)+q(r.receipts!)+q(r.adjustments!)-q(r.cost!)===q(r.closing!), 'Continuidad o identidad financiera incompatible.');
             previous=q(r.closing!);stocks.set(JSON.stringify([group.id,n]),Number(r.closing));
         }
         return Number(inventoryMoney(previous,9));
@@ -119,7 +137,7 @@ export function hybridIndicatorInputs(s: ObservedPlanningSnapshot, c: JointComme
         const key=JSON.stringify([group.id,year,month,!!auditedZero]),held=costs.get(key);if(held!==undefined)return held;
         let value:number;
         if(year===2026){
-            if(month<=9)value=historicalCost(group,month,auditedZero);
+            if(independent?c?.months.find(m=>m.month===month)?.mode==='observed':month<=9)value=historicalCost(group,month,auditedZero);
             else {const p=projectedCost(group,month);need(p.cost>0 || p.evidence?.kind==='certified-zero'&&p.evidence.revision===c!.revision&&!!p.evidence.reference,
                 'Costo futuro cero sin certificación compatible.');value=p.cost;}
         }else{
@@ -133,7 +151,7 @@ export function hybridIndicatorInputs(s: ObservedPlanningSnapshot, c: JointComme
     }
     function margin(group: HybridIndicatorGroup, month:number){
         const key=JSON.stringify([group.id,month]),held=margins.get(key);if(held)return held;
-        if(month>9){const p=projected(group,month),value={value:p.sales-p.cost,zeros:[] as NonNullable<ReturnType<typeof auditedCommercialAbsence>>[]};margins.set(key,value);return value;}
+        if(independent?c?.months.find(m=>m.month===month)?.mode!=='observed':month>9){const p=projected(group,month),value={value:p.sales-p.cost,zeros:[] as NonNullable<ReturnType<typeof auditedCommercialAbsence>>[]};margins.set(key,value);return value;}
         const raw=s.commercial.filter(r=>r.year===2026&&r.month===month&&JSON.stringify([r.gender,r.type])===group.id);
         const zero=!raw.length?auditedCommercialAbsence(s,scope,group.id,month,now):null;
         if(zero){const value={value:0,zeros:[zero]};margins.set(key,value);return value;}
@@ -143,7 +161,7 @@ export function hybridIndicatorInputs(s: ObservedPlanningSnapshot, c: JointComme
     }
     const provenance='Stocks efectivos del híbrido, con procedencia directa o de respaldo conservada. Fuente complementaria '+s.hybridStocks!.source.table.table
         +' · revisión '+s.hybridStocks!.source.table.revision+'. Las incorporaciones TBX mantienen las hipótesis CLP, cierre mensual, valorización y aditividad pendientes de confirmar. '
-        +'Los cierres futuros son simulados desde septiembre efectivo; no inventario observado certificado.';
+        +(independent?'Cierres directos compatibles por mes; solo los saldos sin respaldo directo se proyectan desde el último cierre efectivo.':'Los cierres futuros son simulados desde septiembre efectivo; no inventario observado certificado.');
     return {groups,stock,cost,margin,provenance};
 }
 

@@ -44,7 +44,7 @@ export function inventoryScopes(s: PlanningScenario,d: JointReplenishment,genera
   const dynamic=hybridFinancialCalendarActive(calendar);
   return templates.map(template=>{
     const result:ScenarioInventoryScope={...structuredClone(template),months:template.months.map(base=>{
-      const historicalCut=dynamic&&template.scope.kind!=='general'?d.lastObservedMonth??0:9;
+      const historicalCut=(dynamic||d.independentInventory)&&template.scope.kind!=='general'?d.lastObservedMonth??0:9;
       if(base.month<=historicalCut)return structuredClone(base);
       const month=s.commerce!.months.find(m=>m.month===base.month)!;
       let values: Pick<ScenarioInventoryPoint,ScenarioInventoryField>,financialIds:string[],selectedIds:string[],partial:boolean,provenance:string;
@@ -77,7 +77,7 @@ export function inventoryScopes(s: PlanningScenario,d: JointReplenishment,genera
         identity:checkInventoryIdentity(values),continuity:{state:'pending' as const,difference:null,previousIds:[]},
         ...(base.originalCells?{originalCells:structuredClone(base.originalCells)}:{})};
     })};
-    checkInventoryContinuity(result,dynamic?(template.scope.kind==='general'?calendar.effectiveGeneralAnchorMonth??0:d.lastObservedMonth??0):10);return result;
+    checkInventoryContinuity(result,d.independentInventory&&template.scope.kind!=='general'?d.lastObservedMonth??0:dynamic?(template.scope.kind==='general'?calendar.effectiveGeneralAnchorMonth??0:d.lastObservedMonth??0):10);return result;
   });
 }
 /** Runs once after the accepted commercial command/replay, in the same atomic scenario transaction. */
@@ -92,7 +92,7 @@ export function updateScenarioInventory(s:PlanningScenario){
   const receiptMonths=receiptPlanMonths(s);
   const calendar=state.source.hybridFinancialPreparation;
   if(hybridFinancialCalendarActive(calendar))scenarioAssert(
-    [...dirty,...receiptMonths].every(month=>month>(calendar.effectiveGeneralAnchorMonth??0)),
+    [...dirty,...(state.originals.distribution.independentInventory?state.receiptPlan?.budgets.map(p=>p.month)??[]:receiptMonths)].every(month=>month>(calendar.effectiveGeneralAnchorMonth??0)),
     'inventory-published-protected','El cierre publicado y sus movimientos históricos pendientes no se modifican mediante una operación futura.');
   state.policy=state.receiptPlan?.budgets.length?'manual-effective-budget':'fixed-original-m2';
   if(!dirty.length&&!receiptMonths.length){
@@ -106,7 +106,7 @@ export function updateScenarioInventory(s:PlanningScenario){
   revision.splice(revision.length-1,0,{mode:'shadow-effective-costs',scenario:s.identity.key,version:s.version});
   effective.revision=JSON.stringify(revision);
   for(const m of effective.months){
-    if(m.month<=10)continue;
+    if(state.originals.distribution.independentInventory?!s.months.find(p=>p.month===m.month)?.editable:m.month<=10)continue;
     const current=s.commerce.months.find(c=>c.month===m.month)!;
     const initial=originals.find(c=>c.month===m.month)!;
     m.sales=current.general.salesLedger;m.cost=current.general.costLedger;
@@ -125,7 +125,13 @@ export function updateScenarioInventory(s:PlanningScenario){
   const receiptInput=scenarioReceiptEngineInput(s,effective.revision);
   const distribution=simulateJointReplenishment(state.source.snapshot,effective,receiptInput.anchor,
     {scenario:'base-september',allocationPolicy:'future-coverage',now:state.source.now,receiptConstraints:receiptInput.constraints});
-  scenarioAssert(distribution.months.length===3,'inventory-distribution',distribution.reason);
+  if(state.originals.distribution.independentInventory)for(const m of state.originals.distribution.months)for(const r of m.rows){
+    const candidate=distribution.months.find(p=>p.month===m.month)?.rows.find(p=>p.id===r.id);
+    for(const [field,origin]of [['closing','stockOrigin'],['receipts','receiptOrigin']] as const)
+      if(r[origin]==='direct-conditioned')scenarioAssert(candidate?.[origin]==='direct-conditioned'&&candidate[field]===r[field],
+        'inventory-direct-protected','La operación alteraría un directo TBX compatible; se conserva el escenario aplicado.');
+  }
+  scenarioAssert(distribution.months.length===(state.originals.distribution.independentInventory?state.originals.distribution.months.length:3),'inventory-distribution',distribution.reason);
   for(const m of distribution.months){
     const original=state.originals.distribution.months.find(o=>o.month===m.month)!;
     scenarioAssert(m.budget===(state.receiptPlan?.budgets.some(p=>p.month===m.month)?scenarioReceiptBudget(s,m.month):original.budget),

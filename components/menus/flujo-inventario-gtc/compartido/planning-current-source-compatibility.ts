@@ -1,3 +1,4 @@
+import { hybridFinancialContent } from './planning-hybrid-saved-identity';
 import { financialGraphEqual } from './planning-scenario-financial-integrity';
 import { expandHybridScenarioMetadata } from './planning-hybrid-text';
 import { usesCurrentPlanningSources } from './planning-data-model';
@@ -19,9 +20,9 @@ export interface CurrentRuntimeOriginalSources {
   generalMonths: readonly { month:number; sales:number|null; cost:number|null }[];
   budget: unknown; accounting: unknown; reference: unknown;
 }
-function consumedOriginals(value:CurrentRuntimeOriginalSources) {
+export function consumedOriginals(value:CurrentRuntimeOriginalSources) {
   const {snapshot,catalog}=value;
-  return {...value,
+  const content={...value,
     // The same projection as the signature, including the Hybrid's untouched nested originals.
     snapshot:planningRuntimeSnapshotContent(snapshot,value.identity.model==='hybrid'),
     catalog:{source:catalog.source,table:catalog.table,brand:catalog.brand,sourceModifiedAt:catalog.sourceModifiedAt,
@@ -30,6 +31,7 @@ function consumedOriginals(value:CurrentRuntimeOriginalSources) {
     // preparePlanningRuntime consumes precisely these three fields from this DTO.
     generalMonths:value.generalMonths.map(m=>({month:m.month,sales:m.sales,cost:m.cost})),
   };
+  return value.identity.model==='hybrid'?hybridFinancialContent(content) as typeof content:content;
 }
 /** Failure diagnostics only: disclose a field path, never its values, amounts or user context. */
 function firstOriginalDifference(left:unknown,right:unknown,path:string):string {
@@ -53,23 +55,46 @@ function validAcquisition(snapshot:AcquisitionFrame,parentChecked=NaN):boolean {
     &&(!snapshot.hybridReceipts||validAcquisition(snapshot.hybridReceipts.base,checked))
     &&(!snapshot.hybridStocks||validAcquisition(snapshot.hybridStocks.base,checked));
 }
-/** Recover a retained Current session only with an exact proof of all consumed original inputs. */
-export function currentRuntimeOriginalsMatch(entry:PlanningRuntimeEntry,incoming:CurrentRuntimeOriginalSources,now=Date.now(),reportMismatch?:(fields:readonly string[])=>void):boolean {
+/** Same consumed source contract for a retained browser session and a trusted server baseline. */
+export function runtimeOriginalSources(original:PlanningRuntimeEntry['session']['original'],identity:PlanningModelIdentity):CurrentRuntimeOriginalSources|null {
+  const inventory=original.inventory?.source,indicators=original.indicators?.source,general=original.commerce?.originals.generalReference;
+  if(!inventory||!indicators||!general||!inventory.forecast.historyVersion||!inventory.forecast.sourceModifiedAt)return null;
+  return {identity,
+    context:{brand:original.identity.brand,className:original.identity.className,year:original.identity.year},
+    snapshot:inventory!.snapshot,catalog:indicators!.catalog,commercial:expandHybridScenarioMetadata(original,original.originals.totals),
+    distribution:expandHybridScenarioMetadata(original,original.originals.commercial),businesses:expandHybridScenarioMetadata(original,original.originals.businesses),
+    historyVersion:inventory!.forecast.historyVersion,sourceModifiedAt:inventory!.forecast.sourceModifiedAt,
+    history:inventory!.history,anchor:inventory!.anchor,generalMonths:general!.months,
+    budget:indicators!.budget,accounting:indicators!.accounting,reference:indicators!.reference};
+}
+type OriginalSourceEntry=Pick<PlanningRuntimeEntry,'session'|'validity'|'direct'>&{binding?:Pick<NonNullable<PlanningRuntimeEntry['binding']>,'identity'>};
+
+/** Shared authorization/acquisition prerequisites; not a second financial comparison. */
+export function currentRuntimeOriginalsReady(entry:OriginalSourceEntry,incoming:CurrentRuntimeOriginalSources,now=Date.now(),reportMismatch?:(fields:readonly string[])=>void):boolean {
   const original=entry.session.original,binding=entry.binding,inventory=original.inventory?.source,indicators=original.indicators?.source;
   const general=original.commerce?.originals.generalReference;
-  if(incoming.identity.model==='hybrid'&&!validAcquisition(incoming.snapshot))return false;
+  if(incoming.identity.model==='hybrid'&&!validAcquisition(incoming.snapshot)){reportMismatch?.(['snapshot.<acquisition-validity>']);return false;}
   if(entry.direct||original.tbx||!usesCurrentPlanningSources(incoming.identity.model)||binding?.identity.model!==incoming.identity.model
     ||binding.identity.permissionScope!==incoming.identity.permissionScope||!inventory||!indicators||!general
     ||!inventory.forecast.historyVersion||!inventory.forecast.sourceModifiedAt
     ||!planningRuntimeValidityCurrent(planningRuntimeValidity(incoming.snapshot,incoming.catalog),now)
-    ||Date.parse(incoming.snapshot.checkedAt)<Date.parse(entry.validity?.snapshotCheckedAt??inventory.snapshot.checkedAt))return false;
-  const previous:CurrentRuntimeOriginalSources={identity:binding.identity,
-    context:{brand:original.identity.brand,className:original.identity.className,year:original.identity.year},
-    snapshot:inventory.snapshot,catalog:indicators.catalog,commercial:expandHybridScenarioMetadata(original,original.originals.totals),
-    distribution:expandHybridScenarioMetadata(original,original.originals.commercial),businesses:expandHybridScenarioMetadata(original,original.originals.businesses),
-    historyVersion:inventory.forecast.historyVersion,sourceModifiedAt:inventory.forecast.sourceModifiedAt,
-    history:inventory.history,anchor:inventory.anchor,generalMonths:general.months,
-    budget:indicators.budget,accounting:indicators.accounting,reference:indicators.reference};
+    ||incoming.identity.model!=='hybrid'&&Date.parse(incoming.snapshot.checkedAt)<Date.parse(entry.validity?.snapshotCheckedAt??inventory.snapshot.checkedAt)){
+    const fields:string[]=[];
+    if(entry.direct||original.tbx||!usesCurrentPlanningSources(incoming.identity.model))fields.push('identity.model');
+    if(binding?.identity.model!==incoming.identity.model)fields.push('identity.model');
+    if(binding?.identity.permissionScope!==incoming.identity.permissionScope)fields.push('identity.permissionScope');
+    if(!inventory)fields.push('inventory.source');if(!indicators)fields.push('indicators.source');if(!general)fields.push('commerce.originals.generalReference');
+    if(!inventory?.forecast.historyVersion)fields.push('historyVersion');if(!inventory?.forecast.sourceModifiedAt)fields.push('sourceModifiedAt');
+    if(!planningRuntimeValidityCurrent(planningRuntimeValidity(incoming.snapshot,incoming.catalog),now))fields.push('snapshot.<lease-validity>','catalog.<lease-validity>');
+    if(incoming.identity.model!=='hybrid'&&inventory&&Date.parse(incoming.snapshot.checkedAt)<Date.parse(entry.validity?.snapshotCheckedAt??inventory.snapshot.checkedAt))fields.push('snapshot.checkedAt');
+    reportMismatch?.(fields);return false;
+  }
+  return true;
+}
+/** Recover a retained Current session only with an exact proof of all consumed original inputs. */
+export function currentRuntimeOriginalsMatch(entry:OriginalSourceEntry,incoming:CurrentRuntimeOriginalSources,now=Date.now(),reportMismatch?:(fields:readonly string[])=>void):boolean {
+  if(!currentRuntimeOriginalsReady(entry,incoming,now,reportMismatch))return false;
+  const previous=runtimeOriginalSources(entry.session.original,entry.binding!.identity)!;
   const left=consumedOriginals(previous),right=consumedOriginals(incoming);
   const equal=financialGraphEqual(left,right);
   if(!equal&&reportMismatch){

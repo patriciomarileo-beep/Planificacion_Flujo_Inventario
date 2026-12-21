@@ -119,7 +119,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   const entry=runtime&&planningRuntimeEntryReadable(heldEntry,runtime.identity,runtime.hybridInventorySources?.authorized()??false)?heldEntry:null;
   const canEdit=!!runtime?.editing&&planningRuntimeEntryCurrent(entry);
   const leaseCurrent=Boolean(planningRuntimeEntryCurrent(entry));
-  const retainedHybrid=runtime?.selectedModel==='hybrid'&&!!entry&&!leaseCurrent;
+  const retainedHybrid=runtime?.selectedModel==='hybrid'&&!!entry&&!entry.saved&&!leaseCurrent;
   const reconstruction = useSegmentPlanningPresentation();
   const { local } = props;
   const prepared = props.preparedBusinessDetails;
@@ -134,7 +134,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   const [showCostDetails, setShowCostDetails] = useState(false);
   const isCollection = Boolean(prepared);
   useEffect(() => { if (isCollection) setShowBusinessDetails(true); }, [isCollection]);
-  const businessDetails = useSalesBusinessDetails(!reconstruction && !prepared && !local && (showBusinessDetails || showMarginDetails || showCostDetails), props.salesSourceResponse, props.salesScenario);
+  const businessDetails = useSalesBusinessDetails(!entry?.saved && !reconstruction && !prepared && !local && (showBusinessDetails || showMarginDetails || showCostDetails), props.salesSourceResponse, props.salesScenario);
   const businessStatus = prepared ?? businessDetails;
   const editedSalesRows = rows.filter(row => !row.readOnly && (monthlySales[`${row.year}-${row.month}`] !== undefined));
   const { sales: adjustedBusinessDetails, margins: marginDetails, costs: costDetails } = planningBusinessBreakdown(businessDetails.rows, businessDetails.costs, {

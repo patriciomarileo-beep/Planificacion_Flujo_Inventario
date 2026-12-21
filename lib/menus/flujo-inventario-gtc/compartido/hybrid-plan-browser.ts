@@ -5,9 +5,10 @@ import type { HybridPreparedPlan, HybridSaveMetadata } from './hybrid-plan-persi
 import type { HybridSaveHeads } from './hybrid-plan-save-transport';
 import type { PlanningScenarioSession } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-session-model';
 import type { PlanningRuntimeValidity } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-runtime-identity';
+import type { HybridOriginalRegistration } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-hybrid-saved-identity';
 export const HYBRID_BROWSER_MEDIA='application/vnd.forus.hybrid-plan+gzip';
 export const HYBRID_BROWSER_PROTOCOL='checkpoint-gzip-v1';
-export interface HybridRecoveryVerdict {general:AnnualInventoryPlan;metadata:HybridSaveMetadata;editable:boolean;sourceState:'same'|'changed'|'unverifiable';reasons:readonly string[];validity:PlanningRuntimeValidity|null;simulated:boolean}
+export interface HybridRecoveryVerdict {general:AnnualInventoryPlan;metadata:HybridSaveMetadata;editable:boolean;sourceState:'same'|'changed'|'unverifiable'|'archived';reasons:readonly string[];validity:PlanningRuntimeValidity|null;simulated:boolean;originals?:HybridOriginalRegistration}
 export interface HybridBrowserRecovery {version:1;plan:HybridPreparedPlan;expected:HybridSaveHeads;recovery:HybridRecoveryVerdict}
 const gzipPair=(compress:boolean)=>(compress?new CompressionStream('gzip'):new DecompressionStream('gzip')) as unknown as ReadableWritablePair<Uint8Array,Uint8Array>;
 const MAX_WIRE=8*1024*1024,MAX_ARCHIVE=192*1024*1024,MAX_PACKET=25*1024*1024;
@@ -39,7 +40,7 @@ export async function decodeHybridBrowserRecovery(response:Response,verified?:Ve
 }
 /** Worker ingress uses the same verified bounded archive, avoiding structured clones of expanded financial graphs. */
 export async function decodeHybridBrowserPacket(packet:HybridBrowserRecovery,verified?:VerifiedHybridBrowserCheckpoint):Promise<{packet:HybridBrowserRecovery;checkpoint:PlanningScenarioSession}>{
- if(packet.version!==1||!packet.plan?.tables?.general?.length||!packet.recovery||typeof packet.recovery.editable!=='boolean'||!['same','changed','unverifiable'].includes(packet.recovery.sourceState)||!Array.isArray(packet.recovery.reasons))throw Error('Falta el estado verificado de la planificación.');
+ if(packet.version!==1||!packet.plan?.tables?.general?.length||!packet.recovery||typeof packet.recovery.editable!=='boolean'||!['same','changed','unverifiable','archived'].includes(packet.recovery.sourceState)||!Array.isArray(packet.recovery.reasons))throw Error('Falta el estado verificado de la planificación.');
  const manifest=JSON.parse(packet.plan.tables.general[0].DETALLE_JSON).hybrid.manifest;
  if(Object.keys(packet.plan.tables).sort().join()!=='gender,general,type'||manifest.save.id!==packet.recovery.metadata.id||manifest.save.identity.model!=='hybrid'||manifest.save.identity.permissionScope!==packet.recovery.metadata.identity.permissionScope)throw Error('Los niveles o permisos del guardado no coinciden.');
  const groups=new Map<string,Set<number>>();

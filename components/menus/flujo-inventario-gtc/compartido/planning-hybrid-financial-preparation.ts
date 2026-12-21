@@ -1,3 +1,5 @@
+import { hybridInventoryStockCalendar, hybridInventoryCalendarActive } from './planning-hybrid-financial-calendar';
+import type { JointReplenishment } from './intermediate-replenishment';
 import { selectV2CommercialMonths } from '../../../../lib/menus/flujo-inventario-gtc/compartido/flujo-inventario-sales-v2';
 import { hasPublishedReceiptZero } from './original-receipt-evidence';
 import { inventoryMoney, inventoryUnits, quantizeInventorySource } from './inventory-distribution-money';
@@ -72,7 +74,7 @@ const metric = (value: unknown, origin: Origin, provenance: string, partial = fa
 
 /** Availability and an unpublished anchor proposal only. No source queries, edits, allocation or indicator calculation. */
 export function prepareHybridFinancialAvailability(original: FrozenPlanningScenario, source: ScenarioInventorySource,
-  scopes: readonly ScenarioInventoryScope[], general: readonly ScenarioMonth[]): HybridFinancialPreparation | null {
+  scopes: readonly ScenarioInventoryScope[], general: readonly ScenarioMonth[],distribution?:JointReplenishment): HybridFinancialPreparation | null {
   const snapshot = source.snapshot, receipts = snapshot.hybridReceipts, stocks = snapshot.hybridStocks;
   if (!receipts || !stocks) return null;
   const context = original.identity, identity = receipts.source.identity;
@@ -132,7 +134,7 @@ export function prepareHybridFinancialAvailability(original: FrozenPlanningScena
   const effectiveGeneralAnchorMonth = last(general.filter(p => p.readOnly && row(p.month)
     && stockEvidence(row(p.month)) && finite(p.closing) && ledger(p.closing) === ledger(row(p.month)!.closing)).map(p => p.month));
   const historicalMonths = new Set(snapshot.study.input.months.map(p => p.month));
-  const sourceStock = new Map(stocks.decisions.map(p => [JSON.stringify([p.year, p.month, p.groupId]), p]));
+  const sourceStock = hybridInventoryStockCalendar(snapshot)??new Map(stocks.decisions.map(p => [JSON.stringify([p.year, p.month, p.groupId]), p]));
   const sourceReceipts = new Map(receipts.decisions.map(p => [p.month, p]));
   const availableScopes = scopes.map((scope): HybridFinancialScopeAvailability => {
     const generalScope = scope.scope.kind === 'general';
@@ -148,12 +150,13 @@ export function prepareHybridFinancialAvailability(original: FrozenPlanningScena
       const completeStock = members.length > 0 && direct.every(p => p?.direct !== null && p?.direct !== undefined);
       const priorYear = month === 1 ? context.year - 1 : context.year, priorMonth = month === 1 ? monthRange.length : month - 1;
       const directOpening = members.length > 0 && members.every(g => sourceStock.get(JSON.stringify([priorYear, priorMonth, g.id]))?.direct != null);
-      const receipt = sourceReceipts.get(month), completeReceipts = receipt?.accepted && members.length > 0
-        && members.every(g => Object.hasOwn(receipt.direct, g.id));
+      const receipt = sourceReceipts.get(month),frameReceipts=distribution?.months.find(p=>p.month===month)?.rows;
+      const completeReceipts = members.length>0&&(receipt?.accepted&&members.every(g=>Object.hasOwn(receipt.direct,g.id))
+        ||distribution?.independentInventory&&members.every(g=>frameReceipts?.some(r=>r.id===g.id&&r.receiptOrigin==='direct-conditioned')));
       const sum = (values: string[]) => Number(inventoryMoney(values.reduce((n, v) => n + inventoryUnits(v, 9), 0n), 9));
       const historicalReceipts = generalScope ? metric(receiptEvidence(actual) ? actual!.receipts : null, 'observed',
         'CTO_ACUM_INGRESO original; evidencia independiente de stock y del horizonte futuro.')
-        : metric(historicalMonths.has(month) ? effective?.receipts : null, completeReceipts ? 'direct-conditioned' : 'reconstructed',
+        : metric(historicalMonths.has(month)||completeReceipts ? effective?.receipts : null, completeReceipts ? 'direct-conditioned' : 'reconstructed',
           effective?.provenance ?? 'Sin respaldo histórico compatible.', effective?.originalCells?.receipts?.availability === 'partial');
       const directStock = generalScope ? metric(stockEvidence(actual) ? actual!.closing : null, 'observed', proposedGeneralAnchor?.provenance ?? 'Saldo publicado no verificable.')
         : metric(completeStock ? sum(direct.map(p => p!.direct!)) : null, 'direct-conditioned',
@@ -184,9 +187,9 @@ export function prepareHybridFinancialAvailability(original: FrozenPlanningScena
           state: !finite(own?.sales) || !finite(own?.cost) ? 'absent' as const : own?.partial ? 'partial' as const : 'available' as const,
           provenance: generalScope ? decision.provenance : own?.provenance ?? 'Sin pareja comercial compatible.' },
         historicalReceipts, directStock,
-        effectiveOpening: metric(effective?.opening, historicalMonths.has(month) ? generalScope ? 'observed' : directOpening ? 'direct-conditioned' : 'reconstructed' : 'projected', effective?.provenance ?? 'Sin apertura compatible.', Boolean(effective?.partial)),
-        effectiveReceipts: metric(effective?.receipts, historicalMonths.has(month) ? historicalReceipts.origin : 'estimated', effective?.provenance ?? 'Sin ingreso compatible.', Boolean(effective?.partial)),
-        effectiveClosing: metric(effective?.closing, historicalMonths.has(month) ? generalScope ? 'observed' : completeStock ? 'direct-conditioned' : 'reconstructed' : 'projected', effective?.provenance ?? 'Sin cierre compatible.', Boolean(effective?.partial)),
+        effectiveOpening: metric(effective?.opening, historicalMonths.has(month)||!generalScope&&hybridInventoryCalendarActive(snapshot)&&directOpening ? generalScope ? 'observed' : directOpening ? 'direct-conditioned' : 'reconstructed' : 'projected', effective?.provenance ?? 'Sin apertura compatible.', Boolean(effective?.partial)),
+        effectiveReceipts: metric(effective?.receipts, historicalMonths.has(month)||completeReceipts ? historicalReceipts.origin : 'estimated', effective?.provenance ?? 'Sin ingreso compatible.', Boolean(effective?.partial)),
+        effectiveClosing: metric(effective?.closing, historicalMonths.has(month)||!generalScope&&hybridInventoryCalendarActive(snapshot)&&completeStock ? generalScope ? 'observed' : completeStock ? 'direct-conditioned' : 'reconstructed' : 'projected', effective?.provenance ?? 'Sin cierre compatible.', Boolean(effective?.partial)),
       };
     });
     return { id: scope.id, scope: structuredClone(scope.scope), months,

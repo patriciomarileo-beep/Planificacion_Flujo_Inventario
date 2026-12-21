@@ -1,5 +1,12 @@
-import { createHash } from 'node:crypto';
-import { accessScope, canAccessBrand } from '../../../compartido/company-policy';
+import { createHash, randomUUID } from 'node:crypto';
+import { createPlanningScenarioSession, createPlanningScenarioSessionRegistry, planningSessionOriginalIntact } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-session';
+import { assertRecoveredPlanningSession } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-recovery';
+import type { PlanningScenarioSession } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-session-model';
+import type { ScenarioPlanningPolicies } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-policies';
+import { hybridBoundOriginal, hybridComparableOriginalContent } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-hybrid-saved-identity';
+import { scenarioCanonical } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-model';
+import type { HybridOriginalRegistration } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-hybrid-saved-identity';
+import { accessScope, canAccessBrand, canEditCompanyData } from '../../../compartido/company-policy';
 import { parseAnnualPlanFilters } from '../../flujo-inventario/compartido/inventory-annual-plan';
 import { provisionalSalesBase } from '../../flujo-inventario/compartido/inventory-budget';
 import { defaultToolboxSalesScenario, previousMonthBoundary, toolboxScenarioSales, toolboxScenarioCosts, toolboxScenarioMargins } from './flujo-inventario-sales';
@@ -143,4 +150,65 @@ export function createHybridTrustedOriginalResolver(options: {
     saveAssert(planningRuntimeValidityCurrent(validity, now()), 409, 'trusted-expired', 'Los originales vencieron durante la preparación.');
     return { session: withHybridRoyaltyCheckpoint(prepared.session, captureHybridRoyalty(prepared.session, royalty)), validity, policies: EXPERIMENTAL_PLANNING_POLICIES };
   }
+}
+
+/** One retained original, matching the existing resolver's capacity. No database or new cache layer.
+ * A restart/replacement makes its reference unavailable; save never substitutes newer sources. */
+export function createHybridSessionOriginalRegistry(options:{
+  original(context:AnnualPlanFilters,scope:string,user?:CompanyUser,request?:Request):Promise<CurrentHybridRecoverySources|null>;
+  now?:()=>number;
+}) {
+  const now=options.now??Date.now,contextKey=(c:AnnualPlanFilters)=>JSON.stringify([c.brand,c.className,c.year]);
+  let held:{owner:string;scope:string;context:string;value:CurrentHybridRecoverySources;descriptor:HybridOriginalRegistration;registry:ReturnType<typeof createPlanningScenarioSessionRegistry>}|undefined;
+  let pending:{key:string;task:Promise<HybridOriginalRegistration>}|undefined;
+  const authorize=(context:AnnualPlanFilters,scope:string,user?:CompanyUser)=>saveAssert(user&&canEditCompanyData(user)&&canAccessBrand(user,context.brand)
+    &&sha(accessScope(user))===scope,403,'session-original-permissions','No hay permisos actuales para los originales de esta sesion.');
+  const retain=(context:AnnualPlanFilters,scope:string,user:CompanyUser,value:CurrentHybridRecoverySources)=>{
+    saveAssert(planningSessionOriginalIntact(value.session)&&value.session.applied.version===0&&!value.session.draft
+      &&value.session.original.inventory?.source.hybridFinancialPreparation?.identity.permissionScope===scope
+      &&value.session.original.identity.brand===context.brand&&value.session.original.identity.className===context.className&&value.session.original.identity.year===context.year,
+      409,'session-original-unavailable','Los originales archivados no conservan su contexto e integridad.');
+    const actual=sha(scenarioCanonical(hybridComparableOriginalContent(hybridBoundOriginal(value.session.original))));
+    const registry=createPlanningScenarioSessionRegistry(),registered=registry.register(value.session);
+    saveAssert(registered.ok,409,'session-original-registration','No se pudieron registrar los originales confiables.');
+    const descriptor:HybridOriginalRegistration=Object.freeze({token:randomUUID(),fingerprint:actual,
+      capturedAt:value.session.original.inventory!.source.snapshot.fetchedAt,registeredAt:new Date(now()).toISOString(),revisions:value.session.sources.revisions,...(value.session.hybridRoyalty?{royalty:value.session.hybridRoyalty}:{})});
+    held={owner:user.email,scope,context:contextKey(context),value,descriptor,registry};return descriptor;
+  };
+  return {
+    registerRecovered(context:AnnualPlanFilters,scope:string,user:CompanyUser,saved:PlanningScenarioSession,policies:ScenarioPlanningPolicies){
+      authorize(context,scope,user);
+      saveAssert(!pending,429,'session-original-busy','Ya se estan registrando otros originales.');
+      // Only an archive verified in this server process can supply trusted originals.
+      assertRecoveredPlanningSession(saved,saved.original,saved.sources,policies);
+      const session=withHybridRoyaltyCheckpoint(createPlanningScenarioSession(saved.original,saved.sources,saved.domain,true),saved.hybridRoyalty);
+      saveAssert(session.key===saved.key,409,'session-original-mismatch','La identidad archivada no coincide con sus originales.');
+      const original={session,policies,validity:planningRuntimeValidity(saved.original.inventory!.source.snapshot,saved.original.indicators!.source.catalog)};
+      return {registration:retain(context,scope,user,original),original};
+    },
+    async register(context:AnnualPlanFilters,scope:string,user:CompanyUser,fingerprint:string,request:Request):Promise<HybridOriginalRegistration>{
+      authorize(context,scope,user);saveAssert(/^[a-f0-9]{64}$/.test(fingerprint),400,'session-original-fingerprint','Falta la huella financiera de la sesion.');
+      const key=JSON.stringify([contextKey(context),scope,user.email,fingerprint]);
+      if(held&&held.owner===user.email&&held.scope===scope&&held.context===contextKey(context)&&held.descriptor.fingerprint===fingerprint)return held.descriptor;
+      if(pending){saveAssert(pending.key===key,429,'session-original-busy','Ya se estan registrando otros originales.');return pending.task;}
+      const task=(async()=>{
+        const value=await options.original(context,scope,user,request);
+        saveAssert(value&&planningSessionOriginalIntact(value.session)&&value.session.applied.version===0&&!value.session.draft
+          &&value.session.original.inventory?.source.hybridFinancialPreparation?.identity.permissionScope===scope
+          &&value.session.original.identity.brand===context.brand&&value.session.original.identity.className===context.className&&value.session.original.identity.year===context.year
+          &&planningRuntimeValidityCurrent(value.validity,now()),409,'session-original-unavailable','No hay originales vigentes y confiables para registrar esta sesion. Se conserva el aplicado.');
+        const actual=sha(scenarioCanonical(hybridComparableOriginalContent(hybridBoundOriginal(value.session.original))));
+        saveAssert(actual===fingerprint,409,'session-original-mismatch','El original de la sesion no coincide con el corte verificado al registrarlo. Se conserva el aplicado; no se sustituyeron sus fuentes.');
+        return retain(context,scope,user,value);
+      })();
+      const flight=pending={key,task};try{return await task;}finally{if(pending===flight)pending=undefined;}
+    },
+    async resolve(context:AnnualPlanFilters,scope:string,user?:CompanyUser,request?:Request):Promise<CurrentHybridRecoverySources>{
+      authorize(context,scope,user);const token=request?.headers.get('x-hybrid-original-session');
+      saveAssert(held&&token===held.descriptor.token&&held.owner===user!.email&&held.scope===scope&&held.context===contextKey(context)
+        &&held.registry.get(held.value.session.key)===held.value.session&&planningSessionOriginalIntact(held.value.session),
+        409,'session-original-unavailable','Los originales confiables de esta sesion no estan disponibles en este proceso (reinicio o sustitucion del registro). Se conserva el aplicado; no se consultaron fuentes nuevas para reemplazarlos.');
+      return held.value;
+    },
+  };
 }

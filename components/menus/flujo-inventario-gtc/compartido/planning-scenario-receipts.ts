@@ -1,3 +1,4 @@
+import { hybridDirectReceiptProtected } from './planning-hybrid-financial-calendar';
 import { calculatePlanningReceiptsFromFinancialDays, calculatePlanningFinancialDays } from '../../flujo-inventario/compartido/planning-financial-days';
 import { inventoryUnits, inventoryMoney, quantizeInventorySource } from './inventory-distribution-money';
 import { reconcileBusinessAmount, BUSINESS_QUANTUM_MMCLP } from './intermediate-business-reconciliation';
@@ -69,7 +70,7 @@ function inverse(s: PlanningScenario, scope: ScenarioScope, month: number, raw: 
     closing: p.closing,
     // DF uses its original published historical costs, not a re-quantized stock reconstruction.
     // The denominator/cohort proof below must still match the current indicator exactly.
-    cost: scope.kind!=='general'&&p.month<=9?p.originalCells?.cost?.value??null:p.cost, readOnly: p.month <= 10 }));
+    cost: scope.kind!=='general'&&(s.inventory!.originals.distribution.independentInventory?s.inventory!.source.snapshot.study.input.months.some(m=>m.month===p.month):p.month<=9)?p.originalCells?.cost?.value??null:p.cost, readOnly: s.inventory!.originals.distribution.independentInventory?!s.months.find(m=>m.month===p.month)?.editable:p.month <= 10 }));
   scenarioAssert(typeof raw==='string'&&/^\d+(?:\.\d{1,17})?$/.test(raw)&&Number.isFinite(Number(raw))&&Number(raw)<=Number.MAX_SAFE_INTEGER,
     'financial-days-target','Objetivo DF finito no negativo requerido.');
   const target = Number(raw), result = calculatePlanningReceiptsFromFinancialDays(rows, 2026, month, target);
@@ -88,7 +89,7 @@ function inverse(s: PlanningScenario, scope: ScenarioScope, month: number, raw: 
 }
 /** Uses the same transaction and financial chain. No effective inventories are stored independently. */
 export function applyScenarioReceiptOperation(s: PlanningScenario, action: ScenarioReceiptAction, operationId: string): ScenarioAffected[] {
-  scenarioAssert(Number.isInteger(action.month) && [11, 12].includes(action.month)
+  scenarioAssert(Number.isInteger(action.month) && (s.inventory?.originals.distribution.independentInventory||[11,12].includes(action.month))
     && s.months.find(m => m.month === action.month)?.editable, 'historical', 'Octubre e históricos protegidos.');
   scenarioAssert(s.inventory && s.commerce, 'inventory-source', 'Preparar los originales y su inventario compatible.');
   // Replay may have previous commercial changes. A stable fingerprint makes this a no-op in normal calls.
@@ -96,6 +97,7 @@ export function applyScenarioReceiptOperation(s: PlanningScenario, action: Scena
   const plan = currentPlan(s), month = action.month;
   const scope: ScenarioScope = action.kind === 'set-receipt-budget' ? { kind: 'general' } : action.scope;
   assertScope(s, scope);
+  scenarioAssert(action.kind==='protect-receipts'||!hybridDirectReceiptProtected(s,scope,month),'inventory-direct-protected','Recepción directa protegida; no se sustituye por una asignación manual.');
   if (action.kind === 'protect-receipts') {
     scenarioAssert(typeof action.value === 'boolean', 'receipt-protection', 'Protección explícita requerida.');
     const held = scope.kind === 'general' ? scenarioReceiptBudget(s, month)
