@@ -102,6 +102,28 @@ test('a TBX SDK metadata failure performs one HTTP attempt', { timeout: 2000 }, 
   assert.equal(requests[0].method ?? 'GET', 'GET');
 });
 
+test('save uses compact insert metadata and follows the same job until its receipt', async t => {
+  let running=true;
+  const requests=setup(t, options => ({status:200,body:options.method==='POST'
+    ? {jobReference:job.jobReference,configuration:{...job.configuration,labels:job.labels},status:{state:'RUNNING'}}
+    : running?{jobReference:job.jobReference,jobComplete:false}
+    : {jobReference:job.jobReference,jobComplete:true,schema:{fields:[{name:'id',type:'STRING'}]},rows:[{f:[{v:'confirmed'}]}]}}));
+  const client=createHybridBigQueryStorageClient({gate,projectId});
+  const [created]=await client.createJob(job);
+  assert.equal(created.canWait,true);
+  const [metadata]=await created.getMetadata();
+  assert.equal(metadata.status.state,'RUNNING');
+  assert.equal(requests.length,1);
+  assert.match(requests[0].qs.fields,/query\(query\)/);
+  assert(!requests[0].qs.fields.includes('queryParameters'));
+  const [pending,,done]=await created.getQueryResults({autoPaginate:false,maxResults:2});
+  assert.equal(done,false);assert.equal(pending.length,0);running=false;
+  const [rows,,complete]=await created.getQueryResults({autoPaginate:false,maxResults:2});
+  assert.equal(complete,true);assert.equal(rows[0].id,'confirmed');
+  assert.equal(requests.length,3);assert.equal(requests.filter(r=>r.method==='POST').length,1);
+  for(const r of requests.slice(1))assert.match(r.uri,new RegExp('/queries/'+id));
+});
+
 test('failed save keeps its job ID, submits once and can look up that same job', { timeout: 2000 }, async t => {
   const requests = setup(t, options => options.method === 'POST' ? { status: 503 } : {
     status: 200, body: { jobReference: job.jobReference, configuration: { labels: job.labels }, status: { state: 'DONE' } },

@@ -1,5 +1,5 @@
 import { scenarioAssert, freezeScenario } from './planning-scenario-model';
-import { financialGraphEqual } from './planning-scenario-financial-integrity';
+import { deeplyImmutableFinancialData, financialGraphEqual } from './planning-scenario-financial-integrity';
 import type { FrozenPlanningScenario,PlanningScenario,ScenarioAction } from './planning-scenario-model';
 const recoveryWorkingCopies=new WeakSet<object>();
 const verifiedSources=new WeakSet<object>();
@@ -7,26 +7,10 @@ const verifiedSources=new WeakSet<object>();
 export function registerVerifiedHybridRecoverySource(s:FrozenPlanningScenario){if(s.inventory?.source.hybridFinancialPreparation?.identity.model==='hybrid'&&Object.isFrozen(s.inventory.source))verifiedSources.add(s.inventory.source);}
 export const hasVerifiedHybridRecoverySource=(s:FrozenPlanningScenario)=>!!s.inventory&&verifiedSources.has(s.inventory.source);
 export const isHybridRecoveryWorkingCopy=(s:object)=>recoveryWorkingCopies.has(s);
-const immutableHybridGraphs=new WeakSet<object>();
-function immutableHybridGraph(value:unknown):boolean {
-  const visited=new WeakSet<object>(),proven:object[]=[];
-  const check=(v:unknown):boolean=>{
-    if(v===null||typeof v!=='object')return typeof v!=='function';
-    if(immutableHybridGraphs.has(v)||visited.has(v))return true;
-    if(!Object.isFrozen(v)||![Object.prototype,Array.prototype,null].includes(Object.getPrototypeOf(v)))return false;
-    visited.add(v);
-    const valid=Reflect.ownKeys(v).every(key=>{
-      const d=Object.getOwnPropertyDescriptor(v,key)!;
-      return typeof key==='string'&&'value'in d&&check(d.value);
-    });
-    if(valid)proven.push(v);return valid;
-  };
-  const valid=check(value);if(valid)proven.forEach(v=>immutableHybridGraphs.add(v));return valid;
-}
 /** A private reducer workspace is backed by an immutable source, not by a JSON flag. */
 export const canShareHybridFinancialData=(s:FrozenPlanningScenario)=>!s.tbx
   &&s.inventory?.source.hybridFinancialPreparation?.identity.model==='hybrid'
-  &&(recoveryWorkingCopies.has(s)||immutableHybridGraph(s));
+  &&(recoveryWorkingCopies.has(s)||deeplyImmutableFinancialData(s,true));
 /** Plain-data clone for an already verified recovery graph. Primitive strings stay shared;
  * structuredClone copies large repeated provenance strings through its serialization buffer.
  */

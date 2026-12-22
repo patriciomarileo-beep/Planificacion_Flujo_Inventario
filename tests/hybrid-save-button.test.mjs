@@ -18,18 +18,22 @@ const months = Array.from({ length: 12 }, (_, i) => ({ year: 2026, month: i + 1,
 const metadata = { id: oldId, updatedAt: '2026-12-16T18:50:36.000Z', updatedBy: 'previous-synthetic@forus.cl', identity: { model: 'hybrid', permissionScope: 'synthetic' } };
 const heads = () => Object.fromEntries(Object.entries(counts).map(([level, count]) => [level, { id: oldId, updatedAt: metadata.updatedAt, count, contentHash: 'a'.repeat(64) }]));
 const general = (id = oldId, updatedBy = metadata.updatedBy) => ({ ...context, id, updatedBy, updatedAt: metadata.updatedAt, months });
-function controller({ failure = false, wait } = {}) {
+async function controller({ failure = false, wait } = {}) {
   const clock = Date.now(), expiry = new Date(clock + 3600000).toISOString(), applied = { version: 1, publicationId: 'synthetic-applied-1', publicationDomain: 'financial-memory' };
   const scopes = [{ kind: 'general' }, ...['A', 'B'].map(gender => ({ kind: 'gender', gender })),
     ...Array.from({ length: 21 }, (_, i) => ({ kind: 'type', gender: i < 10 ? 'A' : 'B', type: 'SYNTHETIC-' + i }))];
   const entry = { binding: { identity: { model: 'hybrid', permissionScope: 'synthetic' } },
     validity: { snapshotCheckedAt: new Date(clock - 1000).toISOString(), snapshotExpiresAt: expiry, catalogExpiresAt: expiry },
-    hybridRoyalty: { syntheticArchiveAuthority: true }, session: { draft: null, applied, original: { identity: context, inventory: { originals: { scopes: scopes.map(scope => ({ scope })) } }, indicators: {} } } };
+    session: { key: 'synthetic-session', hybridRoyalty: { syntheticArchiveAuthority: true }, draft: null, applied,
+      original: { identity: context, commerce: { originals: { generalReference: {} } }, indicators: { source: {} },
+        inventory: { source: { snapshot: { sources: {} } }, originals: { scopes: scopes.map(scope => ({ scope })) } } } } };
   const calls = []; let pending = false, archives = 0;
   const bytes = new Uint8Array([1, 2, 3]);
   const editor = { snapshot: () => ({ pending }), async archive(version) { archives++; return { version, digest: 'synthetic-digest', bytes }; } };
   const registry = { contextKey: () => 'pilot', existingEditor: () => editor, editor: () => editor };
   const client = createHybridPlanClient(registry, async (url, init = {}) => {
+    if (url.includes('intent=originals')) return Response.json({ token: crypto.randomUUID(),
+      fingerprint: init.headers['X-Hybrid-Original-Fingerprint'], capturedAt: metadata.updatedAt, registeredAt: metadata.updatedAt });
     calls.push({ url, init });
     if (init.method !== 'POST') return Response.json({ exists: true, metadata, expected: heads(), counts, plan: general(), simulated: true });
     await wait?.();
@@ -37,12 +41,14 @@ function controller({ failure = false, wait } = {}) {
     const id = init.headers['Idempotency-Key'];
     return Response.json({ id, counts, plan: general(id, 'current-synthetic@forus.cl'), simulated: true });
   });
+  await client.registerOriginal(entry);
+  assert(client.originalState(entry).descriptor, client.originalState(entry).error);
   return { client, entry, applied, calls, bytes, setPending: value => { pending = value; }, archives: () => archives };
 }
 test.afterEach(() => assert.equal(forbiddenCalls(), 0));
 
 test('GUARDAR inspects only on click, cancel never writes, and confirmation sends the complete applied archive once', async () => {
-  const c = controller(); assert.equal(c.calls.length, 0);
+  const c = await controller(); assert.equal(c.calls.length, 0);
   await c.client.save(c.entry);
   assert.equal(c.calls.length, 1); assert.equal(c.archives(), 0);
   assert.equal(c.client.state('pilot').replacement.id, oldId);
@@ -60,7 +66,7 @@ test('GUARDAR inspects only on click, cancel never writes, and confirmation send
 
 test('drafts and unapplied cell changes block inspection, serialization and POST without losing the applied state', async () => {
   for (const draft of [false, true]) {
-    const c = controller(); c.setPending(!draft); if (draft) c.entry.session.draft = { synthetic: true };
+    const c = await controller(); c.setPending(!draft); if (draft) c.entry.session.draft = { synthetic: true };
     await c.client.save(c.entry);
     assert.match(c.client.state('pilot').error, /Aplica o descarta/);
     assert.equal(c.calls.length, 0); assert.equal(c.archives(), 0); assert.equal(c.entry.session.applied, c.applied);
@@ -68,7 +74,7 @@ test('drafts and unapplied cell changes block inspection, serialization and POST
 });
 
 test('failed replacement keeps the applied scenario and the previous save author/date', async () => {
-  const c = controller({ failure: true }), before = JSON.stringify(c.entry.session);
+  const c = await controller({ failure: true }), before = JSON.stringify(c.entry.session);
   await c.client.save(c.entry); await c.client.confirm('pilot');
   assert.match(c.client.state('pilot').error, /concurrent replacement/);
   assert.equal(JSON.stringify(c.entry.session), before);
@@ -79,7 +85,7 @@ test('failed replacement keeps the applied scenario and the previous save author
 });
 
 test('a newer applied scenario after inspection requires fresh confirmation and performs no POST', async () => {
-  const c = controller(); await c.client.save(c.entry);
+  const c = await controller(); await c.client.save(c.entry);
   const newer = { ...c.applied, version: 2, publicationId: 'synthetic-applied-2' }; c.entry.session.applied = newer;
   await c.client.confirm('pilot');
   assert.match(c.client.state('pilot').error, /aplicado cambi/);
@@ -89,7 +95,7 @@ test('a newer applied scenario after inspection requires fresh confirmation and 
 
 test('saving, pending, unsaved and recovering statuses reflect the actual controller state', async () => {
   let release, entered; const blocked = new Promise(resolve => { release = resolve; }), posted = new Promise(resolve => { entered = resolve; });
-  const c = controller({ wait: () => { entered(); return blocked; } });
+  const c = await controller({ wait: () => { entered(); return blocked; } });
   assert.match(hybridPlanActivity(c.client.state('pilot'), c.applied, true), /pendientes de aplicar/);
   assert.match(hybridPlanActivity(c.client.state('pilot'), c.applied, false), /aplicados sin guardar/);
   await c.client.save(c.entry); const saving = c.client.confirm('pilot'); await posted;
@@ -105,7 +111,7 @@ test('the server rejects mixed or partial expected IDs before archive decoding o
   const handler = createHybridSaveHandler({ mode: 'local-simulation', origin: 'http://localhost:3000',
     maximumBytesBilled: '536870912', projectId: 'forus-analitica-test-datalake', now: Date.now,
     authorize: async () => ({ user: { email: 'synthetic@forus.cl', role: 'PLANIFICADOR FINANCIERO', allowedBrands: ['ROCKFORD'] }, permissionScope: 'synthetic', status: 200 }),
-    original: async () => { originals++; throw Error('No financial source may be loaded for these packets'); },
+    original: async () => { originals++; return { session: {} }; }, // Already registered, no sources or storage.
     backend: { kind: 'local-simulation', lookup: async () => { lookups++; return { pending: true, fingerprint: 'a'.repeat(64) }; },
       submit: async () => { submits++; throw Error('Forbidden'); }, snapshot: async () => { throw Error('Forbidden'); } } });
   const request = expected => new Request('http://localhost:3000/save?' + new URLSearchParams(context), { method: 'POST', body: 'invalid archive',
@@ -115,9 +121,9 @@ test('the server rejects mixed or partial expected IDs before archive decoding o
     const response = await handler(request(expected)); assert.equal(response.status, 409);
     assert.equal((await response.json()).code, 'existing-plan-conflict');
   }
-  assert.equal(lookups, 0);
+  assert.equal(lookups, 0); assert.equal(originals, 0);
   const acceptedHead = await handler(request(heads())); assert.equal(acceptedHead.status, 415);
-  assert.equal(lookups, 1); assert.equal(originals, 0); assert.equal(submits, 0);
+  assert.equal(lookups, 1); assert.equal(originals, 1); assert.equal(submits, 0);
 });
 
 test('real writes require the approved context and limits but no configured save ID', () => {

@@ -1,11 +1,11 @@
-import { hybridStorageRowSql } from './hybrid-plan-storage-identity';
-import { HYBRID_PLAN_TABLES } from './hybrid-plan-persistence';
+import { brotliCompressSync, constants } from 'node:zlib';
+import { hybridStorageRowSql, hybridStorageColumns, HYBRID_STORAGE_LEVELS as LEVELS } from './hybrid-plan-storage-identity';
+import { HYBRID_PLAN_LIMITS, HYBRID_PLAN_TABLES } from './hybrid-plan-persistence';
 import { ANNUAL_PLAN_NUMBERS } from '../../flujo-inventario/compartido/inventory-annual-plan-store';
 import { HYBRID_SAVE_LIMITS, saveAssert, saveDigest } from './hybrid-plan-save-transport';
 import type { HybridPreparedPlan, HybridPlanDetailV1, HybridMonthlyRecord } from './hybrid-plan-persistence';
 import type { HybridSaveHeads, HybridSaveLevel } from './hybrid-plan-save-transport';
 
-const LEVELS = ['general', 'gender', 'type'] as const;
 const CHUNK_BYTES = 1024 * 1024;
 const NUMBERS = [...new Set([...Object.values(ANNUAL_PLAN_NUMBERS), 'ROYALTY'] as const)];
 const TEXT_PATHS = ['sourceLabel', 'salesOrigin', 'costOrigin', 'marginOrigin', 'receiptsOrigin',
@@ -65,86 +65,98 @@ export function expandCompactHybridPlan(compact: CompactHybridPlan): HybridPrepa
   return tables;
 }
 const WHERE = 'ANIO = @year AND MARCA = @brand AND CLASE = @className';
-const columns = (level: HybridSaveLevel) => ['ANIO', 'MES', 'MARCA', 'CLASE', ...NUMBERS, 'DETALLE_JSON',
-  'ID_GUARDADO', 'ACTUALIZADO_EN', 'ACTUALIZADO_POR', ...(level !== 'general' ? ['GENERO'] : []), ...(level === 'type' ? ['TIPO'] : [])];
 function transactionSql() {
   const restored = `JSON_SET(PARSE_JSON(JSON_QUERY(j, '$.detail')), '$.hybrid.manifest', PARSE_JSON(@manifest), `
     + TEXT_PATHS.map((path, i) => `'$.${path}', JSON_VALUE_ARRAY(@texts)[OFFSET(CAST(JSON_VALUE(j, '$.texts[${i}]') AS INT64))]`).join(', ') + ')';
-  const prepared = `CREATE TEMP TABLE hybrid_staged AS
-SELECT JSON_VALUE(j, '$.level') AS level, @year AS ANIO, CAST(JSON_VALUE(j, '$.month') AS INT64) AS MES,
-@brand AS MARCA, @className AS CLASE, JSON_VALUE(j, '$.gender') AS GENERO, JSON_VALUE(j, '$.type') AS TIPO,
-${NUMBERS.map((c, i) => `CAST(JSON_VALUE(j, '$.numbers[${i}]') AS FLOAT64) AS ${c}`).join(',\n')},
-TO_JSON_STRING(CASE WHEN JSON_VALUE(j, '$.level') = 'general'
-AND CAST(JSON_VALUE(j, '$.month') AS INT64) <= CAST(JSON_VALUE(@manifest, '$.archive.chunks') AS INT64)
-THEN JSON_SET(${restored}, '$.hybrid.chunk', JSON_OBJECT('index', CAST(JSON_VALUE(j, '$.month') AS INT64) - 1,
-'data', TO_BASE64(SUBSTR(@archive, (CAST(JSON_VALUE(j, '$.month') AS INT64) - 1) * ${CHUNK_BYTES} + 1, ${CHUNK_BYTES}))))
-ELSE ${restored} END) AS DETALLE_JSON,
-@saveId AS ID_GUARDADO, TIMESTAMP(@savedAt) AS ACTUALIZADO_EN, @author AS ACTUALIZADO_POR
-FROM UNNEST(JSON_QUERY_ARRAY(@rows)) AS j;`;
-  const same = LEVELS.map(level => {
-    const cols = columns(level).join(', '), table = '`' + HYBRID_PLAN_TABLES[level] + '`';
-    return `(NOT EXISTS(SELECT ${cols} FROM ${table} WHERE ${WHERE} EXCEPT DISTINCT SELECT ${cols} FROM hybrid_staged WHERE level='${level}')
-AND NOT EXISTS(SELECT ${cols} FROM hybrid_staged WHERE level='${level}' EXCEPT DISTINCT SELECT ${cols} FROM ${table} WHERE ${WHERE})
-AND (SELECT COUNT(*) FROM ${table} WHERE ${WHERE}) = (SELECT COUNT(*) FROM hybrid_staged WHERE level='${level}'))`;
-  }).join(' AND\n');
-  const cas = LEVELS.map(level => {
-    const table = '`' + HYBRID_PLAN_TABLES[level] + '`';
-    const digest = `(SELECT LOWER(TO_HEX(SHA256(IFNULL(STRING_AGG(row_hash, '\\n' ORDER BY row_hash), ''))))
-FROM (SELECT LOWER(TO_HEX(SHA256(${hybridStorageRowSql(level)}))) AS row_hash FROM ${table} AS t WHERE ${WHERE}))`;
-    return `ASSERT (SELECT IF(JSON_VALUE(@heads, '$.${level}.id') IS NULL, COUNT(*) = 0,
-COUNT(*) = CAST(JSON_VALUE(@heads, '$.${level}.count') AS INT64)
-AND COUNTIF(ID_GUARDADO = JSON_VALUE(@heads, '$.${level}.id')
-AND ACTUALIZADO_EN = TIMESTAMP(JSON_VALUE(@heads, '$.${level}.updatedAt'))) = COUNT(*))
-FROM ${table} WHERE ${WHERE}) AS 'HYBRID_SAVE_CONFLICT';
-ASSERT JSON_VALUE(@heads, '$.${level}.id') IS NULL OR ${digest} = JSON_VALUE(@heads, '$.${level}.contentHash') AS 'HYBRID_SAVE_CONTENT_CONFLICT';`;
-  }).join('\n');
   const existing = LEVELS.map(level => `SELECT '${level}' AS level, MES, ID_GUARDADO, ACTUALIZADO_EN, ACTUALIZADO_POR, DETALLE_JSON,
-${level==='general'?'CAST(NULL AS STRING)':'GENERO'} AS GENERO, ${level==='type'?'TIPO':'CAST(NULL AS STRING)'} AS TIPO
-FROM \`${HYBRID_PLAN_TABLES[level]}\` WHERE ${WHERE}`).join('\nUNION ALL\n');
-  const eligible = `CREATE TEMP TABLE hybrid_existing AS ${existing};
-ASSERT NOT EXISTS(SELECT 1 FROM hybrid_existing WHERE JSON_VALUE(DETALLE_JSON, '$.hybrid.manifest.format') IS DISTINCT FROM 'hybrid-applied-plan'
-OR JSON_VALUE(DETALLE_JSON, '$.hybrid.manifest.save.identity.model') IS DISTINCT FROM 'hybrid') AS 'HYBRID_LEGACY_PLAN_PROTECTED';
-IF EXISTS(SELECT 1 FROM hybrid_existing) THEN
-ASSERT (SELECT COUNTIF(level='general')=12 AND COUNTIF(level='gender')>0 AND COUNTIF(level='type')>0
-AND COUNT(DISTINCT ID_GUARDADO)=1 AND COUNT(DISTINCT ACTUALIZADO_EN)=1 AND COUNT(DISTINCT ACTUALIZADO_POR)=1
-AND COUNT(DISTINCT JSON_QUERY(DETALLE_JSON,'$.hybrid.manifest'))=1 FROM hybrid_existing) AS 'HYBRID_SAVE_INCOMPATIBLE';
-ASSERT NOT EXISTS(SELECT level, GENERO, TIPO FROM hybrid_existing GROUP BY level, GENERO, TIPO
-HAVING COUNT(*) != 12 OR COUNT(DISTINCT MES) != 12 OR MIN(MES) != 1 OR MAX(MES) != 12) AS 'HYBRID_SAVE_INCOMPLETE';
-END IF;`;
+${level==='general'?'CAST(NULL AS STRING)':'GENERO'} AS GENERO, ${level==='type'?'TIPO':'CAST(NULL AS STRING)'} AS TIPO,
+LOWER(TO_HEX(SHA256(${hybridStorageRowSql(level)}))) AS row_hash
+FROM \`${HYBRID_PLAN_TABLES[level]}\` AS t WHERE ${WHERE}`).join('\nUNION ALL\n');
+  const expected = LEVELS.map(level => `SELECT '${level}' AS level, JSON_VALUE(@heads,'$.${level}.id') AS expected_id,
+CAST(JSON_VALUE(@heads,'$.${level}.count') AS INT64) AS expected_count, TIMESTAMP(JSON_VALUE(@heads,'$.${level}.updatedAt')) AS expected_at,
+JSON_VALUE(@heads,'$.${level}.contentHash') AS expected_hash`).join('\nUNION ALL\n');
+  const eligible = `ASSERT (
+WITH hybrid_existing AS (${existing}), expected AS (${expected}), incoming AS (
+SELECT JSON_VALUE(j, '$.level') AS level, CAST(JSON_VALUE(j, '$.month') AS INT64) AS MES,
+JSON_VALUE(j, '$.gender') AS GENERO, JSON_VALUE(j, '$.type') AS TIPO FROM UNNEST(JSON_QUERY_ARRAY(@rows)) AS j
+), head_checks AS (
+SELECT e.level, IF(e.expected_id IS NULL, COUNT(r.level)=0, COUNT(r.level)=e.expected_count
+AND COUNTIF(r.ID_GUARDADO=e.expected_id AND r.ACTUALIZADO_EN=e.expected_at)=COUNT(r.level)) AS head_valid,
+e.expected_id IS NULL OR e.expected_hash=LOWER(TO_HEX(SHA256(IFNULL(STRING_AGG(r.row_hash, '\\n' ORDER BY r.row_hash), '')))) AS content_valid
+FROM expected e LEFT JOIN hybrid_existing r USING(level)
+GROUP BY e.level,e.expected_id,e.expected_count,e.expected_hash
+), heads AS (SELECT COUNTIF(head_valid IS NOT TRUE)=0 AS heads_valid, COUNTIF(content_valid IS NOT TRUE)=0 AS content_valid FROM head_checks),
+current_plan AS (SELECT COUNT(*) AS records, COUNTIF(level='general') AS generals,COUNTIF(level='gender') AS genders,COUNTIF(level='type') AS types,
+COUNT(DISTINCT ID_GUARDADO)=1 AND COUNT(DISTINCT ACTUALIZADO_EN)=1 AND COUNT(DISTINCT ACTUALIZADO_POR)=1
+AND COUNT(DISTINCT JSON_QUERY(DETALLE_JSON,'$.hybrid.manifest'))=1 AS consistent,
+COUNTIF(JSON_VALUE(DETALLE_JSON,'$.hybrid.manifest.format') IS DISTINCT FROM 'hybrid-applied-plan'
+OR JSON_VALUE(DETALLE_JSON,'$.hybrid.manifest.save.identity.model') IS DISTINCT FROM 'hybrid') AS legacy_rows FROM hybrid_existing)
+SELECT CASE WHEN (SELECT COUNTIF(level='general')!=12 OR COUNTIF(level='gender')=0 OR COUNTIF(level='type')=0 OR COUNT(*)!=@rowCount FROM incoming)
+OR EXISTS(SELECT level,GENERO,TIPO FROM incoming GROUP BY level,GENERO,TIPO HAVING COUNT(*)!=12 OR COUNT(DISTINCT MES)!=12)
+THEN ERROR('HYBRID_SAVE_INCOMPLETE')
+WHEN EXISTS(SELECT 1 FROM incoming WHERE MES NOT BETWEEN 1 AND 12 OR level IS NULL OR level NOT IN ('general','gender','type'))
+THEN ERROR('HYBRID_SAVE_INVALID')
+WHEN NOT heads_valid THEN ERROR('HYBRID_SAVE_CONFLICT')
+WHEN NOT content_valid THEN ERROR('HYBRID_SAVE_CONTENT_CONFLICT')
+WHEN legacy_rows>0 THEN ERROR('HYBRID_LEGACY_PLAN_PROTECTED')
+WHEN records>0 AND (generals!=12 OR genders=0 OR types=0 OR NOT consistent) THEN ERROR('HYBRID_SAVE_INCOMPATIBLE')
+WHEN EXISTS(SELECT level,GENERO,TIPO FROM hybrid_existing GROUP BY level,GENERO,TIPO
+HAVING COUNT(*)!=12 OR COUNT(DISTINCT MES)!=12 OR MIN(MES)!=1 OR MAX(MES)!=12) THEN ERROR('HYBRID_SAVE_INCOMPLETE')
+ELSE TRUE END FROM heads CROSS JOIN current_plan) AS 'HYBRID_SAVE_CONFLICT';`;
+  // ON FALSE replaces just this context in one statement per level, without a join.
   const mutate = LEVELS.map(level => {
-    const table = '`' + HYBRID_PLAN_TABLES[level] + '`', cols = columns(level).join(', ');
-    return `DELETE FROM ${table} WHERE ${WHERE};
-INSERT INTO ${table} (${cols}) SELECT ${cols} FROM hybrid_staged WHERE level='${level}';
-ASSERT (SELECT COUNT(*) FROM ${table} WHERE ${WHERE}) = (SELECT COUNT(*) FROM hybrid_staged WHERE level='${level}') AS 'HYBRID_SAVE_INCOMPLETE';`;
+    const table = HYBRID_PLAN_TABLES[level];
+    const detail = level === 'general' ? `IF(month_number <= CAST(JSON_VALUE(@manifest, '$.archive.chunks') AS INT64),
+JSON_SET(detail, '$.hybrid.chunk', JSON_OBJECT('index', month_number - 1,
+'data', TO_BASE64(SUBSTR(@archive, (month_number - 1) * ${CHUNK_BYTES} + 1, ${CHUNK_BYTES})))), detail)` : 'detail';
+    return `MERGE INTO \`${table}\`
+USING (SELECT j, CAST(JSON_VALUE(j, '$.month') AS INT64) AS month_number, ${restored} AS detail
+FROM UNNEST(JSON_QUERY_ARRAY(@rows)) AS j WHERE JSON_VALUE(j, '$.level') = '${level}') AS incoming
+ON FALSE
+WHEN NOT MATCHED BY SOURCE AND ${WHERE} THEN DELETE
+WHEN NOT MATCHED BY TARGET THEN INSERT (${hybridStorageColumns(level).join(', ')})
+VALUES (@year, month_number, @brand, @className,
+${NUMBERS.map((_, i) => `CAST(JSON_VALUE(j, '$.numbers[${i}]') AS FLOAT64)`).join(', ')},
+TO_JSON_STRING(${detail}), @saveId, TIMESTAMP(@savedAt), @author${level==='general'?'':", JSON_VALUE(j, '$.gender')"}${level==='type'?", JSON_VALUE(j, '$.type')":''});`;
   }).join('\n');
-  return `-- Coordinated current plan only. Real execution remains disabled by the endpoint/backend gates.
-DECLARE reused BOOL DEFAULT FALSE;
+  // Read back only counts and the same content proofs used by the next replacement.
+  const receipt = LEVELS.map(level => `SELECT '${level}' AS level, COUNT(*) AS n, MAX(detail_bytes) AS largest,
+LOWER(TO_HEX(SHA256(STRING_AGG(row_hash, '\\n' ORDER BY row_hash)))) AS content_hash
+FROM (SELECT BYTE_LENGTH(DETALLE_JSON) AS detail_bytes, LOWER(TO_HEX(SHA256(${hybridStorageRowSql(level)}))) AS row_hash
+FROM \`${HYBRID_PLAN_TABLES[level]}\` AS t WHERE ${WHERE})`).join('\nUNION ALL\n');
+  const byLevel = (field:string) => LEVELS.map(l=>`MAX(IF(level='${l}',${field},NULL)) AS ${l}`).join(', ');
+  return `DECLARE saved_counts, saved_hashes STRING;
 BEGIN
 BEGIN TRANSACTION;
-${prepared}
-ASSERT (SELECT COUNT(*) FROM hybrid_staged WHERE level='general') = 12 AS 'HYBRID_SAVE_INCOMPLETE';
-ASSERT (SELECT COUNT(*) FROM hybrid_staged) = @rowCount AS 'HYBRID_SAVE_INCOMPLETE';
-ASSERT NOT EXISTS(SELECT level, GENERO, TIPO FROM hybrid_staged GROUP BY level, GENERO, TIPO HAVING COUNT(*) != 12 OR COUNT(DISTINCT MES) != 12) AS 'HYBRID_SAVE_INCOMPLETE';
-ASSERT NOT EXISTS(SELECT 1 FROM hybrid_staged WHERE MES NOT BETWEEN 1 AND 12 OR BYTE_LENGTH(DETALLE_JSON) > ${HYBRID_SAVE_LIMITS.detailBytes}) AS 'HYBRID_SAVE_INVALID';
-SET reused = ${same};
-IF NOT reused THEN
-${cas}
 ${eligible}
 ${mutate}
-END IF;
+SET (saved_counts, saved_hashes) = (
+WITH written AS (${receipt}), requested AS (
+SELECT JSON_VALUE(j, '$.level') AS level, COUNT(*) AS n_requested FROM UNNEST(JSON_QUERY_ARRAY(@rows)) AS j GROUP BY level)
+SELECT AS STRUCT CASE
+WHEN COUNTIF(n IS DISTINCT FROM n_requested)>0 OR SUM(n)!=@rowCount THEN ERROR('HYBRID_SAVE_INCOMPLETE')
+WHEN MAX(largest)>${HYBRID_SAVE_LIMITS.detailBytes} THEN ERROR('HYBRID_SAVE_INVALID')
+ELSE TO_JSON_STRING(STRUCT(${byLevel('n')})) END, TO_JSON_STRING(STRUCT(${byLevel('content_hash')}))
+FROM written FULL JOIN requested USING(level));
 COMMIT TRANSACTION;
 EXCEPTION WHEN ERROR THEN
 ROLLBACK TRANSACTION;
 RAISE;
 END;
-SELECT @saveId AS id, @savedAt AS updatedAt, @author AS updatedBy, reused AS reused, TO_JSON_STRING(STRUCT((SELECT COUNT(*) FROM hybrid_staged WHERE level='general') AS general,
-(SELECT COUNT(*) FROM hybrid_staged WHERE level='gender') AS gender,(SELECT COUNT(*) FROM hybrid_staged WHERE level='type') AS type)) AS counts;`;
+SELECT @saveId AS id, @savedAt AS updatedAt, @author AS updatedBy, saved_counts AS counts, saved_hashes AS hashes;`;
 }
 export const HYBRID_SAVE_TRANSACTION_SQL = transactionSql();
+// Exact historical SQL identities only; existing jobs can still be followed without
+// retaining or submitting obsolete transaction generators in the runtime.
+export const HYBRID_PREVIOUS_SAVE_SQL_HASHES = ['ab88e5aed3c615d37ac0ec08c23d3e9786ae3e024ee0082d00427db26eebc930',
+  'ef8352067a372e91343e6776a50e421ad5d12b94da9a0681ea9317c962087823',
+  '2f902066eefaef61e390671de66aa23b3e8be6a9438fe3bd1ff8861bd788808d',
+  '33c069b7ee53518c3a77cef30a733e5018ef3c1c4360676b3445364d252416ad',
+  '3a0d74102e71582c280e3e0606624908cc044e5ef05f78b18a0c6938cbacbdc4'] as const;
 interface Parameter { name: string; parameterType: { type: string }; parameterValue: { value: string } }
 export interface HybridSaveJob {
   jobReference: { projectId: string; location: 'us-east4'; jobId: string };
-  labels: { hybrid_digest: string; hybrid_digest_tail: string };
+  labels: { hybrid_digest: string; hybrid_digest_tail: string; hybrid_receipt?: string; hybrid_receipt_tail?: string };
   configuration: { query: { query: string; useLegacySql: false; parameterMode: 'NAMED'; useQueryCache: false;
     maximumBytesBilled: string; queryParameters: Parameter[] } };
 }
@@ -161,23 +173,40 @@ export function validateHybridSaveHeads(value: HybridSaveHeads) {
   }
 }
 export function prepareHybridSaveTransaction(plan: HybridPreparedPlan, expected: HybridSaveHeads,
-  options: { projectId: string; maximumBytesBilled: string }) {
+  options: { projectId: string; maximumBytesBilled: string }, raw?: Buffer) {
   validateHybridSaveHeads(expected);
   saveAssert(/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(options.projectId)
     && /^[1-9][0-9]{0,18}$/.test(options.maximumBytesBilled), 400, 'job-options', 'Faltan proyecto y l\u00edmite expl\u00edcito de procesamiento.');
   const compact = compactHybridPlan(plan), { context, save } = compact.manifest;
   const fingerprint = saveDigest(JSON.stringify({ archive: compact.manifest.archive, rows: compact.rows,
     texts: compact.texts, expected, context, id: save.id, author: save.updatedBy, identity: save.identity }));
+  // Keep the browser's gzip proof and idempotency key. Only the storage encoding may change.
+  let { manifest, archive } = compact;
+  const descriptor = manifest.archive;
+  if (raw && descriptor.encoding === 'gzip-base64-graph-v1') {
+    saveAssert(raw.length === descriptor.bytes && saveDigest(raw) === descriptor.sha256, 400, 'digest', 'Archivo de planificación incompatible.');
+    const packed = brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } });
+    const encoding = 'brotli-base64-graph-v1';
+    const extra = encoding.length - descriptor.encoding.length;
+    if (packed.length < archive.length && plan.sizes.jsonBytes + extra * compact.rows.length <= HYBRID_PLAN_LIMITS.packageBytes
+      && plan.sizes.largestDetailBytes + extra <= HYBRID_PLAN_LIMITS.detailBytes) {
+      archive = packed;
+      manifest = { ...manifest, archive: { ...descriptor, encoding, compressedBytes: archive.length,
+        compressedSha256: saveDigest(archive), chunks: Math.ceil(archive.length / CHUNK_BYTES) } };
+    }
+  }
   const jobId = 'hybrid_save_' + saveDigest(JSON.stringify([context, save.id]));
   const values: [string, string, string][] = [
     ['year','INT64',String(context.year)], ['brand','STRING',context.brand], ['className','STRING',context.className],
     ['saveId','STRING',save.id], ['savedAt','STRING',save.updatedAt], ['author','STRING',save.updatedBy],
     ['rowCount','INT64',String(compact.rows.length)], ['heads','STRING',JSON.stringify(expected)],
     ['rows','STRING',JSON.stringify(compact.rows)], ['texts','STRING',JSON.stringify(compact.texts)],
-    ['manifest','STRING',JSON.stringify(compact.manifest)], ['archive','BYTES',compact.archive.toString('base64')],
+    ['manifest','STRING',JSON.stringify(manifest)], ['archive','BYTES',archive.toString('base64')],
   ];
+  const receiptDigest = saveDigest(JSON.stringify([save.id,save.updatedAt,save.updatedBy,compact.rows.length]));
   const job: HybridSaveJob = { jobReference: { projectId: options.projectId, location: 'us-east4', jobId },
-    labels: { hybrid_digest: fingerprint.slice(0, 32), hybrid_digest_tail: fingerprint.slice(32) }, configuration: { query: {
+    labels: { hybrid_digest: fingerprint.slice(0, 32), hybrid_digest_tail: fingerprint.slice(32),
+      hybrid_receipt: receiptDigest.slice(0,32), hybrid_receipt_tail: receiptDigest.slice(32) }, configuration: { query: {
       query: HYBRID_SAVE_TRANSACTION_SQL, useLegacySql: false, parameterMode: 'NAMED', useQueryCache: false,
       maximumBytesBilled: options.maximumBytesBilled,
       queryParameters: values.map(([name, type, value]) => ({ name, parameterType: { type }, parameterValue: { value } })),

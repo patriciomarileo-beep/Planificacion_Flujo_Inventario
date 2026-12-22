@@ -244,28 +244,38 @@ function projections(session: ScenarioReadonly<PlanningScenarioSession>, saved: 
   return { context, scopes, records, s };
 }
 
-const incomingArchives=new WeakMap<object,{zipped:Buffer;bytes:number;sha256:string}>();
-/** Server ingress only: bind already verified v1 bytes to their decoded immutable session. */
-export function prepareHybridPlanFromGzip(raw:Buffer,zipped:Buffer,saved:HybridSaveMetadata) {
+type IncomingArchive = { zipped:Buffer; bytes:number; sha256:string; encoding:ArchiveDescriptor['encoding'] };
+/** Validate one immutable input, then use its bytes directly for all three levels. */
+export function prepareHybridPlanFromGzip<T=undefined>(raw:Buffer,zipped:Buffer,saved:HybridSaveMetadata,
+  accept?:(plan:HybridPreparedPlan)=>T,validate?:(session:PlanningScenarioSession)=>void) {
   scenarioAssert(raw.length<=HYBRID_PLAN_LIMITS.archiveBytes&&zipped.length<=HYBRID_PLAN_LIMITS.compressedBytes,'persistence-size','Archivo demasiado grande.');
-  const session=freezeScenario(decodeFinancialArchiveJson(raw)) as PlanningScenarioSession;
-  recoverPlanningScenarioSession(session,session.applied.financial?.policies??EXPERIMENTAL_PLANNING_POLICIES);
-  const compact=brotliCompressSync(raw,{params:{[zlibConstants.BROTLI_PARAM_QUALITY]:5}});
-  incomingArchives.set(session,{zipped:compact,bytes:raw.length,sha256:hash(raw)});
-  try{return {checkpoint:session,plan:prepareHybridPlanPersistence(session,saved)};}finally{incomingArchives.delete(session);}
+  const checkpoint=freezeScenario(decodeFinancialArchiveJson(raw)) as PlanningScenarioSession;
+  if(validate)validate(checkpoint);
+  else recoverPlanningScenarioSession(checkpoint,checkpoint.applied.financial?.policies??EXPERIMENTAL_PLANNING_POLICIES);
+  const sha256=hash(raw);
+  const prepare=(data:Buffer,encoding:IncomingArchive['encoding'])=>{
+    const plan=monthlyPlan(checkpoint,saved,{zipped:data,bytes:raw.length,sha256,encoding});
+    return {checkpoint,plan,prepared:accept?.(plan)};
+  };
+  try{return prepare(zipped,'gzip-base64-graph-v1');}
+  catch(error){
+    if(!error||typeof error!=='object'||!('code'in error)||!['bigquery-size','persistence-size'].includes(String(error.code)))throw error;
+    return prepare(brotliCompressSync(raw,{params:{[zlibConstants.BROTLI_PARAM_QUALITY]:5}}),'brotli-base64-graph-v1');
+  }
 }
-/** Detached adapter: no query client, route, UI action, write or live-session registration. */
-export function prepareHybridPlanPersistence(session: PlanningScenarioSession, rawMetadata: HybridSaveMetadata): HybridPreparedPlan {
+export function prepareHybridPlanPersistence(session: PlanningScenarioSession, saved: HybridSaveMetadata): HybridPreparedPlan {
+  return monthlyPlan(session,saved);
+}
+function monthlyPlan(session: PlanningScenarioSession, rawMetadata: HybridSaveMetadata, incoming?:IncomingArchive): HybridPreparedPlan {
   const saved = metadata(rawMetadata);
-  scenarioAssert(planningSessionOriginalIntact(session) && deeplyImmutableFinancialData(session),
+  scenarioAssert(planningSessionOriginalIntact(session) && deeplyImmutableFinancialData(session,true),
     'persistence-immutable', 'Se requiere una sesión registrada con originales y aplicado inmutables.');
   const projected = projections(session, saved);
-  const incoming=incomingArchives.get(session);
   const text = incoming?'':JSON.stringify(encodeFinancialArchive(session)), archiveBytes = incoming?.bytes??bytes(text);
   scenarioAssert(archiveBytes <= HYBRID_PLAN_LIMITS.archiveBytes, 'persistence-size', 'El archivo financiero supera el tamaño permitido.');
   const zipped = incoming?.zipped??brotliCompressSync(Buffer.from(text, 'utf8'), { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } });
   scenarioAssert(zipped.length <= HYBRID_PLAN_LIMITS.compressedBytes, 'persistence-size', 'El archivo comprimido supera el tamaño permitido.');
-  const archive: ArchiveDescriptor = { encoding: 'brotli-base64-graph-v1', sha256: incoming?.sha256??hash(text), compressedSha256: hash(zipped),
+  const archive: ArchiveDescriptor = { encoding: incoming?.encoding??'brotli-base64-graph-v1', sha256: incoming?.sha256??hash(text), compressedSha256: hash(zipped),
     bytes: archiveBytes, compressedBytes: zipped.length, chunks: Math.ceil(zipped.length / CHUNK_BYTES) };
   scenarioAssert(archive.chunks <= 12, 'persistence-size', 'El archivo no cabe en los doce registros generales.');
   const manifest: Manifest = { format: HYBRID_PLAN_FORMAT, version: 1, context: projected.context, save: saved,

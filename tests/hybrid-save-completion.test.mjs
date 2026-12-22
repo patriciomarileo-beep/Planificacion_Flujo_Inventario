@@ -10,7 +10,8 @@ const {createHybridTrustedOriginalResolver,createHybridSessionOriginalRegistry}=
 const {createHybridBigQueryStorageClient}=await load('hybrid-plan-bigquery');
 const {createHybridPlanStorageBackend}=await load('hybrid-plan-storage-backend');
 const {createHybridPlanEndpoints}=await load('hybrid-plan-endpoints');
-const {prepareHybridPlanPersistence}=await load('hybrid-plan-persistence');
+const {prepareHybridPlanPersistence,restoreHybridPlanPersistence,prepareHybridPlanFromGzip}=await load('hybrid-plan-persistence');
+const {decodeHybridBrowserSave}=await load('hybrid-plan-browser-server');
 const {simulatedBigQuerySdk}=await import('./fixtures/hybrid-bigquery-sdk-simulator.mjs');
 const {createHybridPlanClient,hybridAppliedSaved,hybridPlanActivity}=await component('planning-hybrid-plan-client');
 const {createPlanningEditorEngine}=await component('planning-scenario-editor-engine');
@@ -19,7 +20,7 @@ const {withHybridRoyaltyCheckpoint}=await component('hybrid-royalty-snapshot');
 const {freezeScenario}=await component('planning-scenario-model');
 const {financialGraphEqual}=await component('planning-scenario-financial-integrity');
 const {buildFinancialTree}=await component('planning-financial-tree');
-const {encodeHybridBrowserCheckpoint,browserArchiveHash}=await load('hybrid-plan-browser');
+const {encodeHybridBrowserCheckpoint,browserArchiveHash,HYBRID_BROWSER_MEDIA}=await load('hybrid-plan-browser');
 const {createSavedPlanDirectory}=await load('hybrid-plan-directory');
 const {prepareHybridRecoveryQuery}=await load('hybrid-plan-recovery');
 const context={brand:'ROCKFORD',className:'CALZADO',year:2026};contexts.push(context);
@@ -39,7 +40,7 @@ test.after(()=>{if(oldWindow===undefined)delete globalThis.window;else globalThi
 test.afterEach(()=>assert.equal(forbiddenCalls(),0));
 
 const refreshed=async h=>{if(h.client.state('pilot').refreshing)await new Promise(resolve=>{const stop=h.client.subscribe(()=>{if(!h.client.state('pilot').refreshing){stop();resolve();}});});};
-async function setup({failure=false,lostResponse=false,refreshFailure=false,transientStatus=false,holdRefresh=false}={}){
+async function setup({failure=false,lostResponse=false,refreshFailure=false,transientStatus=false,holdRefresh=false,revokeAfterLookup=false}={}){
  const simulation=simulatedBigQuerySdk(plan.tables),handles=new Map(),requests=[],posts=[],statusJobs=[],gate={mode:'bigquery',realEnabled:()=>true};
  let submits=0,metadataReads=0,statusRequests=0,entry,engine,installs=0,allowed=true,allowRefresh=!refreshFailure;
  const sdk={...simulation.sdk,async createJob(request){
@@ -48,7 +49,7 @@ async function setup({failure=false,lostResponse=false,refreshFailure=false,tran
   else [base]=await simulation.sdk.createJob(request);
   const handle={...base,async getMetadata(){const [m]=await base.getMetadata();metadataReads++;return[{...m,status:metadataReads<3?{state:'RUNNING'}:failure?{state:'DONE',errorResult:{reason:'invalidQuery',message:'synthetic private SQL must not be exposed'}}:{state:'DONE'}}];}};
   handles.set(request.jobId,handle);return[handle];
- },job(id){statusJobs.push(id);return handles.get(id)??simulation.sdk.job(id);}};
+ },job(id){statusJobs.push(id);if(revokeAfterLookup)allowed=false;return handles.get(id)??simulation.sdk.job(id);}};
  const sdkClient=createHybridBigQueryStorageClient({gate,projectId:'forus-analitica-test-datalake',client:sdk});
  const backend=createHybridPlanStorageBackend({...gate,projectId:'forus-analitica-test-datalake',maximumBytesBilled:'536870912',readMaximumBytesBilled:'33554432',client:sdkClient});
  const pins=createHybridSessionOriginalRegistry({original:async()=>{throw Error('No current financial sources allowed');},now:()=>f.clock.value});
@@ -62,7 +63,8 @@ async function setup({failure=false,lostResponse=false,refreshFailure=false,tran
  let releaseRefresh;const refreshBarrier=new Promise(r=>releaseRefresh=r);
  const client=createHybridPlanClient(registry,async(address,init={})=>{
   const req=new Request(new URL(address,origin),{...init,headers:{...init.headers,origin}}),params=new URL(req.url).searchParams;requests.push(req.method+' '+params.get('intent'));
-  if(req.method==='POST'){posts.push(req.url);const response=await endpoints.POST(req);if(lostResponse)throw Error('synthetic lost HTTP response');return response;}
+  if(req.method==='POST'){posts.push(req.url);const response=await endpoints.POST(req);if(lostResponse)throw Error('synthetic lost HTTP response');
+    if(refreshFailure||holdRefresh){const body=await response.json();delete body.view;return Response.json(body,{status:response.status});}return response;}
   if(params.get('intent')==='status'){statusRequests++;if(transientStatus&&statusRequests===1)return Response.json({error:'synthetic temporary outage'},{status:502});}
   if(params.get('intent')==='browse'&&params.get('id')!==oldId){if(holdRefresh)await refreshBarrier;if(!allowRefresh)return Response.json({error:'synthetic refresh unavailable'},{status:503});}
   return endpoints.GET(req);
@@ -73,18 +75,28 @@ async function setup({failure=false,lostResponse=false,refreshFailure=false,tran
 }
 
 test('RUNNING and transient status failures stay saving; one job completes and refreshes the stored tree and metadata',async()=>{
- const h=await setup({transientStatus:true,holdRefresh:true}),applied=h.entry.session,priorEvents=events.length;
+ const h=await setup({transientStatus:true}),applied=h.entry.session,priorEvents=events.length;
  h.client.dispose();h.client.resumeTracking();
  await h.client.save(h.entry);assert(!h.requests.includes('GET inspect'));const saving=h.client.confirm('pilot');await h.waited;
  assert.equal(h.client.state('pilot').error,null);assert.equal(h.client.state('pilot').busy,true);assert.match(hybridPlanActivity(h.client.state('pilot'),applied.applied,false),/^Guardando/);
+ assert.equal(h.statusJobs.length,1,'Only one durable lookup precedes the single submission');
  await h.client.save(h.entry);await h.client.confirm('pilot');assert.equal(h.posts.length,1);
  h.release();await saving;
- assert.equal(h.client.state('pilot').busy,false);assert.equal(h.client.state('pilot').refreshing,true);assert.match(hybridPlanActivity(h.client.state('pilot'),applied.applied,false),/Guardado exitoso/);
+ assert.equal(h.client.state('pilot').busy,false);assert(!h.client.state('pilot').refreshing);assert.match(hybridPlanActivity(h.client.state('pilot'),applied.applied,false),/Guardado exitoso/);
  assert.equal(h.simulation.calls.filter(c=>c.phase==='read').length,1);assert.equal(h.installs,1);
- h.releaseRefresh();await refreshed(h);assert.equal(h.simulation.calls.filter(c=>c.phase==='read').length,2);
+ const packet=h.entry.saved.packet,restored=restoreHybridPlanPersistence(packet.plan,{...context,identity});
+ assert(financialGraphEqual(restored.checkpoint,applied));assert.equal(h.entry.session,applied);
+ const persisted={...packet.plan,tables:h.simulation.local.state};
+ const archive=p=>JSON.parse(p.tables.general[0].DETALLE_JSON).hybrid.manifest.archive;
+ assert.equal(archive(packet.plan).encoding,'gzip-base64-graph-v1');
+ assert.equal(archive(persisted).encoding,'brotli-base64-graph-v1');
+ assert(archive(persisted).compressedBytes<archive(packet.plan).compressedBytes);
+ assert.equal(archive(persisted).sha256,archive(packet.plan).sha256);
+ assert(financialGraphEqual(restoreHybridPlanPersistence(persisted,{...context,identity}).checkpoint,applied));
+ const {hybridLocalStorageHeads}=await load('hybrid-plan-storage-identity');assert.deepEqual(packet.expected,hybridLocalStorageHeads(h.simulation.local.state));
  const state=h.client.state('pilot');assert.equal(state.error,null);assert.equal(state.busy,false);assert.notEqual(state.plan.id,oldId);assert.equal(state.confirmation.id,state.plan.id);
  assert.equal(state.plan.updatedBy,f.user.email);assert.equal(state.plan.updatedAt,new Date(f.clock.value).toISOString());assert(hybridAppliedSaved(h.entry.session.applied,state.savedApplied));
- assert.equal(h.submits,1);assert.equal(h.posts.length,1);assert(h.metadataReads>=3);assert.equal(new Set(h.statusJobs).size,1);assert.equal(h.installs,2);
+ assert.equal(h.submits,1);assert.equal(h.posts.length,1);assert(h.metadataReads>=3);assert.equal(new Set(h.statusJobs).size,1);assert.equal(h.installs,1);
  assert(financialGraphEqual(h.entry.session,applied));const tree=buildFinancialTree(h.entry);assert.equal(tree.id,state.plan.id);assert.equal(tree.directSheets,2);assert.equal(tree.sheets,26);assert(tree.root.propagated);
  for(const gender of ['MUJER','HOMBRE'])assert(tree.root.children.find(node=>node.scope.gender===gender).propagated);
  assert.equal(events.length,priorEvents+1);assert.equal(events.at(-1).type,'inventory-annual-plan-saved');assert.equal(events.at(-1).detail.id,state.plan.id);h.client.dispose();
@@ -142,4 +154,33 @@ test('the directory refresh invalidates its existing metadata cache under the sa
  const request=suffix=>new Request(origin+'/api/flujo-inventario-gtc/hybrid-plans'+suffix);
  await read(request(''));await read(request(''));assert.equal(calls,1);currentId='22222222-2222-4222-8222-222222222222';
  const refreshed=await(await read(request('?refresh=1'))).json();assert.equal(refreshed.items[0].id,currentId);await read(request(''));assert.equal(calls,2);
+});
+
+test('browser save keeps its verified gzip archive and restores every financial field without recompression',async()=>{
+ const bytes=await encodeHybridBrowserCheckpoint(saved),metadata={id:oldId,updatedAt:plan.tables.general[0].ACTUALIZADO_EN,updatedBy:f.user.email,identity};
+ const request=new Request(url,{method:'POST',headers:{'Content-Type':HYBRID_BROWSER_MEDIA,
+  'X-Hybrid-Content-SHA256':await browserArchiveHash(bytes),'X-Hybrid-Expected':btoa(JSON.stringify({general:null,gender:null,type:null}))},body:bytes});
+ const {envelope,checkpoint}=await decodeHybridBrowserSave(request,metadata),stored=envelope.plan;
+ const manifest=JSON.parse(stored.tables.general[0].DETALLE_JSON).hybrid.manifest;
+ assert.equal(manifest.archive.encoding,'gzip-base64-graph-v1');assert.equal(manifest.archive.compressedSha256,await browserArchiveHash(bytes));
+ const chunks=stored.tables.general.map(r=>JSON.parse(r.DETALLE_JSON).hybrid.chunk).filter(Boolean).sort((a,b)=>a.index-b.index);
+ assert.deepEqual(Buffer.concat(chunks.map(c=>Buffer.from(c.data,'base64'))),Buffer.from(bytes));
+ assert.deepEqual(Object.fromEntries(Object.entries(stored.tables).map(([level,rows])=>[level,rows.length])),Object.fromEntries(Object.entries(plan.tables).map(([level,rows])=>[level,rows.length])));
+ const recovered=restoreHybridPlanPersistence(stored,{...context,identity});
+ assert(financialGraphEqual(checkpoint,saved));assert(financialGraphEqual(recovered.checkpoint,saved));
+ const {gunzipSync}=await import('node:zlib');let attempts=0;
+ const fallback=prepareHybridPlanFromGzip(gunzipSync(bytes),Buffer.from(bytes),metadata,p=>{
+  if(++attempts===1)throw Object.assign(Error('Synthetic request-size limit'),{code:'bigquery-size'});
+  assert.equal(JSON.parse(p.tables.general[0].DETALLE_JSON).hybrid.manifest.archive.encoding,'brotli-base64-graph-v1');return 'accepted';
+ });
+ assert.equal(attempts,2);assert.equal(fallback.prepared,'accepted');assert(financialGraphEqual(fallback.checkpoint,saved));
+ assert(financialGraphEqual(restoreHybridPlanPersistence(fallback.plan,{...context,identity}).checkpoint,saved));
+ console.log('SYNTHETIC_ARCHIVE_BYTES',JSON.stringify({raw:manifest.archive.bytes,previousBrotli:plan.sizes.compressedBytes,gzip:manifest.archive.compressedBytes,financialSources:forbiddenCalls()}));
+});
+
+test('permission revocation during preparation prevents submission and preserves the applied scenario',async()=>{
+ const h=await setup({revokeAfterLookup:true}),applied=h.entry.session;
+ await h.client.save(h.entry);await h.client.confirm('pilot');
+ assert.equal(h.submits,0);assert.equal(h.entry.session,applied);assert(h.client.state('pilot').error);assert.equal(h.client.state('pilot').confirmation,null);
+ h.client.dispose();
 });

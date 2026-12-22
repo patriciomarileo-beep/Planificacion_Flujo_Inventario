@@ -1,4 +1,6 @@
 'use client';
+import { useSyncExternalStore } from 'react';
+import { hybridCanApplyAndSave } from './planning-hybrid-plan-client';
 import { hybridDirectReceiptProtected } from './planning-hybrid-financial-calendar';
 import { usePlanningScenarioRuntime } from './planning-scenario-runtime-provider';
 import { planningRuntimeScope } from './planning-scenario-runtime-presentation';
@@ -11,9 +13,13 @@ import type { GtcHistoryFilters } from './gtc-history-model';
 import styles from './flujo-inventario-gtc.module.css';
 import headerStyles from './planning-sheet-header.module.css';
 
+const noSubscription=()=>()=>{};
 /** Existing PlanningCell controls; only transport/presentation callbacks live here. */
 export function usePlanningScopeEditor(entry:PlanningRuntimeEntry|null,filters:GtcHistoryFilters,rows:MonthlyGridRow[],enabled:boolean,variationReference?:(month:number)=>number|null) {
   const runtime=usePlanningScenarioRuntime(),scope=planningRuntimeScope(filters);
+  const plan=enabled&&runtime?.selectedModel==='hybrid'&&runtime.canPersist&&runtime.editing&&entry&&hybridCanApplyAndSave(entry)
+    ?runtime.planClient:null;
+  const saving=useSyncExternalStore(plan?.subscribe??noSubscription,()=>!!(runtime&&plan?.state(runtime.active.context).busy),()=>false);
   if(!enabled||!runtime||!entry)return {rows,actions:null,restoreMonth:undefined};
   const held=runtime.registry.existingEditor(entry),state=held?.snapshot();
   const scenario=state?.candidate??entry.session.applied.financial?.scenario??entry.session.applied.commercial;
@@ -64,7 +70,10 @@ export function usePlanningScopeEditor(entry:PlanningRuntimeEntry|null,filters:G
     })}))}));
   const actions=<div className={headerStyles.actions} data-scenario-editor aria-label="Cambios del escenario">
     <span role="status" aria-live="polite">{state?.pending?'Cambios pendientes · '+(state.operations||'celda en edición'):'Sin cambios pendientes'}{state?.pending?' · '+state.phase:''}{state?.buffer&&!state.busy&&!state.error?' · Confirma con Enter o Tab':''}</span>
-    <button type="button" className={styles.targetButton} disabled={!state?.canApply} onClick={()=>{void getEditor().apply();}}>Aplicar al escenario</button>
+    <button type="button" className={styles.targetButton} disabled={!state?.canApply||saving}
+      onClick={()=>{if(plan)void plan.applyAndSave(entry);else void getEditor().apply();}}>
+      {plan?'Aplicar y guardar':'Aplicar al escenario'}
+    </button>
     <button type="button" className={styles.targetButton} disabled={!state?.pending||state.phase==='Aplicando escenario…'} onClick={()=>{void getEditor().discard();}}>Descartar cambios</button>
     {state?.error&&<span role="alert">{state.error}</span>}
     <details><summary>Protecciones comerciales</summary>
@@ -82,7 +91,7 @@ export function usePlanningScopeEditor(entry:PlanningRuntimeEntry|null,filters:G
       })}
       <p>Las protecciones son explícitas. Los grupos sin trayectoria financiera deben conservarse o la aplicación se bloqueará si la modificación los afecta.</p>
     </details>
-    <span className={styles.planFootnote}>Prueba experimental en memoria · Presupuesto fijo y asignaciones protegidas · {scenario.tbx?'Contabilidad pendiente, sin complemento aprobado. Objetivos de cobertura conservan checkpoints independientes.':'Importe contable externo conservado como supuesto.'}</span>
+    <span className={styles.planFootnote}>{plan?'El guardado requiere confirmar el reemplazo':'Prueba experimental en memoria'} · Presupuesto fijo y asignaciones protegidas · {scenario.tbx?'Contabilidad pendiente, sin complemento aprobado. Objetivos de cobertura conservan checkpoints independientes.':'Importe contable externo conservado como supuesto.'}</span>
   </div>;
   return {rows:effectiveRows,actions,restoreMonth:(month:number)=>getEditor().restoreMonth({key:JSON.stringify(['restore-month',scope,month]),scope,month,field:'sales'})};
 }

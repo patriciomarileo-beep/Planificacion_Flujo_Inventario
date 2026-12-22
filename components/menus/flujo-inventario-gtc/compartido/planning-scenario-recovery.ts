@@ -13,7 +13,7 @@ import { validateHybridRoyalty } from './hybrid-royalty-snapshot';
 const resumed = new WeakSet<object>();
 const verifiedPolicies=new WeakMap<object,ScenarioPlanningPolicies>();
 /** Called only after coordinated storage, identity, context and archive validation. Never accepts a draft. */
-export function recoverPlanningScenarioSession(saved: PlanningScenarioSession, policies: ScenarioPlanningPolicies): PlanningScenarioSession {
+export function recoverPlanningScenarioSession(saved: PlanningScenarioSession, policies: ScenarioPlanningPolicies, trusted?: PlanningScenarioSession): PlanningScenarioSession {
   scenarioAssert(saved.mode === 'shadow-session' && saved.domain === 'shadow' && saved.draft === null
     && deeplyImmutableFinancialData(saved,true) && saved.original.inventory?.source.hybridFinancialPreparation?.identity.model === 'hybrid',
     'recovery-session', 'Se requiere un aplicado H\u00edbrido inmutable y completo.');
@@ -35,7 +35,12 @@ export function recoverPlanningScenarioSession(saved: PlanningScenarioSession, p
       && financialGraphEqual(publication.currentSources, saved.sources)
       && financialGraphEqual(publication.policies, policies) && financialGraphEqual(proof.policies, policies),
     'recovery-session', 'La aplicaci\u00f3n archivada no conserva sus revisiones y pol\u00edticas.');
-    const opened = createPlanningDraft(original, 'recovery-verification', { kind: 'general' });
+    // Preserve the reducer's verified history only when the immutable input is identical.
+    // Each command and the final financial proof are still checked by the existing validator.
+    const base = trusted?.applied.version === 0 && !trusted.draft && trusted.key === saved.key
+      && financialGraphEqual(trusted.sources, saved.sources) && financialGraphEqual(trusted.original, saved.original)
+      ? trusted : original;
+    const opened = createPlanningDraft(base, 'recovery-verification', { kind: 'general' });
     scenarioAssert(opened.ok, 'recovery-session', 'No se pudo verificar la planificaci\u00f3n.');
     const candidate = saved.applied.commercial;
     const checking = sessionFreeze({ ...opened.session, draft: { ...opened.session.draft!, candidate,

@@ -21,6 +21,7 @@ function mapGraph(value: unknown, replace: (v: unknown) => { value: unknown } | 
     for (const key of ownKeys) {
       const descriptor = Object.getOwnPropertyDescriptor(v, key)!;
       const mapped = 'value' in descriptor ? visit(descriptor.value) : undefined;
+      if (inPlace && (!('value' in descriptor) || Object.is(mapped, descriptor.value))) continue;
       changed ||= 'value' in descriptor && mapped !== descriptor.value;
       Object.defineProperty(out, key, 'value' in descriptor ? { ...descriptor, value: mapped } : descriptor);
     }

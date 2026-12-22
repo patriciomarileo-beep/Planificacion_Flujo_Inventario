@@ -42,6 +42,7 @@ export function effectivePlanningRuntimeRows(s:FrozenPlanningScenario,scope:Scen
   const scopeId=scope.kind==='general'?'general':JSON.stringify([scope.gender,scope.kind==='type'?scope.type:null]);
   const currentFlow=s.inventory!.scopes.find(p=>p.id===scopeId)!;
   const originalFlow=s.inventory!.originals.scopes.find(p=>p.id===scopeId)!;
+  const flows=new Map<string|number,ReturnType<typeof selectedScenarioInventory>>();
   const unchangedFlow=(month:number,field:'opening'|'receipts'|'adjustments'|'closing')=>{
     const a=currentFlow.months.find(p=>p.month===month),b=originalFlow.months.find(p=>p.month===month);
     return !!a&&!!b&&a[field]===b[field]&&a.partial===b.partial&&a.availability===b.availability&&JSON.stringify(a.financialIds)===JSON.stringify(b.financialIds);
@@ -71,7 +72,10 @@ export function effectivePlanningRuntimeRows(s:FrozenPlanningScenario,scope:Scen
       return {...old,value,provenance:v?.provenance??old.provenance,availability:value===null?'not-connected':v?.partial?'partial':'provisional'};
     }
     if(['opening','receipts','adjustments','closing'].includes(id)){
-      const flow=selectedScenarioInventory(s,scope,period);const field=id as 'opening'|'receipts'|'adjustments'|'closing';
+      const key=period.kind==='month'?period.month:String(period.period);
+      let flow=flows.get(key);
+      if(!flow){flow=selectedScenarioInventory(s,scope,period);flows.set(key,flow);}
+      const field=id as 'opening'|'receipts'|'adjustments'|'closing';
       const months=period.kind==='month'?[period.month]:Array.from({length:period.period==='year'?12:6},(_,i)=>i+1+(period.period===2?6:0));
       const dependencies=field==='opening'?[months[0]]:field==='closing'?[months.at(-1)!]:months;
       const estimated=dynamicGeneral&&(field==='receipts'||field==='adjustments')&&s.inventory!.source.hybridFinancialPreparation!

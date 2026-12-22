@@ -22,7 +22,7 @@ export function simulatedBigQuerySdk(initial) {
       const fingerprint = job.labels.hybrid_digest + job.labels.hybrid_digest_tail;
       const receipt = await local.backend.submit(job, fingerprint);
       const metadata = { jobReference: job.jobReference, configuration: request.configuration, status: { state: 'DONE' } };
-      const value = handle(request.jobId, [{ ...receipt, counts: JSON.stringify(receipt.counts) }], metadata);
+      const value = handle(request.jobId, [{ ...receipt, counts: JSON.stringify(receipt.counts), hashes: JSON.stringify(receipt.hashes) }], metadata);
       jobs.set(request.jobId, value); return [value];
     },
     async createQueryJob(query) {

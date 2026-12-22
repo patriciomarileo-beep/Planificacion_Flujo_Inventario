@@ -1,3 +1,5 @@
+import type { HybridBaseRows } from '../../../../lib/menus/flujo-inventario-gtc/compartido/hybrid-plan-browser';
+import type { HybridSaveDelta } from '../../../../lib/menus/flujo-inventario-gtc/compartido/hybrid-plan-delta';
 import type { HybridRoyaltySnapshot } from './hybrid-royalty-snapshot';
 import { unpackPlanningEditorReply } from './planning-scenario-editor-wire';
 import type { PlanningEditorWire } from './planning-scenario-editor-wire';
@@ -8,9 +10,10 @@ import type { PlanningRuntimeEntry } from './planning-scenario-runtime';
 import type { PlanningEditorCell, PlanningEditorMessage, PlanningEditorReply } from './planning-scenario-editor-engine';
 import type { ScenarioPlanningPolicies } from './planning-scenario-policies';
 
+interface EditorArchive { bytes:Uint8Array; digest:string; version:number; delta?:HybridSaveDelta }
 export interface PlanningEditorWorker {
   postMessage:(message:unknown)=>void;
-  onmessage:((event:MessageEvent<{id:number;result?:PlanningEditorReply;packed?:PlanningEditorWire;error?:string;binding?:string;ready?:boolean;archive?:Uint8Array;digest?:string;appliedVersion?:number}>)=>void)|null;
+  onmessage:((event:MessageEvent<{id:number;result?:PlanningEditorReply;packed?:PlanningEditorWire;error?:string;binding?:string;ready?:boolean;archive?:Uint8Array;delta?:HybridSaveDelta;digest?:string;appliedVersion?:number}>)=>void)|null;
   onerror:((event:ErrorEvent)=>void)|null;
   terminate:()=>void;
 }
@@ -32,12 +35,12 @@ export function createPlanningRuntimeEditor(entry:PlanningRuntimeEntry,policies:
   const pending=()=>busy||!!entry.session.draft?.operations.length||!!entry.session.draft?.edit||!!buffer&&buffer.text!==buffer.initial;
   let readyResolve:()=>void=()=>{},readyReject:(e:Error)=>void=()=>{};
   const ready=entry.saved?new Promise<void>((resolve,reject)=>{readyResolve=resolve;readyReject=reject;}):Promise.resolve();
-  const exports=new Map<number,{resolve:(value:{bytes:Uint8Array;digest:string;version:number})=>void;reject:(e:Error)=>void}>();
+  const exports=new Map<number,{resolve:(value:EditorArchive)=>void;reject:(e:Error)=>void}>();
   worker.postMessage({id:0,binding,now:Date.now(),init:entry.saved?{savedPacket:entry.saved.packet,policies}:{original:entry.session.original,sources:entry.session.sources,policies}});
   worker.onmessage=e=>{
     const {id}=e.data;
     if(id===0&&entry.saved){if(e.data.binding!==binding||e.data.error){readyReject(Error(e.data.error??'Recuperación de otro contexto.'));return;}if(e.data.ready)readyResolve();return;}
-    const exporting=exports.get(id);if(exporting){exports.delete(id);if(e.data.binding!==binding||e.data.error||!e.data.archive||!e.data.digest||e.data.appliedVersion===undefined)exporting.reject(Error(e.data.error??'No se pudo preparar el aplicado.'));else exporting.resolve({bytes:e.data.archive,digest:e.data.digest,version:e.data.appliedVersion});return;}
+    const exporting=exports.get(id);if(exporting){exports.delete(id);if(e.data.binding!==binding||e.data.error||!e.data.archive||!e.data.digest||e.data.appliedVersion===undefined)exporting.reject(Error(e.data.error??'No se pudo preparar el aplicado.'));else exporting.resolve({bytes:e.data.archive,digest:e.data.digest,delta:e.data.delta,version:e.data.appliedVersion});return;}
     let result=e.data.result;const current=id===latest&&!disposed,accepted=current&&isCurrent()&&e.data.binding===binding,request=sent.get(id);
     let transportError:string|null=null;
     if(accepted&&e.data.packed)try{result=unpackPlanningEditorReply(e.data.packed,entry.session.original);}
@@ -84,8 +87,8 @@ export function createPlanningRuntimeEditor(entry:PlanningRuntimeEntry,policies:
   };
   return {
     metrics,ready,
-    async archive(version:number,royalty?:HybridRoyaltySnapshot){if(entry.binding?.identity.model!=='hybrid')throw Error('El guardado coordinado corresponde únicamente al Modelo híbrido.');await ready;if(!isCurrent()||pending())throw Error('Aplica o descarta los cambios pendientes antes de guardar.');
-      const id=++sequence;return new Promise<{bytes:Uint8Array;digest:string;version:number}>((resolve,reject)=>{exports.set(id,{resolve,reject});worker.postMessage({id,binding,archive:{version,royalty}});});},
+    async archive(version:number,royalty?:HybridRoyaltySnapshot,base?:HybridBaseRows){if(entry.binding?.identity.model!=='hybrid')throw Error('El guardado coordinado corresponde únicamente al Modelo híbrido.');await ready;if(!isCurrent()||pending())throw Error('Aplica o descarta los cambios pendientes antes de guardar.');
+      const id=++sequence;return new Promise<EditorArchive>((resolve,reject)=>{exports.set(id,{resolve,reject});worker.postMessage({id,binding,archive:{version,royalty,base}});});},
     resume(){if(!heldReply||!isCurrent()||disposed||quarantined)return;const reply=heldReply;heldReply=null;worker.onmessage?.(reply);},
     snapshot:()=>({buffer,candidate,accounting,busy,canApply:canApply&&!busy&&!buffer&&!quarantined&&isCurrent(),pending:pending(),error,phase,
       operations:entry.session.draft?.operations.length??0}),

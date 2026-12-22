@@ -51,10 +51,12 @@ export function createHybridRealPlanService(options: {
   const gate = { mode: 'bigquery' as const, realEnabled: ()=>options.enabled()||readEnabled() }, now = options.now ?? Date.now;
   const client = options.client ?? createHybridBigQueryStorageClient({ gate, projectId: options.config.projectId });
   const backend = createHybridPlanStorageBackend({ ...gate, ...options.config, client });
+  const pilotAllows = (context: AnnualPlanFilters) => options.config.contexts.some(c =>
+    c.brand === context.brand && c.className === context.className && c.year === context.year);
   const authorize = createHybridPlanAuthorizer(async request => {
     const context = parseAnnualPlanFilters(Object.fromEntries(new URL(request.url).searchParams));
     const readOnly=request.method==='GET'&&new URL(request.url).searchParams.get('intent')!=='originals';
-    saveAssert(readOnly||options.config.contexts.some(c => c.brand === context.brand && c.className === context.className && c.year === context.year), 403, 'storage-context', 'Contexto fuera de la autorización de persistencia.');
+    saveAssert(readOnly||pilotAllows(context), 403, 'storage-context', 'Contexto fuera de la autorización de persistencia.');
     return options.authorize(request);
   });
   const currentOriginal=options.original ?? createHybridTrustedOriginalResolver({ sources: hybridOriginalSourceService, now });
@@ -66,9 +68,11 @@ export function createHybridRealPlanService(options: {
   };
   const registerRecoveredOriginals:NonNullable<Parameters<typeof createHybridPlanEndpoints>[0]>['registerRecoveredOriginals']=async(plan,request)=>{
     const access=await authorize(request);saveAssert(access.user,access.status===401?401:403,'authentication','Debes iniciar sesion corporativa.');
-    const saved=plan.archive.checkpoint;
-    return registered.registerRecovered(parseAnnualPlanFilters(saved.original.identity),access.permissionScope,access.user,saved,
+    const saved=plan.archive.checkpoint,context=parseAnnualPlanFilters(saved.original.identity);
+    const captured=registered.registerRecovered(context,access.permissionScope,access.user,saved,
       saved.applied.financial?.policies??EXPERIMENTAL_PLANNING_POLICIES);
+    // Presentation hint only. Every POST still checks the pilot and current permissions.
+    return {...captured,registration:{...captured.registration,canReplace:options.enabled()&&pilotAllows(context)}};
   };
   return createHybridPlanEndpoints({ ...gate, ...options.config, realEnabled:options.enabled, readEnabled, origin: options.origin, now, backend, authorize,
     originalMode:'session-capture',original:registered.resolve,revalidateOriginal:registered.resolve,currentOriginal,registerOriginals,registerRecoveredOriginals,

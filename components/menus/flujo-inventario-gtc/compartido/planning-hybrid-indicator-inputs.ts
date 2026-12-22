@@ -32,7 +32,7 @@ export function hybridIndicatorInputs(s: ObservedPlanningSnapshot, c: JointComme
     need(groups.length>0,'Selección fuera del universo híbrido.');
     const independent=hybridInventoryCalendarActive(s),directStocks=hybridInventoryStockCalendar(s),historical=new Set(s.study.input.months.map(m=>m.month));
     const stocks = new Map<string,number>(), costs = new Map<string,number>();
-    const checkedComponents=new Set<string>();
+    const checkedComponents=new Map<string,JointCommercialDistribution['months'][number]>();
     const margins = new Map<string,{value:number;zeros:NonNullable<ReturnType<typeof auditedCommercialAbsence>>[]}>();
     let commercialChecked=false, financialChecked=false, horizonChecked=false;
     function commercial(month: number) {
@@ -54,12 +54,14 @@ export function hybridIndicatorInputs(s: ObservedPlanningSnapshot, c: JointComme
         return m;
     }
     function allocation(group:HybridIndicatorGroup,month:number,field:'sales'|'cost'){
-        const m=commercial(month),key=JSON.stringify([month,field]);
-        if(!checkedComponents.has(key)){
+        const key=JSON.stringify([month,field]);
+        let m=checkedComponents.get(key);
+        if(!m){
+            m=commercial(month);
             const residual=field==='cost'?m.unassignedCost:m.unassignedSales;
             need(m[field]!==null&&residual!==null&&q(residual)>=0n
                 && m.allocations.reduce((n,g)=>n+(g[field]===null?0n:q(g[field]!)),0n)+q(residual)===q(m[field]!), 'Componente comercial no conciliado.');
-            checkedComponents.add(key);
+            checkedComponents.set(key,m);
         }
         const rows=m.allocations.filter(g=>g.id===group.id);need(rows.length===1,'Grupo comercial ausente o duplicado.');return rows[0];
     }

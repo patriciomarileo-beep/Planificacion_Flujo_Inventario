@@ -50,7 +50,7 @@ export function hybridOriginalFinancialContent(s: FrozenPlanningScenario) {
     };
 }
 /** Opaque server registration. It never grants permissions or contains a browser-supplied original. */
-export interface HybridOriginalRegistration { token:string; fingerprint:string; capturedAt:string; registeredAt:string; revisions:FrozenPlanningScenario['identity']['revisions']; royalty?:import('./planning-scenario-session-model').PlanningScenarioSession['hybridRoyalty'] }
+export interface HybridOriginalRegistration { canReplace?:boolean; token:string; fingerprint:string; capturedAt:string; registeredAt:string; revisions:FrozenPlanningScenario['identity']['revisions']; royalty?:import('./planning-scenario-session-model').PlanningScenarioSession['hybridRoyalty'] }
 /** Comparison labels only; originals and operation bindings are never rewritten. */
 export function hybridBoundOriginal(s:FrozenPlanningScenario):FrozenPlanningScenario {
   return {...s,identity:{...s.identity,datasetId:'verified-instance-label',key:'verified-instance-binding'},sourceIdentity:'verified-content-binding',

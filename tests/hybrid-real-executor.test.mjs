@@ -50,11 +50,11 @@ test('disabled real adapter and endpoints perform no authentication, original re
 
 test('the first-save absence checks are inside the same transaction before all three mutations', () => {
   const sql = HYBRID_SAVE_TRANSACTION_SQL;
-  assert(sql.indexOf('BEGIN TRANSACTION') < sql.indexOf('COUNT(*) = 0'));
-  assert(sql.indexOf('HYBRID_SAVE_CONFLICT') < sql.indexOf('DELETE FROM'));
-  assert.equal((sql.match(/COUNT\(\*\) = 0/g) ?? []).length, 3);
-  assert.equal((sql.match(/DELETE FROM/g) ?? []).length, 3);
-  assert.equal((sql.match(/INSERT INTO/g) ?? []).length, 3);
+  assert(sql.indexOf('BEGIN TRANSACTION') < sql.indexOf('IF(e.expected_id IS NULL, COUNT(r.level)=0'));
+  assert(sql.indexOf('HYBRID_SAVE_CONFLICT') < sql.indexOf('MERGE INTO'));
+  assert.equal((sql.match(/ AS expected_id/g) ?? []).length, 3);
+  assert.equal((sql.match(/MERGE INTO/g) ?? []).length, 3);
+  assert.equal((sql.match(/WHEN NOT MATCHED BY TARGET THEN INSERT/g) ?? []).length, 3);
   assert(sql.includes('ROLLBACK TRANSACTION'));
   assert(!sql.includes('_VERSION'));
 });

@@ -137,6 +137,7 @@ export function scenarioAssert(condition: unknown, code: string, reason: string)
   if (!condition) throw new PlanningScenarioError(code, reason);
 }
 const frozenPlainGraphs=new WeakSet<object>();
+export const isFrozenScenarioData=(value:object)=>frozenPlainGraphs.has(value);
 /** Reused source aliases are traversed once. Only fully frozen plain data earns reusable proof. */
 export function freezeScenario<T>(value: T): ScenarioReadonly<T> {
   const active=new WeakSet<object>(),visited=new WeakMap<object,boolean>();
@@ -147,12 +148,12 @@ export function freezeScenario<T>(value: T): ScenarioReadonly<T> {
     const held=visited.get(item);if(held!==undefined)return held;
     active.add(item);
     let plain=[Object.prototype,Array.prototype,null].includes(Object.getPrototypeOf(item));
-    const descriptors=Object.getOwnPropertyDescriptors(item);
-    for(const key of Reflect.ownKeys(descriptors)){
-      const descriptor=descriptors[key as keyof typeof descriptors];if(typeof key!=='string')plain=false;
-      if(!('value'in descriptor))plain=false;
+    for(const key of Reflect.ownKeys(item)){
+      const d=Object.getOwnPropertyDescriptor(item,key)!;
+      if(Array.isArray(item)&&key==='length')continue;
+      if(typeof key!=='string'||!d.enumerable||!('value'in d)){plain=false;continue;}
+      plain=freeze(d.value)&&plain;
     }
-    for(const child of Object.values(item))plain=freeze(child)&&plain;
     Object.freeze(item);active.delete(item);visited.set(item,plain);
     if(plain)frozenPlainGraphs.add(item);
     return plain;

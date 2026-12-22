@@ -1,8 +1,11 @@
+import { diffHybridArchive, MAX_DELTA_BYTES, restoreHybridArchive } from './hybrid-plan-delta';
+import type { HybridSaveDelta } from './hybrid-plan-delta';
 import type { AnnualInventoryPlan } from '../../flujo-inventario/compartido/inventory-annual-plan';
 import { encodeFinancialArchive } from './hybrid-plan-persistence-codec';
 import { decodeFinancialArchiveJson, releaseFinancialArchiveBytes } from './hybrid-plan-archive-json';
 import type { HybridPreparedPlan, HybridSaveMetadata } from './hybrid-plan-persistence';
 import type { HybridSaveHeads } from './hybrid-plan-save-transport';
+import type { HybridSaveReceipt } from './hybrid-plan-save-coordinator';
 import type { PlanningScenarioSession } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-session-model';
 import type { PlanningRuntimeValidity } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-runtime-identity';
 import type { HybridOriginalRegistration } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-hybrid-saved-identity';
@@ -14,20 +17,21 @@ const gzipPair=(compress:boolean)=>(compress?new CompressionStream('gzip'):new D
 const MAX_WIRE=8*1024*1024,MAX_ARCHIVE=192*1024*1024,MAX_PACKET=25*1024*1024;
 export async function boundedBrowserBytes(stream:ReadableStream<Uint8Array>,maximum:number):Promise<Uint8Array>{
  const reader=stream.getReader(),chunks:Uint8Array[]=[];let bytes=0;
- try{for(;;){const p=await reader.read();if(p.done)break;bytes+=p.value.length;if(bytes>maximum)throw Error('La planificación supera el tamaño permitido.');chunks.push(p.value);}}
+ try{for(;;){const p=await reader.read();if(p.done)break;bytes+=p.value.length;if(bytes>maximum)throw new RangeError('La planificación supera el tamaño permitido.');chunks.push(p.value);}}
  catch(error){await reader.cancel().catch(()=>{});throw error;}finally{reader.releaseLock();}
  const result=new Uint8Array(bytes);let at=0;for(const chunk of chunks){result.set(chunk,at);at+=chunk.length;}return result;
 }
 export const browserArchiveHash=async(value:Uint8Array)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',value as Uint8Array<ArrayBuffer>)),v=>v.toString(16).padStart(2,'0')).join('');
 export function browserByteStream(bytes:Uint8Array){return new ReadableStream<Uint8Array>({start(c){c.enqueue(bytes);c.close();}});}
 /** Same lossless v1 graph. Stream tokens into gzip instead of retaining a second 146 MB JSON string. */
-export async function encodeHybridBrowserCheckpoint(session:PlanningScenarioSession):Promise<Uint8Array>{
+async function checkpointBytes(session:PlanningScenarioSession,raw=false):Promise<Uint8Array>{
  if(session.draft)throw Error('Aplica o descarta los cambios pendientes antes de guardar.');
  const graph=encodeFinancialArchive(session),encoder=new TextEncoder();let size=0;
  function* tokens(){yield '{"version":1,"root":'+JSON.stringify(graph.root)+',"nodes":[';for(let i=0;i<graph.nodes.length;i++)yield (i?',':'')+JSON.stringify(graph.nodes[i]);yield '],"strings":[';for(let i=0;i<graph.strings.length;i++)yield(i?',':'')+JSON.stringify(graph.strings[i]);yield ']}';}
  const it=tokens();const stream=new ReadableStream<Uint8Array>({pull(c){let text='';while(text.length<65536){const p=it.next();if(p.done)break;text+=p.value;}if(!text){c.close();return;}const b=encoder.encode(text);size+=b.length;if(size>MAX_ARCHIVE){c.error(Error('El escenario supera el tamaño permitido.'));return;}c.enqueue(b);}});
- try{return await boundedBrowserBytes(stream.pipeThrough(gzipPair(true)),MAX_WIRE);}finally{graph.nodes.length=0;graph.strings.length=0;}
+ try{return await (raw?boundedBrowserBytes(stream,MAX_DELTA_BYTES):boundedBrowserBytes(stream.pipeThrough(gzipPair(true)),MAX_WIRE));}finally{graph.nodes.length=0;graph.strings.length=0;}
 }
+export const encodeHybridBrowserCheckpoint=(session:PlanningScenarioSession)=>checkpointBytes(session);
 export interface VerifiedHybridBrowserCheckpoint {sha256:string;compressedSha256:string;checkpoint:PlanningScenarioSession}
 export async function decodeHybridBrowserRecovery(response:Response,verified?:VerifiedHybridBrowserCheckpoint):Promise<{packet:HybridBrowserRecovery;checkpoint:PlanningScenarioSession}>{
  if(response.headers.get('content-type')!==HYBRID_BROWSER_MEDIA||!response.body)throw Error('Respuesta de planificación incompatible.');
@@ -38,6 +42,86 @@ export async function decodeHybridBrowserRecovery(response:Response,verified?:Ve
  releaseFinancialArchiveBytes(raw);releaseFinancialArchiveBytes(wire);
  return decodeHybridBrowserPacket(packet,verified);
 }
+/** Reuse the applied editor only when the receipt and submitted archive describe the same save. */
+export async function confirmedHybridPacket(view:string,digest:string,receipt:HybridSaveReceipt,recovery:HybridRecoveryVerdict,checkpoint:PlanningScenarioSession,archiveHash?:string){
+ if(view.length>MAX_WIRE||!receipt.hashes)throw Error('Falta el comprobante de los tres niveles.');
+ const encoded=atob(view),wire=new Uint8Array(encoded.length);
+ for(let i=0;i<encoded.length;i++)wire[i]=encoded.charCodeAt(i);
+ const raw=await boundedBrowserBytes(browserByteStream(wire).pipeThrough(gzipPair(false)),MAX_PACKET);
+ const plan=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)) as HybridPreparedPlan;
+ releaseFinancialArchiveBytes(raw);
+ const expected={} as HybridSaveHeads;
+ for(const level of ['general','gender','type'] as const)expected[level]={id:receipt.id,updatedAt:receipt.updatedAt,count:receipt.counts[level],contentHash:receipt.hashes[level]};
+ const {archive,save,context,appliedVersion}=JSON.parse(plan.tables.general[0].DETALLE_JSON).hybrid.manifest,c=checkpoint.original.identity;
+ if(save.id!==receipt.id||save.updatedAt!==receipt.updatedAt||save.updatedBy!==receipt.updatedBy||context.year!==c.year||context.brand!==c.brand||context.className!==c.className
+   ||save.identity.permissionScope!==recovery.metadata.identity.permissionScope||appliedVersion!==checkpoint.applied.version||(archiveHash ? archive.sha256!==archiveHash : archive.compressedSha256!==digest))throw Error('El comprobante no corresponde al aplicado.');
+ const packet:HybridBrowserRecovery={version:1,plan,expected,recovery:{...recovery,metadata:save}};
+ return (await decodeHybridBrowserPacket(packet,{sha256:archive.sha256,compressedSha256:archiveHash?'':digest,checkpoint})).packet;
+}
+export type HybridBaseRows = HybridPreparedPlan['tables']['general'];
+async function browserArchiveBytes(rows:HybridBaseRows,archive:{compressedBytes:number;chunks:number;compressedSha256:string}){
+ const chunks=new Map<number,string>();
+ for(const r of rows){const c=JSON.parse(r.DETALLE_JSON).hybrid.chunk;if(c){
+  if(chunks.has(c.index))throw Error('Fragmentos duplicados.');chunks.set(c.index,c.data);
+ }}
+ const compressed=new Uint8Array(archive.compressedBytes);let at=0;
+ for(let i=0;i<archive.chunks;i++){
+  const data=chunks.get(i);if(!data)throw Error('Archivo incompleto.');
+  const part=atob(data);
+  for(let j=0;j<part.length;j++)compressed[at++]=part.charCodeAt(j);
+ }
+ if(at!==compressed.length||await browserArchiveHash(compressed)!==archive.compressedSha256)throw Error('Archivo modificado.');
+ return compressed;
+}
+
+const inflateDelta=(b:Uint8Array)=>boundedBrowserBytes(browserByteStream(b).pipeThrough(gzipPair(false)),MAX_DELTA_BYTES);
+const gzipUpload=(raw:Uint8Array)=>boundedBrowserBytes(browserByteStream(raw).pipeThrough(gzipPair(true)),MAX_WIRE);
+async function transportBase(rows:HybridBaseRows){
+ const {archive}=JSON.parse(rows[0].DETALLE_JSON).hybrid.manifest;
+ if(archive.encoding!=='gzip-base64-graph-v1'||archive.bytes>MAX_DELTA_BYTES||archive.compressedBytes>MAX_WIRE)throw Error('Base no compatible.');
+ const raw=await inflateDelta(await browserArchiveBytes(rows,archive));
+ if(raw.length!==archive.bytes||await browserArchiveHash(raw)!==archive.sha256)throw Error('Archivo base modificado.');
+ return {raw,hash:archive.sha256 as string,size:archive.compressedBytes as number};
+}
+
+/** Compress only the changes when the recovered checkpoint is available in the worker. */
+export async function encodeHybridBrowserUpload(session:PlanningScenarioSession,rows?:HybridBaseRows):Promise<{bytes:Uint8Array;digest:string;delta?:HybridSaveDelta}>{
+ const base=rows?.length?await transportBase(rows).catch(()=>null):null;
+ if(base){
+  // Fall back to the original streaming encoder for archives beyond the smaller delta limit.
+  const raw=await checkpointBytes(session,true).catch(error=>{
+   if(error instanceof RangeError)return null;
+   throw error;
+  });
+  if(raw){
+   const patch=diffHybridArchive(base.raw,raw);
+   releaseFinancialArchiveBytes(base.raw);
+   const bytes=patch&&await gzipUpload(patch).catch(()=>null);
+   if(bytes&&bytes.length<base.size){
+    const archiveHash=await browserArchiveHash(raw);
+    releaseFinancialArchiveBytes(raw);
+    return {bytes,digest:await browserArchiveHash(bytes),delta:{baseHash:base.hash,archiveHash}};
+   }
+   const full=await gzipUpload(raw);
+   releaseFinancialArchiveBytes(raw);
+   return {bytes:full,digest:await browserArchiveHash(full)};
+  }
+  releaseFinancialArchiveBytes(base.raw);
+ }
+ const bytes=await encodeHybridBrowserCheckpoint(session);
+ return {bytes,digest:await browserArchiveHash(bytes)};
+}
+
+/** Only on explicit pre-submit base loss. Rebuild the exact submission, never re-read the editable session. */
+export async function fullHybridUpload(rows:HybridBaseRows,bytes:Uint8Array,delta:HybridSaveDelta){
+ const base=await transportBase(rows);
+ if(base.hash!==delta.baseHash)throw Error('Cambió el archivo base del envío.');
+ const raw=restoreHybridArchive(base.raw,await inflateDelta(bytes));
+ if(await browserArchiveHash(raw)!==delta.archiveHash)throw Error('No se pudo reconstruir el aplicado.');
+ const full=await gzipUpload(raw);
+ return {bytes:full,digest:await browserArchiveHash(full)};
+}
+
 /** Worker ingress uses the same verified bounded archive, avoiding structured clones of expanded financial graphs. */
 export async function decodeHybridBrowserPacket(packet:HybridBrowserRecovery,verified?:VerifiedHybridBrowserCheckpoint):Promise<{packet:HybridBrowserRecovery;checkpoint:PlanningScenarioSession}>{
  if(packet.version!==1||!packet.plan?.tables?.general?.length||!packet.recovery||typeof packet.recovery.editable!=='boolean'||!['same','changed','unverifiable','archived'].includes(packet.recovery.sourceState)||!Array.isArray(packet.recovery.reasons))throw Error('Falta el estado verificado de la planificación.');
@@ -54,13 +138,10 @@ export async function decodeHybridBrowserPacket(packet:HybridBrowserRecovery,ver
  }
  if(groups.size!==manifest.scopes.length||manifest.scopes.some((scope:{kind:string;gender?:string;type?:string})=>groups.get(JSON.stringify([scope.kind,scope.gender??null,scope.type??null]))?.size!==12))throw Error('Faltan hojas o meses del escenario guardado.');
  if(manifest.archive.encoding!=='gzip-base64-graph-v1'||manifest.archive.bytes>MAX_ARCHIVE||manifest.archive.compressedBytes>MAX_WIRE)throw Error('Archivo de planificación incompatible.');
- const chunks=new Map<number,Uint8Array>();
- for(const r of packet.plan.tables.general){const d=JSON.parse(r.DETALLE_JSON);if(d.hybrid.chunk){const c=d.hybrid.chunk;if(chunks.has(c.index))throw Error('Fragmentos duplicados.');chunks.set(c.index,Uint8Array.from(atob(c.data),v=>v.charCodeAt(0)));}}
- const compressed=new Uint8Array(manifest.archive.compressedBytes);let at=0;
- for(let i=0;i<manifest.archive.chunks;i++){const b=chunks.get(i);if(!b)throw Error('Archivo incompleto.');compressed.set(b,at);at+=b.length;}
- if(at!==compressed.length||await browserArchiveHash(compressed)!==manifest.archive.compressedSha256)throw Error('Archivo modificado.');
- if(verified&&verified.sha256===manifest.archive.sha256&&verified.compressedSha256===manifest.archive.compressedSha256){releaseFinancialArchiveBytes(compressed);chunks.clear();return {packet,checkpoint:verified.checkpoint};}
+ const compressed=await browserArchiveBytes(packet.plan.tables.general,manifest.archive);
+ if(verified&&verified.sha256===manifest.archive.sha256&&verified.compressedSha256===manifest.archive.compressedSha256){releaseFinancialArchiveBytes(compressed);return {packet,checkpoint:verified.checkpoint};}
  const bytes=await boundedBrowserBytes(browserByteStream(compressed).pipeThrough(gzipPair(false)),MAX_ARCHIVE);
  if(bytes.length!==manifest.archive.bytes||await browserArchiveHash(bytes)!==manifest.archive.sha256)throw Error('Contenido financiero modificado.');
- try{return {packet,checkpoint:decodeFinancialArchiveJson(bytes) as PlanningScenarioSession};}finally{releaseFinancialArchiveBytes(bytes);releaseFinancialArchiveBytes(compressed);chunks.clear();}
+ // The server recompresses incremental submissions. Verify the raw digest before reusing the applied session.
+ try{return {packet,checkpoint:verified&&verified.sha256===manifest.archive.sha256?verified.checkpoint:decodeFinancialArchiveJson(bytes) as PlanningScenarioSession};}finally{releaseFinancialArchiveBytes(bytes);releaseFinancialArchiveBytes(compressed);}
 }

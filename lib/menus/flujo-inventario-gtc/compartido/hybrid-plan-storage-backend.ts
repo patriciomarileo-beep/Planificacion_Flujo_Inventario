@@ -1,22 +1,23 @@
 import { assertHybridExecution } from './hybrid-plan-execution';
 import type { HybridExecutionGate, HybridStorageKind } from './hybrid-plan-execution';
 import { prepareHybridRecoveryQuery } from './hybrid-plan-recovery';
-import { HYBRID_SAVE_TRANSACTION_SQL } from './hybrid-plan-save-transaction';
+import { HYBRID_SAVE_TRANSACTION_SQL, HYBRID_PREVIOUS_SAVE_SQL_HASHES } from './hybrid-plan-save-transaction';
 import { HYBRID_PLAN_LIMITS } from './hybrid-plan-persistence';
-import { saveAssert, HybridSaveError } from './hybrid-plan-save-transport';
+import { saveAssert, saveDigest, HybridSaveError } from './hybrid-plan-save-transport';
 import type { HybridRecoveryQuery, HybridStoredPlanRow } from './hybrid-plan-recovery';
 import type { HybridSaveJob } from './hybrid-plan-save-transaction';
 import type { HybridLocalSaveBackend, HybridSavedJob, HybridPendingJob, HybridSaveReceipt } from './hybrid-plan-save-coordinator';
 
 interface StorageMetadata {
   jobReference?:{projectId?:string;location?:string;jobId?:string};
-  labels?:{hybrid_digest?:string;hybrid_digest_tail?:string};
+  labels?:{hybrid_digest?:string;hybrid_digest_tail?:string;hybrid_receipt?:string;hybrid_receipt_tail?:string};
   configuration?:{query?:{query?:string;queryParameters?:Array<{name:string;parameterValue:{value:string}}>}};
   status?:{state?:string;errorResult?:{reason?:string;message?:string}};
 }
 interface StorageJob {
+  canWait?:boolean;
   getMetadata():Promise<[StorageMetadata]>;
-  getQueryResults(options:{autoPaginate:false;maxResults:number;pageToken?:string}):Promise<[readonly Record<string,unknown>[],({pageToken?:string}|null)?]>;
+  getQueryResults(options:{autoPaginate:false;maxResults:number;pageToken?:string}):Promise<[readonly Record<string,unknown>[],({pageToken?:string}|null)?,boolean?]>;
 }
 /** SDK-shaped execution boundary. Both adapters must pass the same contract and live execution gate. */
 export interface HybridPlanStorageClient {
@@ -40,7 +41,7 @@ function failure(error:unknown):never {
 const exactKeys=(value:object,keys:string)=>Object.keys(value).sort().join()===keys;
 export function createHybridPlanStorageBackend(options:HybridExecutionGate&{projectId:string;maximumBytesBilled:string;readMaximumBytesBilled?:string;client:HybridPlanStorageClient}):HybridLocalSaveBackend {
   const enabled=()=>assertHybridExecution(options,options.client.kind);
-  const validateJob=(job:HybridSaveJob,fingerprint:string)=>saveAssert(exactKeys(job,'configuration,jobReference,labels')&&exactKeys(job.configuration,'query')
+  const validateJob=(job:HybridSaveJob,fingerprint:string)=>{saveAssert(exactKeys(job,'configuration,jobReference,labels')&&exactKeys(job.configuration,'query')
     &&exactKeys(job.configuration.query,'maximumBytesBilled,parameterMode,query,queryParameters,useLegacySql,useQueryCache')
     &&job.configuration.query.useLegacySql===false&&job.configuration.query.useQueryCache===false&&job.configuration.query.parameterMode==='NAMED'
     &&job.configuration.query.queryParameters.length===12&&job.configuration.query.queryParameters.map(p=>p.name).sort().join()==='archive,author,brand,className,heads,manifest,rowCount,rows,saveId,savedAt,texts,year'
@@ -49,10 +50,17 @@ export function createHybridPlanStorageBackend(options:HybridExecutionGate&{proj
     &&job.configuration.query.maximumBytesBilled===options.maximumBytesBilled
     &&/^[a-f0-9]{64}$/.test(fingerprint)&&job.labels.hybrid_digest+job.labels.hybrid_digest_tail===fingerprint,
     400,'storage-job','El trabajo no corresponde al contrato coordinado autorizado.');
+    if(job.labels.hybrid_receipt!==undefined||job.labels.hybrid_receipt_tail!==undefined){
+      const p=Object.fromEntries(job.configuration.query.queryParameters.map(p=>[p.name,p.parameterValue.value]));
+      saveAssert((job.labels.hybrid_receipt??'')+(job.labels.hybrid_receipt_tail??'')===saveDigest(JSON.stringify([p.saveId,p.savedAt,p.author,Number(p.rowCount)])),
+        400,'storage-job','El recibo esperado no coincide con el trabajo.');
+    }
+  };
   const metadata=async(job:StorageJob,id:string)=>{
     const [m]=await job.getMetadata();
+    const sql=m.configuration?.query?.query;
     saveAssert(m.jobReference?.jobId===id&&m.jobReference.projectId===options.projectId&&m.jobReference.location==='us-east4'
-      &&m.configuration?.query?.query===HYBRID_SAVE_TRANSACTION_SQL,409,'storage-job','El identificador pertenece a otro trabajo.');
+      &&typeof sql==='string'&&(sql===HYBRID_SAVE_TRANSACTION_SQL||HYBRID_PREVIOUS_SAVE_SQL_HASHES.some(hash=>hash===saveDigest(sql))),409,'storage-job','El identificador pertenece a otro trabajo.');
     const fingerprint=(m.labels?.hybrid_digest??'')+(m.labels?.hybrid_digest_tail??'');
     saveAssert(/^[a-f0-9]{64}$/.test(fingerprint),409,'storage-job','Falta la identidad del trabajo coordinado.');
     if(m.status?.errorResult){
@@ -65,18 +73,34 @@ export function createHybridPlanStorageBackend(options:HybridExecutionGate&{proj
   };
   const completed=async(job:StorageJob,id:string):Promise<HybridSavedJob|HybridPendingJob>=>{
     const {m,fingerprint}=await metadata(job,id);
-    if(m.status?.state!=='DONE')return {fingerprint,pending:true};
-    const [rows,next]=await job.getQueryResults({autoPaginate:false,maxResults:2});
+    const done=m.status?.state==='DONE';
+    if(!done&&(!job.canWait||!m.labels?.hybrid_receipt))return {fingerprint,pending:true};
+    const [rows,next,complete]=await job.getQueryResults({autoPaginate:false,maxResults:2}).catch(()=>{throw new HybridSaveError(503,'storage-receipt-unconfirmed','Esperando confirmación del mismo trabajo.');});
+    if((!done&&complete!==true)||complete===false)return {fingerprint,pending:true};
     saveAssert(rows.length===1&&!next?.pageToken,503,'storage-receipt-unconfirmed','No se pudo confirmar un resultado único.');
     const row=rows[0],counts=typeof row.counts==='string'?JSON.parse(row.counts):row.counts;
     const receipt={id:row.id,updatedAt:row.updatedAt,updatedBy:row.updatedBy,counts} as HybridSaveReceipt;
     saveAssert(typeof receipt.id==='string'&&/^[a-f0-9-]{36}$/i.test(receipt.id)&&typeof receipt.updatedAt==='string'&&Number.isFinite(Date.parse(receipt.updatedAt))
       &&typeof receipt.updatedBy==='string'&&!!receipt.updatedBy.trim()&&receipt.counts?.general===12
       &&['gender','type'].every(key=>{const n=receipt.counts[key as 'type'];return Number.isSafeInteger(n)&&n>0&&n%12===0;}),503,'storage-receipt-unconfirmed','El resultado coordinado está incompleto.');
-    const parameters=Object.fromEntries((m.configuration?.query?.queryParameters??[]).map(p=>[p.name,p.parameterValue.value]));
-    saveAssert(receipt.id===parameters.saveId&&receipt.updatedAt===parameters.savedAt&&receipt.updatedBy===parameters.author
-      &&Object.values(receipt.counts).reduce((sum,n)=>sum+n,0)===Number(parameters.rowCount),503,'storage-receipt-unconfirmed',
+    const count=Object.values(receipt.counts).reduce((sum,n)=>sum+n,0);
+    let matches:boolean;
+    if(m.labels?.hybrid_receipt!==undefined||m.labels?.hybrid_receipt_tail!==undefined){
+      const expected=(m.labels.hybrid_receipt??'')+(m.labels.hybrid_receipt_tail??'');
+      matches=/^[a-f0-9]{64}$/.test(expected)&&expected===saveDigest(JSON.stringify([receipt.id,receipt.updatedAt,receipt.updatedBy,count]));
+    }else{
+      // Older jobs carry no compact receipt. Verify their original parameters unchanged.
+      const p=Object.fromEntries((m.configuration?.query?.queryParameters??[]).map(p=>[p.name,p.parameterValue.value]));
+      matches=receipt.id===p.saveId&&receipt.updatedAt===p.savedAt&&receipt.updatedBy===p.author&&count===Number(p.rowCount);
+    }
+    saveAssert(matches,503,'storage-receipt-unconfirmed',
       'El recibo no coincide con la identidad del trabajo. Conserva el escenario y consulta el mismo identificador.');
+    if(typeof row.hashes==='string'){
+      try{
+        const hashes=JSON.parse(row.hashes);
+        if(hashes&&exactKeys(hashes,'gender,general,type')&&Object.values(hashes).every(h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h)))receipt.hashes=hashes;
+      }catch{ /* Fall back to an authenticated recovery for receipts without usable heads. */ }
+    }
     return {fingerprint,receipt};
   };
   return {kind:options.client.kind,
@@ -112,7 +136,15 @@ export function createHybridPlanStorageBackend(options:HybridExecutionGate&{proj
     async submit(job,fingerprint){enabled();validateJob(job,fingerprint);
       try{
         // A single submission. A lost response is resolved through lookup; no automatic resubmission.
-        const [created]=await options.client.createJob(job),result=await completed(created,job.jobReference.jobId);
+        let created:StorageJob;
+        try{[created]=await options.client.createJob(job);}
+        catch(error){
+          if(!error||typeof error!=='object'||!('code'in error)||error.code!==409)throw error;
+          // Another process may have admitted this same ID after the initial lookup.
+          // Verify that existing job; never turn a conflicting fingerprint into success.
+          created=options.client.job(job.jobReference.jobId,{location:'us-east4'});
+        }
+        const result=await completed(created,job.jobReference.jobId);
         saveAssert(result.fingerprint===fingerprint,409,'id-reused','El identificador pertenece a otro contenido.');
         saveAssert(!('pending'in result),409,'save-pending','El guardado sigue en curso. Consulta el mismo identificador.');
         const params=Object.fromEntries(job.configuration.query.queryParameters.map(p=>[p.name,p.parameterValue.value]));

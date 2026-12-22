@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import { hybridBoundOriginal } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-hybrid-saved-identity';
 import { currentRuntimeOriginalsReady, runtimeOriginalSources } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-current-source-compatibility';
 import { hybridIndicatorOriginalContent } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-hybrid-original-content';
@@ -5,13 +6,15 @@ import { scenarioCanonical } from '../../../../components/menus/flujo-inventario
 import type { FrozenPlanningScenario } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-model';
 import { assertHybridExecution } from './hybrid-plan-execution';
 import type { HybridPersistenceMode, HybridStorageKind } from './hybrid-plan-execution';
+import type { HybridTransportBase } from './hybrid-plan-browser-server';
+import { MAX_DELTA_BYTES } from './hybrid-plan-delta';
 import { decodeHybridBrowserSave, hybridReceiptGeneralPlan, hybridBrowserExpectedHeads } from './hybrid-plan-browser-server';
 import { HYBRID_BROWSER_PROTOCOL } from './hybrid-plan-browser';
 import { canAccessBrand, canEditCompanyData } from '../../../compartido/company-policy';
 import { parseAnnualPlanFilters } from '../../flujo-inventario/compartido/inventory-annual-plan';
 import { restoreHybridPlanPersistence, releaseHybridPlanRecoveryCache } from './hybrid-plan-persistence';
 import { prepareHybridSaveTransaction, validateHybridSaveHeads } from './hybrid-plan-save-transaction';
-import { decodeHybridSaveTransport, HybridSaveError, saveAssert, saveDigest } from './hybrid-plan-save-transport';
+import { HYBRID_SAVE_LIMITS, decodeHybridSaveTransport, HybridSaveError, saveAssert, saveDigest } from './hybrid-plan-save-transport';
 import { financialGraphEqual, deeplyImmutableFinancialData } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-financial-integrity';
 import { planningSessionOriginalIntact } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-session';
 import { recoverPlanningScenarioSession } from '../../../../components/menus/flujo-inventario-gtc/compartido/planning-scenario-recovery';
@@ -28,7 +31,7 @@ import type { HybridPreparedPlan, HybridSaveMetadata } from './hybrid-plan-persi
 import type { HybridSaveJob } from './hybrid-plan-save-transaction';
 
 export const HYBRID_PUBLICATION_BLOCK = 'real-hybrid-storage-disabled';
-export interface HybridSaveReceipt { id: string; updatedAt: string; updatedBy: string; counts: { general: number; gender: number; type: number } }
+export interface HybridSaveReceipt { id: string; updatedAt: string; updatedBy: string; counts: { general: number; gender: number; type: number }; hashes?: Record<'general'|'gender'|'type',string> }
 export interface HybridSavedJob { fingerprint: string; receipt: HybridSaveReceipt }
 export interface HybridPendingJob { fingerprint:string; pending:true }
 /** Storage capability, never an authorization: the coordinator also checks its execution gate. */
@@ -44,7 +47,7 @@ export interface HybridSaveDependencies {
   authorize(request: Request): Promise<{ user: CompanyUser | null; permissionScope: string; status: number }>;
   // This resolver must use trusted server sources. A client archive is not an original-source proof.
   original(context: AnnualPlanFilters, permissionScope: string, user?: CompanyUser, request?: Request): Promise<{
-    session: PlanningScenarioSession; validity: PlanningRuntimeValidity; policies: ScenarioPlanningPolicies;
+    session: PlanningScenarioSession; validity: PlanningRuntimeValidity; policies: ScenarioPlanningPolicies; transportBase?: HybridTransportBase;
   }>;
   revalidateOriginal?: HybridSaveDependencies['original'];
   policies?: ScenarioPlanningPolicies;
@@ -106,12 +109,13 @@ export function hybridSaveOriginalsEquivalent(checkpoint:PlanningScenarioSession
   const inputReady=currentRuntimeOriginalsReady({session:checkpoint,binding:{identity:leftIdentity}},incoming,Date.parse(incoming.snapshot.checkedAt),fields=>{inputReasons=fields;});
   if(!inputReady)console.warn('[V2 Hibrido] Originales de guardado incompatibles',
     JSON.stringify({event:'hybrid-save-originals-conflict',comparison:'financial-prerequisites',part:1,fields:inputReasons}));
-  const leftBound=originalBindingsVerified(checkpoint),rightBound=originalBindingsVerified(trusted),bindings=leftBound&&rightBound;
+  const identical=financialGraphEqual(checkpoint.sources,trusted.sources)&&financialGraphEqual(checkpoint.original,trusted.original);
+  const leftBound=originalBindingsVerified(checkpoint),rightBound=identical?leftBound:originalBindingsVerified(trusted),bindings=leftBound&&rightBound;
   if(!bindings)reportOriginalDifferences('internal-bindings',leftBound,rightBound);
   // Each session keeps its own verified binding. Only compare derived labels AFTER
   // source equivalence and local binding verification; never alter the archived graph.
   const comparable=(s:FrozenPlanningScenario)=>bindings&&inputReady?hybridBoundOriginal(s):s;
-  const originalEqual=hybridRecoveryOriginalsMatch(comparable(checkpoint.original),comparable(trusted.original),
+  const originalEqual=identical||hybridRecoveryOriginalsMatch(comparable(checkpoint.original),comparable(trusted.original),
     (a,b)=>reportOriginalDifferences('complete-originals',a,b));
   // Relevant revisions/catalog are compared in the content proof above; the source
   // vector is already bound locally. Requiring cross-instance hash equality again
@@ -130,19 +134,11 @@ export function validateHybridSaveCheckpoint(checkpoint: PlanningScenarioSession
   saveAssert(royalty===undefined||!royalty.source&&!trusted.hybridRoyalty?.source&&!royaltyAuthority?.previous?.source||financialGraphEqual(royalty,trusted.hybridRoyalty)
     ||financialGraphEqual(royalty,royaltyAuthority?.previous)||royaltyAuthority?.confirmed===true,
     409,'royalty-source','Royalty no coincide con la fuente autorizada ni con la planificación vigente verificada.');
-  if(checkpoint.applied.version>0){
-    const proof=checkpoint.applied.financial,publication=checkpoint.applied.publicationRequest;
-    saveAssert(proof&&publication&&checkpoint.applied.publicationId===publication.id
-      &&proof.baseAppliedVersion+1===checkpoint.applied.version&&publication.token.appliedVersion===proof.baseAppliedVersion
-      &&checkpoint.applied.version<=checkpoint.applied.commercial.operations.length
-      &&financialGraphEqual(publication.currentSources,checkpoint.sources)&&financialGraphEqual(proof.policies,policies),
-      409,'applied-version','El aplicado no conserva su publicación, revisiones y políticas.');
-  }
-  // Match ALL trusted financial content first. Replay the archived immutable source with Stage 4.1,
-  // so jobId/lease renewal cannot alter proofs or require duplicating the full source graph.
-  try { recoverPlanningScenarioSession(checkpoint,policies); }
+  // Recovery verifies the publication, source bindings, policies and financial proof once.
+  if(checkpoint.applied.version>0)saveAssert(checkpoint.applied.version<=checkpoint.applied.commercial.operations.length,
+    409,'applied-version','El aplicado no conserva su historial de operaciones.');
+  try { recoverPlanningScenarioSession(checkpoint,policies,trusted); }
   catch { throw new HybridSaveError(409,'financial-validation','El aplicado no supera las validaciones financieras de V2.'); }
-
 }
 function rebindMetadata(plan: HybridPreparedPlan, metadata: HybridSaveMetadata): HybridPreparedPlan {
   const tables = { general: [], gender: [], type: [] } as HybridPreparedPlan['tables'];
@@ -155,9 +151,8 @@ function rebindMetadata(plan: HybridPreparedPlan, metadata: HybridSaveMetadata):
 }
 /** The backend factory remains detached from the UI. Real I/O requires a live explicit gate. */
 export function createHybridSaveHandler(deps: HybridSaveDependencies) {
-  // Same-instance coalescing is an optimization; durable idempotency is the stable job ID + transaction CAS.
+  // One validation and submission at a time. Job IDs provide durable idempotency across processes.
   let validating = 0;
-  const pending = new Map<string, { fingerprint: string; task: Promise<HybridSaveReceipt> }>();
   const validateExpected = (expected: Parameters<typeof validateHybridSaveHeads>[0]) => {
     validateHybridSaveHeads(expected);
     if (deps.requireAbsent) saveAssert(Object.values(expected).every(head => head === null), 409, 'first-save-only',
@@ -167,7 +162,11 @@ export function createHybridSaveHandler(deps: HybridSaveDependencies) {
       409,'existing-plan-conflict','Los tres niveles deben identificar el mismo guardado esperado. Se conserva el aplicado.');
   };
   return async (request: Request): Promise<Response> => {
-    const respond = (value: unknown, status: number) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
+    const started=performance.now(),timings:Record<string,number>={};
+    const respond = (value: unknown, status: number) => {
+      console.info('[V2 Hibrido] Tiempo de guardado',JSON.stringify({event:'hybrid-save-timing',status,totalMs:Math.round(performance.now()-started),...timings}));
+      return Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
+    };
     let admitted = false;
     let tracking:Record<string,unknown>|undefined;
     try {
@@ -191,6 +190,8 @@ export function createHybridSaveHandler(deps: HybridSaveDependencies) {
       let trustedValue: Awaited<ReturnType<HybridSaveDependencies['original']>>|undefined;
       let recoveredRegistration:HybridOriginalRegistration|undefined;
       let archivedOriginalVerified=false;
+      let base:HybridTransportBase|undefined;
+      let expected,previousJob:HybridSavedJob|HybridPendingJob|null=null;
       const trustedOriginal=async()=>trustedValue??=await deps.original(context,permissionScope,access.user!,request);
       let previousRoyalty:PlanningScenarioSession['hybridRoyalty'];
       const inspectExisting=async(expected: Parameters<typeof validateHybridSaveHeads>[0],confirmedId?:string)=>{
@@ -216,13 +217,22 @@ export function createHybridSaveHandler(deps: HybridSaveDependencies) {
       };
       // Restore missing archived originals before expanding the incoming graph;
       // an existing trusted reference needs no second download of the stored plan.
+      const id=request.headers.get('idempotency-key');
+      saveAssert(typeof id==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id),400,'save-id','Identificador inválido.');
       if(browser){
-        const id=request.headers.get('idempotency-key');
-        saveAssert(typeof id==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id),400,'save-id','Identificador inválido.');
-        const expected=hybridBrowserExpectedHeads(request);validateExpected(expected);
+        expected=hybridBrowserExpectedHeads(request);validateExpected(expected);
         if(archivedId)saveAssert(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(archivedId)&&Object.values(expected).every(head=>head?.id===archivedId),409,'existing-plan-conflict',
           'El identificador recuperado no coincide con los tres niveles esperados. Se conserva el aplicado.');
-        const prior=await deps.backend.lookup('hybrid_save_'+saveDigest(JSON.stringify([context,id])));
+        // The sole full-upload fallback is issued before job lookup, recovery or submission.
+        const baseHash=request.headers.get('x-hybrid-base-sha256');
+        if(baseHash!==null||request.headers.has('x-hybrid-archive-sha256')){
+          saveAssert(archivedId&&deps.originalMode==='session-capture'&&baseHash&&/^[a-f0-9]{64}$/.test(baseHash)
+            &&/^[a-f0-9]{64}$/.test(request.headers.get('x-hybrid-archive-sha256')??''),400,'invalid-delta','Referencia incremental inválida.');
+          try{base=(await trustedOriginal()).transportBase;}
+          catch(error){if(!(error&&typeof error==='object'&&'code'in error&&error.code==='session-original-unavailable'))throw error;}
+          saveAssert(base&&base.id===archivedId&&base.hash===baseHash,409,'delta-base-unavailable','Falta la base del envío incremental.');
+        }
+        const prior=previousJob=await deps.backend.lookup('hybrid_save_'+saveDigest(JSON.stringify([context,id])));
         if(!prior&&archivedId&&deps.originalMode==='session-capture'){
           // The registered immutable original is already server-trusted. The unchanged
           // transaction checks current ID/date/count/content before replacing any row.
@@ -235,79 +245,78 @@ export function createHybridSaveHandler(deps: HybridSaveDependencies) {
         releaseHybridPlanRecoveryCache();
       }
 
-      const decoded=browser?await decodeHybridBrowserSave(request,{id:request.headers.get('idempotency-key')??'',updatedAt:new Date(deps.now()).toISOString(),updatedBy:author,identity:{model:'hybrid',permissionScope}}):null;
-      const envelope = decoded?.envelope??await decodeHybridSaveTransport(request); validateExpected(envelope.expected);
-      const identity = { model: 'hybrid' as const, permissionScope };
-      const requestId=request.headers.get('idempotency-key');
-      let claimed;
-      try { claimed=JSON.parse(envelope.plan.tables.general[0].DETALLE_JSON).hybrid.manifest; }
-      catch { throw new HybridSaveError(400,'invalid-packet','Falta el contrato del escenario completo.'); }
-      saveAssert(claimed?.format==='hybrid-applied-plan'&&claimed.version===1&&financialGraphEqual(claimed.context,context)
-        &&financialGraphEqual(claimed.save?.identity,identity)&&typeof requestId==='string'
-        &&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)
-        &&claimed.save.id===requestId&&claimed.save.updatedBy===author,403,'save-identity',
-        'El contexto, identificador y autor no corresponden a la sesión autorizada.');
+      const metadata:HybridSaveMetadata={id,updatedAt:new Date(deps.now()).toISOString(),updatedBy:author,identity:{model:'hybrid',permissionScope}};
       const trusted=await trustedOriginal();
-      const checkWriteAccess=async(recheckSources=false)=>{
-        assertHybridExecution(deps,deps.backend.kind);
-        const refreshed=await deps.authorize(request);
-        saveAssert(refreshed.user&&refreshed.permissionScope===permissionScope&&refreshed.user.email===author
-          &&canEditCompanyData(refreshed.user)&&canAccessBrand(refreshed.user,context.brand),403,'authorization-changed',
-          'La autorización cambió durante la validación; no se guardó ninguna hoja.');
-        // A verified archive is immutable for this request. A different session may replace
-        // the shared registry; current permissions and transaction heads still gate the write.
-        if(recheckSources&&deps.revalidateOriginal&&!archivedOriginalVerified){
-          const current=await deps.revalidateOriginal(context,permissionScope,refreshed.user,request);
-          saveAssert((deps.originalMode==='session-capture'?trusted.session===current.session:hybridSaveOriginalsEquivalent(trusted.session,current.session))
-            &&(deps.originalMode==='session-capture'||planningRuntimeValidityCurrent(current.validity,deps.now())),409,'source-conflict','Los originales cambiaron antes de enviar la transaccion.');
-        }
-        saveAssert(deps.originalMode==='session-capture'||planningRuntimeValidityCurrent(trusted.validity,deps.now()),409,'expired','Las fuentes deben revalidarse antes de guardar.');
+      const validate=(session:PlanningScenarioSession)=>{
+        if(deps.requireAbsent&&trusted.session.hybridRoyalty?.source)saveAssert(session.hybridRoyalty,409,'royalty-source','Falta el Royalty disponible en los originales confiables.');
+        const start=performance.now();
+        validateHybridSaveCheckpoint(session,trusted.session,trusted.policies,{previous:previousRoyalty,confirmed:!!previousJob});
+        timings.validationMs=Math.round(performance.now()-start);
       };
-      await checkWriteAccess();
-      // Only compact rows/chunks are held here. No financial archive is decoded twice concurrently.
-      const metadata:HybridSaveMetadata={id:requestId,updatedAt:new Date(deps.now()).toISOString(),updatedBy:author,identity};
-      const plan=rebindMetadata(envelope.plan,metadata),prepared=prepareHybridSaveTransaction(plan,envelope.expected,deps);
-      const {job,fingerprint}=prepared,key=job.jobReference.jobId;
-      const progress={pending:true,id:requestId,jobId:key,fingerprint,plan:hybridReceiptGeneralPlan(plan,{...metadata,counts:{general:plan.tables.general.length,gender:plan.tables.gender.length,type:plan.tables.type.length}}),
-        simulated:deps.backend.kind==='local-simulation',...(recoveredRegistration?{originals:recoveredRegistration}:{})};
-      const confirmed=await deps.backend.lookup(key);
-      if(confirmed){
-        saveAssert(confirmed.fingerprint===fingerprint,409,'id-reused','El identificador ya pertenece a otro contenido.');
-        if('pending'in confirmed)tracking=progress;
-        saveAssert(!('pending'in confirmed),409,'save-pending','El mismo guardado sigue en curso; consulta su estado antes de reintentar.');
-      }else if(!browser){
-        await inspectExisting(envelope.expected);
+      const phase=performance.now();
+      const decoded=browser?await decodeHybridBrowserSave(request,metadata,deps,expected,validate,base):null;
+      if(decoded)Object.assign(timings,decoded.transport);
+      const envelope=decoded?.envelope??await decodeHybridSaveTransport(request);
+      if(!decoded){
+        validateExpected(envelope.expected);
+        // Legacy monthly packets supply their own metadata. Check it before rebinding.
+        let raw;
+        try{raw=JSON.parse(envelope.plan.tables.general[0].DETALLE_JSON).hybrid.manifest;}
+        catch{throw new HybridSaveError(400,'invalid-packet','Falta el contrato del escenario completo.');}
+        saveAssert(raw?.save?.id===id&&raw.save.updatedBy===author&&financialGraphEqual(raw.save.identity,metadata.identity)
+          &&financialGraphEqual(raw.context,context),403,'save-identity','El guardado no corresponde a la sesión autorizada.');
       }
-      // Verify the ORIGINAL incoming metadata before rebinding; mixed saves cannot be hidden by canonicalization.
-      let restored;
-      try { restored=decoded?{checkpoint:decoded.checkpoint}:restoreHybridPlanPersistence(envelope.plan,{...context,identity}); }
-      catch { throw new HybridSaveError(400,'invalid-packet','Escenario incompleto, incompatible o modificado.'); }
-      if(deps.requireAbsent&&trusted.session.hybridRoyalty?.source)saveAssert(restored.checkpoint.hybridRoyalty,409,'royalty-source','Falta el Royalty disponible en los originales confiables.');
-      validateHybridSaveCheckpoint(restored.checkpoint,trusted.session,trusted.policies,{previous:previousRoyalty,confirmed:!!confirmed});
-      await checkWriteAccess();
-      if(confirmed)return respond({...confirmed.receipt,reused:true,simulated:deps.backend.kind==='local-simulation',plan:hybridReceiptGeneralPlan(plan,confirmed.receipt),...(recoveredRegistration?{originals:recoveredRegistration}:{})},200);
-      const prior = pending.get(key);
-      if (prior) {
-        saveAssert(prior.fingerprint === fingerprint, 409, 'id-reused', 'El identificador ya pertenece a otro contenido.');
-        const receipt=await prior.task;return respond({...receipt,reused:true,simulated:deps.backend.kind==='local-simulation',plan:hybridReceiptGeneralPlan(plan,receipt)},200);
+      const plan=decoded?envelope.plan:rebindMetadata(envelope.plan,metadata);
+      const prepared=decoded?.prepared??prepareHybridSaveTransaction(plan,envelope.expected,deps);
+      timings.packetMs=Math.round(performance.now()-phase)-(timings.validationMs??0);
+      timings.requestBytes=prepared.requestBytes;
+      const {job,fingerprint,compact}=prepared,claimed=compact.manifest;
+      saveAssert(claimed.format==='hybrid-applied-plan'&&claimed.version===1&&financialGraphEqual(claimed.context,context)
+        &&financialGraphEqual(claimed.save.identity,metadata.identity)&&claimed.save.id===id&&claimed.save.updatedBy===author,
+        403,'save-identity','El contexto, identificador y autor no corresponden a la sesión autorizada.');
+      if(!decoded){
+        previousJob=await deps.backend.lookup(job.jobReference.jobId);
+        if(!previousJob)await inspectExisting(envelope.expected);
+        let restored;
+        try { restored=restoreHybridPlanPersistence(envelope.plan,{...context,identity:metadata.identity}); }
+        catch { throw new HybridSaveError(400,'invalid-packet','Escenario incompleto, incompatible o modificado.'); }
+        validate(restored.checkpoint);
       }
-      saveAssert(pending.size < 8, 429, 'concurrency', 'Hay demasiados guardados en curso.');
-      const task = (async () => {
-        const existing = await deps.backend.lookup(key);
-        if (existing) {
-          saveAssert(existing.fingerprint === fingerprint, 409, 'id-reused', 'El identificador ya pertenece a otro contenido.');
-          if('pending'in existing)tracking=progress;
-          saveAssert(!('pending'in existing),409,'save-pending','El mismo guardado sigue en curso.');
-          return existing.receipt;
-        }
-        // Exactly one submission. On uncertain failure, caller retries the SAME ID; never automatically resubmit.
-        await checkWriteAccess(true);
-        tracking=progress;
-        return deps.backend.submit(job, fingerprint);
-      })();
-      pending.set(key, { fingerprint, task });
-      try { const receipt=await task;return respond({...receipt,simulated:deps.backend.kind==='local-simulation',requestBytes:prepared.requestBytes,plan:hybridReceiptGeneralPlan(plan,receipt),...(recoveredRegistration?{originals:recoveredRegistration}:{})},200); }
-      finally { if (pending.get(key)?.task === task) pending.delete(key); }
+      assertHybridExecution(deps,deps.backend.kind);
+      const refreshed=await deps.authorize(request);
+      saveAssert(refreshed.user&&refreshed.permissionScope===permissionScope&&refreshed.user.email===author
+        &&canEditCompanyData(refreshed.user)&&canAccessBrand(refreshed.user,context.brand),403,'authorization-changed',
+        'La autorización cambió durante la validación; no se guardó ninguna hoja.');
+      // A verified archive is immutable for this request. A different session may replace
+      // the shared registry; current permissions and transaction heads still gate the write.
+      if(!previousJob&&deps.revalidateOriginal&&!archivedOriginalVerified){
+        const current=await deps.revalidateOriginal(context,permissionScope,refreshed.user,request);
+        saveAssert((deps.originalMode==='session-capture'?trusted.session===current.session:hybridSaveOriginalsEquivalent(trusted.session,current.session))
+          &&(deps.originalMode==='session-capture'||planningRuntimeValidityCurrent(current.validity,deps.now())),409,'source-conflict','Los originales cambiaron antes de enviar la transaccion.');
+      }
+      saveAssert(deps.originalMode==='session-capture'||planningRuntimeValidityCurrent(trusted.validity,deps.now()),409,'expired','Las fuentes deben revalidarse antes de guardar.');
+      const counts={general:plan.tables.general.length,gender:plan.tables.gender.length,type:plan.tables.type.length};
+      const summary={simulated:deps.backend.kind==='local-simulation',originals:recoveredRegistration};
+      const progress={pending:true,id,jobId:job.jobReference.jobId,...summary,
+        plan:hybridReceiptGeneralPlan(plan,{...metadata,counts})};
+      if(previousJob){
+        saveAssert(previousJob.fingerprint===fingerprint,409,'id-reused','El identificador ya pertenece a otro contenido.');
+        if('pending'in previousJob)return respond(progress,202);
+        return respond({...summary,...previousJob.receipt,reused:true,plan:hybridReceiptGeneralPlan(plan,previousJob.receipt)},200);
+      }
+      // Return the submitted monthly rows like V1. A pending receipt cannot install them.
+      const view=archivedId&&compact.manifest.archive.encoding==='gzip-base64-graph-v1'
+        ?gzipSync(JSON.stringify(plan),{level:1}).toString('base64'):undefined;
+      const result={...progress,view:view&&view.length<=HYBRID_SAVE_LIMITS.wireBytes?view:undefined};
+      // A compression hint only. The browser can use this ID only after a confirmed receipt.
+      if(decoded&&archivedId&&deps.originalMode==='session-capture'&&claimed.archive.bytes<=MAX_DELTA_BYTES)
+        trusted.transportBase={id,hash:claimed.archive.sha256,gzip:decoded.gzip};
+      tracking=result;
+      const submitting=performance.now();
+      let receipt;
+      try{receipt=await deps.backend.submit(job,fingerprint);}
+      finally{timings.submitMs=Math.round(performance.now()-submitting);}
+      return respond({...result,...receipt,pending:false,requestBytes:prepared.requestBytes},200);
     } catch (error) {
       const detail=error&&typeof error==='object'?error as {code?:string;jobFailed?:boolean}:{};
       if(tracking&&!detail.jobFailed&&['save-pending','storage-unconfirmed','storage-receipt-unconfirmed'].includes(detail.code??''))return respond(tracking,202);
