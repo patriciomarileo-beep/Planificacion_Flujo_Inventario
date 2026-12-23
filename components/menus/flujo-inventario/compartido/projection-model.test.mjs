@@ -77,6 +77,17 @@ test('saved automatic receipts refresh from source; saved manual receipts remain
   assert.equal(historical.adjustments,calculateInventoryAdjustment(historical.closing,historical.opening,500,historical.cost));
 });
 
+test('receipts saved from the accumulated report remain in the plan after the fallback changes', () => {
+  const context = buildProjectionContext(history), key = '2026-8';
+  const saved = { ...get(simulateInventory(context, inputs).months, 2026, 8), receipts: 77,
+    receiptsOrigin: 'Ingreso de TB_REPORTE_ACUMULATIVO_E', readOnly: false };
+  const source = { [key]: { value: 500, origin: 'COMPRA' } };
+  const result = get(simulateInventory(context, { ...inputs, savedMonths: [saved], sourcedReceipts: source }).months, 2026, 8);
+  assert.equal(result.receipts, 77);
+  const edited = get(simulateInventory(context, { ...inputs, savedMonths: [saved], sourcedReceipts: source, receipts: { [key]: 88 } }).months, 2026, 8);
+  assert.equal(edited.receipts, 88);
+});
+
 test('adjustments are the residual of final stock, opening stock, receipts and cost, preserving genuine precision and signs', () => {
   assert.equal(calculateInventoryAdjustment(120,100,40,30),10);
   assert.equal(calculateInventoryAdjustment(90,100,40,30),-20);

@@ -46,6 +46,11 @@ import { royaltyRow } from './royalty-row';
 import { showRoyalty } from '@/lib/menus/flujo-inventario/planificacion/royalty-visibility';
 import { RoyaltyHistoryRow } from './royalty-history-rows';
 import { AccountingMarginHistoryRow } from './accounting-margin-history-row';
+import { receiptCollectionRows } from '../compartido/receipt-collection-rows';
+import { receiptCollectionSnapshot } from './receipt-collection-snapshot';
+import { collectionDraftKey, collectionMonthTotal } from './receipt-collection-editing';
+import type { CollectionDrafts } from './receipt-collection-editing';
+import type { InventoryReceiptsResponse } from '@/lib/menus/flujo-inventario/compartido/inventory-receipts';
 
 interface PlanningSheetProps {
   readOnly?: boolean;
@@ -53,6 +58,12 @@ interface PlanningSheetProps {
   onInvalidDraftChange?: (invalid: boolean) => void;
   onRestoreVersion?: (version: AnnualPlanVersion) => void;
   restoredMonths?: AnnualPlanMonth[];
+  receiptCollections?: InventoryReceiptsResponse | null;
+  receiptCollectionReference?: InventoryReceiptsResponse | null;
+  receiptCollectionDrafts?: CollectionDrafts;
+  onReceiptCollectionChange?: (month: number, collection: string | null, value: string) => void;
+  receiptCollectionsLoading?: boolean;
+  receiptCollectionsError?: string | null;
   versionScope?: { brand: string; className: string };
   versions?: MonthlyPlanVersionSelection;
   variationReferences?: SourcedSalesValues;
@@ -131,6 +142,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
   const [showBusinessDetails, setShowBusinessDetails] = useState(false);
   const [showMarginDetails, setShowMarginDetails] = useState(false);
   const [showCostDetails, setShowCostDetails] = useState(false);
+  const [showReceiptCollections, setShowReceiptCollections] = useState(false);
   const businessDetails = useSalesBusinessDetails(showBusinessDetails || showMarginDetails || showCostDetails, props.salesSourceResponse, props.salesScenario);
   const editedSalesRows = rows.filter(row => !row.readOnly && (persistence?.plan || monthlySales[`${row.year}-${row.month}`] !== undefined));
   const { sales: adjustedBusinessDetails, margins: marginDetails, costs: costDetails } = planningBusinessBreakdown(businessDetails.rows, businessDetails.costs, {
@@ -172,6 +184,10 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       comparison={(historicalYear, month, kind) => {
         if (props.commercialData && (kind === 'sales' || kind === 'margin' || kind === 'cost')
           && (historicalYear === year - 1 || historicalYear === year - 2)) return monthlySheetComparison(props.commercialData, historicalYear, month, kind);
+        if (kind === 'receipts' && historicalYear < 2026) {
+          const report = props.sourcedReceipts?.[`${historicalYear}-${month}`];
+          if (report?.origin.includes('REPORTE_ACUMULATIVO_E')) return { value: report.value, comparable: true, reason: report.origin };
+        }
         if (historicalYear >= 2026 && kind !== 'days') {
           const point = scenarioYearMonths(scenarioMonths, history, historicalYear, props.sourcedSales, props.sourcedCosts, props.sourcedMargins, props.sourcedReceipts)
             .find(row => row.month === month);
@@ -315,9 +331,31 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
     { id: 'opening', label: 'Stock inicial', unit: 'MM CLP · Apertura', kind: 'calculated', groupStart: 'inventory',
       cells: rows.map((row) => value(row.opening, row.sourceLabel ?? 'Cierre del mes anterior.')) },
     { id: 'receipts', label: 'Ingresos', unit: 'MM CLP · Recepciones', kind: 'editable',
+      disclosure: { expanded: showReceiptCollections, onToggle: () => setShowReceiptCollections(current => !current), label: 'Desplegar ingresos por colección', text: 'Por colección' },
+      breakdown: showReceiptCollections && props.receiptCollections ? !props.onReceiptCollectionChange ? receiptCollectionRows([props.receiptCollections], year, rows.map(row => row.month))
+        : (props.receiptCollections.collections ?? []).filter(group => group.months.some(point => point.year === year && point.value !== null && (point.value !== 0 || point.sources?.includes('MANUAL')))
+          || Object.keys(props.receiptCollectionDrafts ?? {}).some(key => { const [y, , name] = JSON.parse(key); return y === year && name === group.collection; }))
+          .map(group => ({ id: JSON.stringify(['receipt-collection', group.collection]), label: group.collection ?? 'Sin colección', hierarchy: true,
+            months: rows.map(row => row.month),
+            semester: { rule: 'sum' as const, values: rows.map(row => ({ month: row.month, value: group.months.find(point => point.year === year && point.month === row.month)?.value ?? null })) },
+            cells: rows.map(row => {
+              const point = group.months.find(item => item.year === year && item.month === row.month);
+              const draft = props.receiptCollectionDrafts?.[collectionDraftKey(year, row.month, group.collection)];
+              const locked = row.readOnly || props.readOnly || props.receiptCollectionReference?.collections?.some(collection => collection.months.some(item => item.year === year && item.month === row.month && item.sources?.includes('CTO_ACUM_INGRESO')));
+              if (locked) return { kind: 'value' as const, value: point?.value ?? null, unit: 'money' as const, provenance: 'Dato de origen; solo lectura.', showEmptyLabel: true, emptyLabel: '—' };
+              return { kind: 'editable' as const, props: { label: `Ingreso ${group.collection ?? 'Sin colección'} ${row.month}/${year} en MM CLP`, min: 0,
+                value: draft ?? point?.value ?? '', exactValue: point?.value ?? null, manual: draft !== undefined || point?.sources?.includes('MANUAL'),
+                origin: 'Ingreso por colección; al modificar se recalcula el total mensual.', onChange: (raw: string) => props.onReceiptCollectionChange?.(row.month, group.collection, raw) } };
+            }) })) : undefined,
+      breakdownNote: props.receiptCollectionsLoading ? 'Cargando ingresos por colección...'
+        : props.receiptCollectionsError ? 'No se pudo cargar el detalle por colección.'
+        : props.onReceiptCollectionChange && props.receiptCollections ? 'En meses sin ingreso de Plan Flujo Inventario puedes editar las colecciones existentes; el total será su suma.'
+        : !props.receiptCollections || receiptCollectionRows([props.receiptCollections], year, rows.map(row => row.month)).length === 0 ? 'Sin ingresos por colección para los filtros seleccionados.'
+        : 'Detalle por colección de las fuentes de inventario y reporte acumulativo, solo lectura. Puede diferir del total si este usa compras o ajustes manuales.',
       cells: rows.map((row) => {
         const key = row.year + '-' + row.month;
         return { kind: 'editable', props: { label: label('Ingresos previstos', row) + ' en MM CLP', min: 0, manual: receipts[key] !== undefined,
+          disabled: props.receiptCollections?.collections?.some(group => group.months.some(point => point.year === year && point.month === row.month && point.sources?.includes('MANUAL'))),
           value: receipts[key] ?? inputSuggestion(row.receipts), origin: row.receiptsOrigin, exactValue: row.receipts,
           onChange: (raw) => { forgetFinancialDaysDraft(key); setValidationError(null); onReceiptChange(key, raw); } } };
       }), references: historicalRows('receipts', 'Ingresos de mercadería') },
@@ -491,6 +529,19 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
 
   const snapshotSheet = (): AnnualPlanVersionMonth[] | null => {
     if (props.readOnly) return null;
+    if (Object.entries(props.receiptCollectionDrafts ?? {}).some(([key, raw]) => { const [y, month] = JSON.parse(key); return y === year && month !== 0 && (raw.trim() === '' || !Number.isFinite(Number(raw)) || Number(raw) < 0); })) {
+      setValidationError('Corrige los valores de ingresos por colección antes de guardar.'); return null;
+    }
+    if (props.receiptCollections && rows.some(row => props.receiptCollections!.collections?.some(group => group.months.some(point => point.year === year && point.month === row.month && point.sources?.includes('MANUAL')))
+      && (row.receipts === null || Math.abs(row.receipts - collectionMonthTotal(props.receiptCollections!, year, row.month)) > 1e-8 * Math.max(1, Math.abs(row.receipts))))) {
+      setValidationError('El ingreso mensual debe coincidir con la suma de sus colecciones.'); return null;
+    }
+    if (props.receiptCollectionsLoading || props.receiptCollectionsError || props.receiptCollections === null
+      || (props.receiptCollections && (!Array.isArray(props.receiptCollections.collections)
+        || (props.versionScope && (props.receiptCollections.brand !== props.versionScope.brand || props.receiptCollections.className !== props.versionScope.className))
+        || (props.receiptCollections.years && !props.receiptCollections.years.includes(year))))) {
+      setValidationError('Espera la carga del detalle de ingresos por colección o reintenta antes de guardar.'); return null;
+    }
     if (props.royaltyRequired && !props.royalty) { setValidationError('Espera la carga de royalty o reintenta antes de guardar.'); return null; }
     if (financialDaysErrors.length) { setValidationError('Corrige los objetivos de Días Financieros antes de guardar.'); return null; }
     if (rows.some(row => !row.actual && props.royaltyDrafts?.[`${row.year}-${row.month}`] !== undefined
@@ -514,6 +565,7 @@ export function PlanificacionFlujoInventario(props: PlanningSheetProps) {
       royaltyOverride: !row.actual && props.royaltyOverrides?.[`${row.year}-${row.month}`] !== undefined
         ? Number(props.royaltyOverrides[`${row.year}-${row.month}`]) : null,
       businessDetails: row.actual ? undefined : props.businessMonths[`${row.year}-${row.month}`],
+      ...(props.receiptCollections ? { receiptCollectionDetails: receiptCollectionSnapshot(props.receiptCollections, year, row.month) } : {}),
       previousYearSales: variationReferenceFor(row.month)?.value ?? null,
       variation: variationFromSales(variationReferenceFor(row.month)?.value, row.sales),
       inventoryDays: financialDays(row.month).value,

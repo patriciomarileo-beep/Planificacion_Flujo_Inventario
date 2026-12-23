@@ -2,7 +2,7 @@ import { saveAuditParams, saveAuditSql } from '../../../compartido/save-audit';
 import type { SaveActor } from '../../../compartido/save-audit';
 import { randomUUID } from 'node:crypto';
 import type { BigQuery } from '@google-cloud/bigquery';
-import { ANNUAL_PLAN_TABLE, validateAnnualPlanMonths } from './inventory-annual-plan';
+import { ANNUAL_PLAN_TABLE, ANNUAL_RECEIPT_COLLECTION_TABLE, validateAnnualPlanMonths } from './inventory-annual-plan';
 import type { AnnualInventoryPlan, AnnualPlanFilters } from './inventory-annual-plan';
 
 // Numeric columns are the actual unrounded sheet values in MM CLP (percentages/days excepted).
@@ -23,6 +23,7 @@ export const ANNUAL_PLAN_SCHEMA = [
   { name: 'ACTUALIZADO_POR', type: 'STRING', mode: 'REQUIRED' },
 ];
 const table = '`' + ANNUAL_PLAN_TABLE + '`';
+const collectionTable = '`' + ANNUAL_RECEIPT_COLLECTION_TABLE + '`';
 const where = 'ANIO = @year AND MARCA = @brand AND CLASE = @className';
 export class AnnualPlanConflictError extends Error {}
 
@@ -91,7 +92,7 @@ export function createAnnualPlanStore(client: Pick<BigQuery, 'query'>, location 
     const rowsJson = JSON.stringify(months.map(({ year: _year, month, ...detail }) => ({ month, ...detail,
       detail: JSON.stringify({ phase: detail.phase, readOnly: detail.readOnly, sourceLabel: detail.sourceLabel,
         salesOrigin: detail.salesOrigin, receiptsOrigin: detail.receiptsOrigin, marginOrigin: detail.marginOrigin, costOrigin: detail.costOrigin,
-        businessDetails: detail.businessDetails, royaltyOverride: detail.royaltyOverride, missing: detail.missing }),
+        businessDetails: detail.businessDetails, receiptCollectionDetails: detail.receiptCollectionDetails, royaltyOverride: detail.royaltyOverride, missing: detail.missing }),
     })));
     try {
       await client.query({ ...options, query: `
@@ -100,14 +101,22 @@ export function createAnnualPlanStore(client: Pick<BigQuery, 'query'>, location 
           FROM ${table} WHERE ${where}) AS 'ANNUAL_PLAN_CONFLICT';
         ${saveAuditSql('GUARDAR_PLAN_ANUAL', 'FLUJO_INVENTARIO', '/api/inventory-annual-plan', ANNUAL_PLAN_TABLE,
           `(SELECT TO_JSON(ARRAY(SELECT AS STRUCT * FROM ${table} WHERE ${where} ORDER BY MES)))`,
-          `TO_JSON(STRUCT(@year AS anio, @brand AS marca, @className AS clase, PARSE_JSON(@rowsJson) AS meses))`)}
+          `TO_JSON(STRUCT(@year AS anio, @brand AS marca, @className AS clase, PARSE_JSON(@rowsJson, wide_number_mode => 'round') AS meses))`)}
         DELETE FROM ${table} WHERE ${where};
+        DELETE FROM ${collectionTable} WHERE ${where};
         INSERT INTO ${table} (ANIO, MES, MARCA, CLASE, ${numbers.map(([, col]) => col).join(', ')},
           DETALLE_JSON, ID_GUARDADO, ACTUALIZADO_EN, ACTUALIZADO_POR)
         SELECT @year, CAST(JSON_VALUE(row, '$.month') AS INT64), @brand, @className,
           ${numbers.map(([key]) => `CAST(JSON_VALUE(row, '$.${key}') AS FLOAT64)`).join(', ')},
           JSON_VALUE(row, '$.detail'), @id, TIMESTAMP(@updatedAt), @updatedBy
         FROM UNNEST(JSON_QUERY_ARRAY(@rowsJson)) AS row;
+        INSERT INTO ${collectionTable} (ANIO, MES, MARCA, CLASE, COLECCION, INGRESO_MM_CLP, FUENTES, ID_GUARDADO, ACTUALIZADO_EN, ACTUALIZADO_POR)
+        SELECT @year, CAST(JSON_VALUE(row, '$.month') AS INT64), @brand, @className,
+          JSON_VALUE(collection, '$.collection'), CAST(JSON_VALUE(collection, '$.value') AS FLOAT64),
+          ARRAY(SELECT JSON_VALUE(source) FROM UNNEST(JSON_QUERY_ARRAY(collection, '$.sources')) AS source),
+          @id, TIMESTAMP(@updatedAt), @updatedBy
+        FROM UNNEST(JSON_QUERY_ARRAY(@rowsJson)) AS row,
+          UNNEST(IFNULL(JSON_QUERY_ARRAY(row, '$.receiptCollectionDetails'), [])) AS collection;
         COMMIT TRANSACTION;
       `, params: { ...filters, ...audit, rowsJson, id, updatedAt, updatedBy, expectedId: expectedId ?? '' } });
     } catch (error) {

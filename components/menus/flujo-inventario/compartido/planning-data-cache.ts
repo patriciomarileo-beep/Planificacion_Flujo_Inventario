@@ -1,4 +1,4 @@
-type Source = 'history' | 'toolbox' | 'purchases';
+type Source = 'history' | 'toolbox' | 'purchases' | 'receiptReport' | 'annual';
 type Versions = Partial<Record<Source, string>>;
 interface CachedBody { source?: string; cacheVersion?: string | null; error?: string; [key: string]: unknown }
 interface Entry { value?: CachedBody; pending?: Promise<CachedBody>; used: number }
@@ -11,7 +11,7 @@ export class PlanningRequestError extends Error {
 export function planningSources(url: string): Source[] {
   return url.startsWith('/api/inventory-history/options') ? ['history', 'toolbox']
     : url.startsWith('/api/inventory-collection-purchases') ? ['purchases']
-    : url.startsWith('/api/inventory-receipts') ? ['history', 'purchases']
+    : url.startsWith('/api/inventory-receipts') ? ['history', 'purchases', 'receiptReport', 'annual']
     : url.startsWith('/api/inventory-brand-plan') ? ['history', 'toolbox']
     : url.startsWith('/api/inventory-history') ? ['history'] : ['toolbox'];
 }
@@ -20,7 +20,7 @@ export function createPlanningDataCache(fetcher: typeof fetch = fetch, requestTi
   const entries = new Map<string, Entry>();
   const unverified = new Set<Source>();
   const listeners = new Set<() => void>();
-  const revisions = { history: 0, toolbox: 0, purchases: 0 };
+  const revisions = { history: 0, toolbox: 0, purchases: 0, receiptReport: 0, annual: 0 };
   let versions: Versions = {}, error: string | null = null, denied = false;
   let versionRequest: Promise<void> | null = null;
   const notify = () => listeners.forEach(listener => listener());
@@ -37,7 +37,7 @@ export function createPlanningDataCache(fetcher: typeof fetch = fetch, requestTi
   const signature = (url: string) => planningSources(url).map(source => revisions[source]).join('|');
   const authFailure = () => {
     if (denied) return;
-    denied = true; entries.clear(); unverified.clear(); versions = {}; invalidate(['history', 'toolbox', 'purchases']);
+    denied = true; entries.clear(); unverified.clear(); versions = {}; invalidate(['history', 'toolbox', 'purchases', 'receiptReport', 'annual']);
   };
   async function fetchBody(url: string, timeoutMs: number) {
     const controller = new AbortController();
@@ -109,7 +109,7 @@ export function createPlanningDataCache(fetcher: typeof fetch = fetch, requestTi
         const recovering = error !== null;
         denied = false; error = null;
         const changed = merge(body.versions);
-        const refresh: Source[] = recovering ? ['history', 'toolbox', 'purchases'] : [...new Set([...changed, ...unverified])];
+        const refresh: Source[] = recovering ? ['history', 'toolbox', 'purchases', 'receiptReport', 'annual'] : [...new Set([...changed, ...unverified])];
         unverified.clear();
         if (refresh.length) invalidate(refresh);
         notify();
@@ -126,7 +126,7 @@ export function createPlanningDataCache(fetcher: typeof fetch = fetch, requestTi
       if (!versions[source]) return true;
       try { return typeof version === 'string' && JSON.parse(version)[source] === versions[source]; } catch { return false; }
     },
-    revision: (source: Source | 'all') => source === 'all' ? `${revisions.history}|${revisions.toolbox}|${revisions.purchases}` : String(revisions[source]),
+    revision: (source: Source | 'all') => source === 'all' ? `${revisions.history}|${revisions.toolbox}|${revisions.purchases}|${revisions.receiptReport}|${revisions.annual}` : String(revisions[source]),
     versionError: () => error };
 }
 

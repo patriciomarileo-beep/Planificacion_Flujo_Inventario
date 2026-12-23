@@ -10,7 +10,10 @@ export async function GET(request: NextRequest) {
   if (!access.user) {
     return NextResponse.json({ error: access.error }, { status: access.status, headers });
   }
-  const versions = await readInventoryVersions(['history', 'toolbox', 'purchases'], true);
-  return versions ? NextResponse.json({ versions }, { headers })
+  const [versions, receiptVersions] = await Promise.all([
+    readInventoryVersions(['history', 'toolbox', 'purchases'], true),
+    readInventoryVersions(['receiptReport', 'annual'], true),
+  ]);
+  return versions ? NextResponse.json({ versions: { ...versions, ...receiptVersions } }, { headers })
     : NextResponse.json({ error: 'No se pudo comprobar si BigQuery cambió. Revisa la conexión y la sesión de Google Cloud.' }, { status: 503, headers });
 }

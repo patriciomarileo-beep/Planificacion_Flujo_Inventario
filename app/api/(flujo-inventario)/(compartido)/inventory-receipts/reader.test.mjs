@@ -43,6 +43,58 @@ test('TODAS applies the fallback per class before consolidation, avoiding double
  assert.equal(result.classes.find(group=>group.className==='CALZADO').months[0].value,100);
  assert.equal(result.classes.find(group=>group.className==='VESTUARIO').months[0].value,null);
 });
+test('collection breakdown uses only inventory amounts and consolidates matching collections across selected classes',async()=>{
+ const {state,read}=fixture([
+  row(2027,1,{receipts:30,receiptEvidence:2,collectionReceipts:[{collection:'WINTER',receipts:10.125},{collection:null,receipts:19.875}]}),
+  row(2027,1,{className:'VESTUARIO',receipts:20,receiptEvidence:1,collectionReceipts:[{collection:'WINTER',receipts:20}]}),
+  row(2027,2,{className:'VESTUARIO',purchase:99,purchaseRecords:1}),
+  row(2026,1,{collectionReceipts:[{collection:'OLD',receipts:100}]}),
+ ]);
+ const result=await read({...filters,className:'__TOTAL_BRAND__',years:[2027]});
+ const winter=result.collections.find(item=>item.collection==='WINTER');
+ assert.equal(winter.months[0].value,30.125); assert.equal(winter.months[1].value,null);
+ assert.equal(result.collections.find(item=>item.collection===null).months[0].value,19.875);
+ assert.equal(result.months[1].value,99);
+ assert.match(state.calls[1].query,/COLECCION/); assert.match(state.calls[1].query,/SUM\(CTO_ACUM_INGRESO\)/);
+});
+test('report receipts fill missing inventory amounts only for a year and class without a saved plan',async()=>{
+ const {read}=fixture([
+  row(2027,1,{receipts:12,receiptEvidence:1,reportReceipts:99,reportEvidence:1,purchase:42,purchaseRecords:1}),
+  row(2027,2,{reportReceipts:7.123456,reportEvidence:1,purchase:42,purchaseRecords:1}),
+  row(2027,3,{reportReceipts:0,reportEvidence:1,purchase:42,purchaseRecords:1}),
+  row(2027,4,{reportReceipts:99,reportEvidence:1,purchase:42,purchaseRecords:1,hasSavedPlan:true}),
+  row(2027,5,{reportReceipts:null,reportEvidence:0,purchase:42,purchaseRecords:1}),
+  row(2027,6,{reportReceipts:10,reportEvidence:1}),
+  row(2027,6,{className:'VESTUARIO',reportReceipts:30,reportEvidence:1,purchase:4,purchaseRecords:1,hasSavedPlan:true}),
+ ]);
+ const result=await read({...filters,className:'__TOTAL_BRAND__',years:[2027]});
+ const month=n=>result.months.find(item=>item.month===n);
+ assert.equal(month(1).value,12);
+ assert.equal(month(2).value,7.123456); assert.match(month(2).origin,/REPORTE_ACUMULATIVO_E/);
+ assert.equal(month(3).value,0);
+ assert.equal(month(4).value,42); assert.doesNotMatch(month(4).origin,/REPORTE_ACUMULATIVO_E/);
+ assert.equal(month(5).value,42);
+ assert.equal(month(6).value,14);
+ assert.equal(result.classes.find(group=>group.className==='VESTUARIO').months[5].value,4);
+});
+test('collection detail uses the selected source per class and month without double counting',async()=>{
+ const {read}=fixture([
+  row(2027,1,{receipts:10,receiptEvidence:1,collectionReceipts:[{collection:'WINTER',receipts:10}],
+    reportReceipts:900,reportEvidence:1,reportCollectionReceipts:[{collection:'WINTER',receipts:900}]}),
+  row(2027,1,{className:'VESTUARIO',reportReceipts:20,reportEvidence:1,
+    reportCollectionReceipts:[{collection:'WINTER',receipts:15},{collection:'SUMMER',receipts:5}]}),
+  row(2027,2,{reportReceipts:30,reportEvidence:1,hasSavedPlan:true,purchase:7,purchaseRecords:1,
+    reportCollectionReceipts:[{collection:'WINTER',receipts:30}]}),
+  row(2027,3,{reportReceipts:0,reportEvidence:1,reportCollectionReceipts:[{collection:'ZERO',receipts:0}]}),
+ ]);
+ const result=await read({...filters,className:'__TOTAL_BRAND__',years:[2027]});
+ const winter=result.collections.find(item=>item.collection==='WINTER');
+ assert.equal(result.months[0].value,30); assert.equal(winter.months[0].value,25);
+ assert.deepEqual(new Set(winter.months[0].sources),new Set(['CTO_ACUM_INGRESO','REPORTE_ACUMULATIVO_E']));
+ assert.equal(result.collections.find(item=>item.collection==='SUMMER').months[0].value,5);
+ assert.equal(winter.months[1].value,30); assert.equal(result.months[1].value,7);
+ assert.equal(result.collections.find(item=>item.collection==='ZERO').months[2].value,0);
+});
 test('invalid filters and excessive or unknown query sizes never become data',async()=>{
  assert.deepEqual(parseInventoryReceiptFilters(new URLSearchParams('marca=rockford&clase=__TOTAL_BRAND__')),{brand:'ROCKFORD',className:'__TOTAL_BRAND__'});
  for(const p of ['marca=__ALL_BRANDS__&clase=CALZADO','marca=ROCKFORD&clase=__OTHER__','marca=ROCKFORD'])assert.equal(parseInventoryReceiptFilters(new URLSearchParams(p)),null);

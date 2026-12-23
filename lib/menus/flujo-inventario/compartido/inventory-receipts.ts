@@ -5,6 +5,7 @@ export interface InventoryReceiptReadFilters extends InventoryReceiptFilters { y
 export interface InventoryReceiptMonth { year: number; month: number; value: number | null; origin: string }
 export interface InventoryReceiptsResponse extends InventoryReceiptFilters {
   source: 'bigquery'; months: InventoryReceiptMonth[]; cacheVersion?: string | null;
+  collections?: Array<{ collection: string | null; months: Array<{ year: number; month: number; value: number | null; sources?: string[] }> }>;
   classes?: Array<{ className: string; months: InventoryReceiptMonth[] }>;
   years?: number[];
 }

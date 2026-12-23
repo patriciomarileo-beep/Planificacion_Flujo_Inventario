@@ -35,9 +35,11 @@ components/
 - `flujo-inventario.module.css`: estilos comunes y adaptación a distintos tamaños de pantalla.
 - La tipografía Arial, los valores financieros de 15 px y los colores base de tablas se definen con variables en `app/(compartido)/globals.css`. Las tablas de Reportería y los detalles desplegados de los gráficos comparten en `flujo-inventario.module.css` la presentación de Hoja Mensual, independientemente del ancho de pantalla.
 - `planning-data-cache.ts`, `planning-preload.ts` y `use-planning-filters-ready.ts`: reutilización de datos y espera de cambios de filtros.
+- `receipt-collection-rows.ts`: filas de ingresos por colección compartidas entre Planificación y el consolidado. La edición y la preparación del detalle para guardar permanecen en `planificacion/`.
 - `use-*.ts`: lecturas y estado de las fuentes de datos comunes.
 - `brand-commercial-plan.ts` y `use-brand-annual-plans.ts`: consolidan las ventas y referencias de los planes guardados por clase para la opción TODAS; las clases sin plan conservan sus importes de Toolbox. La variación se calcula sobre las sumas monetarias, sin promediar porcentajes.
 - `planning-financial-days.ts`: calcula Días Financieros y despeja Ingresos previstos al editar los días de un mes habilitado. H1 promedia enero–junio, H2 julio–diciembre y Total anual los doce meses, sin redondeo previo, también en las referencias de otros años. Los objetivos que requieren ingresos negativos se rechazan; el guardado conserva los ingresos y el indicador recalculados.
+- Ingresos utiliza `CTO_ACUM_INGRESO` cuando tiene registros no nulos y distintos de cero. Para una marca, clase y año sin plan anual guardado, si no hay ese dato utilizable, usa la suma mensual de `Ingreso` de `TB_REPORTE_ACUMULATIVO_E` en MM CLP, incluidos los ceros; si tampoco está disponible, conserva el respaldo de compras existente. La selección se hace por clase antes de consolidar. El detalle por colección muestra la referencia de inventario o, cuando no está disponible, la del reporte; puede diferir del plan guardado.
 - `monthly-plan-versions.tsx` en Planificación guarda copias de los 12 meses de la hoja en la tabla anual de versiones, con descripción, autor autenticado y fecha. Consulta las últimas 50 versiones por año, marca y clase; utiliza el mismo cálculo y validación que el guardado de la hoja.
 - `monthly-plan-version-browser.tsx`, `use-monthly-plan-version-selection.ts` y `monthly-plan-version-grid.ts` permiten seleccionar versiones desde Hoja mensual. La consulta se limita al año, marca y clase activos y muestra los valores guardados en modo de solo lectura. La hoja actual conserva sus ediciones al consultar una versión y volver. La acción Recuperar para editar carga una copia de la versión como borrador; GUARDAR actualiza el forecast principal y GUARDAR VERSIÓN crea otra copia sin modificar la original. Los datos REAL actuales mantienen prioridad.
 - `projection-model.ts`, `scenario-year.ts`, `monthly-sheet-commercial-data.ts` y los modelos de indicadores: cálculos reutilizados por las vistas.
@@ -68,6 +70,7 @@ Diccionario reutiliza las fórmulas de los modelos comunes; no necesita una API 
 | Función | Ubicación |
 | --- | --- |
 | Crear o verificar la tabla de Hoja mensual | `scripts/menus/flujo-inventario/planificacion/create-inventory-annual-table.mjs` |
+| Crear las tablas de colecciones de Hoja mensual y versiones | `scripts/menus/flujo-inventario/planificacion/create-inventory-annual-collection-table.mjs` y `create-inventory-annual-version-collection-table.mjs` |
 | Crear la tabla de roles y marcas | `sql/menus/usuarios-y-permisos/project-access.sql` |
 | Despliegue y su prueba sin acceso a GCP | `scripts/compartido/deploy-cloud-run.ps1` y `deploy-cloud-run.test.ps1` |
 | Cabecera y navegación | `components/compartido/dashboard-shell.tsx` |

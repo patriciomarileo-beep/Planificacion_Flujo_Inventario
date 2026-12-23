@@ -58,6 +58,31 @@ const { royaltyRow } = await import('./royalty-row.ts');
 const { accountingMarginRow } = await import('./accounting-margin-row.ts');
 const { AccountingMarginHistoryRow } = await import('./accounting-margin-history-row.tsx');
 const noop = () => {};
+test('Ingresos exposes source collection detail for the selected year without changing editable forecast totals', () => {
+  const value = props();
+  value.receiptCollections = { collections: [
+    { collection: 'WINTER', months: [{ year: 2027, month: 1, value: 100.125 }, { year: 2027, month: 2, value: 200 }] },
+    { collection: 'OLD', months: [{ year: 2026, month: 1, value: 999 }] },
+  ] };
+  const receipt = gridFor(value).props.rows.find(row => row.id === 'receipts');
+  assert.equal(receipt.breakdown.length, 1);
+  assert.equal(receipt.breakdown[0].label, 'WINTER');
+  assert.equal(receipt.breakdown[0].cells[0].value, 100.125);
+  assert.equal(receipt.breakdown[0].semester.values[1].value, 200);
+  assert.notEqual(receipt.breakdown[0].cells[0].value, value.rows[0].receipts);
+  assert.match(receipt.breakdownNote, /ajustes manuales/);
+});
+
+test('pre-2026 receipt comparisons use report fallback only when present', () => {
+  const value = props(); value.comparisonYears = [2025];
+  value.history = [{ year: 2025, month: 1, source: 'bigquery', receipts: 0 }];
+  value.sourcedReceipts = { '2025-1': { value: 23.4, origin: 'Ingreso REPORTE_ACUMULATIVO_E' } };
+  let reference = gridFor(value).props.rows.find(row => row.id === 'receipts').references;
+  assert.equal(reference.props.comparison(2025, 1, 'receipts').value, 23.4);
+  value.sourcedReceipts['2025-1'] = { value: 44, origin: 'COMPRA' };
+  reference = gridFor(value).props.rows.find(row => row.id === 'receipts').references;
+  assert.equal(reference.props.comparison(2025, 1, 'receipts').value, 0);
+});
 test('royalty comparisons retain actuals, use saved values and weight period totals by sales', () => {
   const source = { source: 'bigquery', brand: 'KEDS', className: 'CALZADO', year: 2026, scenario: '2026E',
     months: [{ month: 1, value: -10, records: 1 }, { month: 2, value: -99, records: 1 }, { month: 3, value: -99, records: 1 }] };
@@ -164,6 +189,39 @@ test('version action snapshots the displayed year with calculated indicators, ac
   assert.equal(gridFor(value).props.actions.props.children.find(child => child?.type === MonthlyPlanVersions).props.readSnapshot(), null);
 });
 
+test('saving captures the visible collection detail per month and blocks an unavailable source', () => {
+  const value = props();
+  value.versionScope = { brand: 'KEDS', className: 'CALZADO' };
+  value.persistence = { plan: null, saving: false, onSave: noop };
+  value.receiptCollections = { brand: 'KEDS', className: 'CALZADO', years: [2027], collections: [
+    { collection: 'INVIERNO', months: [{ year: 2027, month: 1, value: 0, sources: ['CTO_ACUM_INGRESO'] }, { year: 2027, month: 12, value: 809.547992, sources: ['REPORTE_ACUMULATIVO_E'] }] },
+    { collection: 'CERO', months: [{ year: 2027, month: 12, value: 0 }] },
+  ] };
+  const snapshot = () => gridFor(value).props.actions.props.children.find(child => child?.type === MonthlyPlanVersions).props.readSnapshot();
+  assert.deepEqual(snapshot()[11].receiptCollectionDetails, [{ collection: 'INVIERNO', value: 809.547992, sources: ['REPORTE_ACUMULATIVO_E'] }]);
+  assert.deepEqual(snapshot()[0].receiptCollectionDetails, [{ collection: 'INVIERNO', value: 0, sources: ['CTO_ACUM_INGRESO'] }]);
+  value.receiptCollectionsError = 'Error de lectura';
+  assert.equal(snapshot(), null);
+  value.receiptCollectionsError = null;
+  value.receiptCollections.brand = 'OTRA';
+  assert.equal(snapshot(), null);
+});
+
+test('collection rows allow edits only in months without inventory income and send the selected collection and value', () => {
+  const value = props(), edits = [];
+  value.receiptCollections = { brand: 'KEDS', className: 'CALZADO', years: [2027], collections: [
+    { collection: 'INVIERNO', months: [{ year: 2027, month: 1, value: 100, sources: ['CTO_ACUM_INGRESO'] },
+      { year: 2027, month: 2, value: 200, sources: ['REPORTE_ACUMULATIVO_E'] }] },
+  ] };
+  value.receiptCollectionReference = value.receiptCollections;
+  value.onReceiptCollectionChange = (...args) => edits.push(args);
+  const breakdown = gridFor(value).props.rows.find(row => row.id === 'receipts').breakdown;
+  assert.equal(breakdown[0].cells[0].kind, 'value');
+  assert.equal(breakdown[0].cells[1].kind, 'editable');
+  breakdown[0].cells[1].props.onChange('300.25');
+  assert.deepEqual(edits, [[2, 'INVIERNO', '300.25']]);
+});
+
 test('selecting a saved version replaces sheet values and KPIs with readonly snapshot data and returning preserves current drafts', () => {
   const value = props(); value.versionScope = { brand: 'KEDS', className: 'CALZADO' };
   value.monthlySales['2027-2'] = '450';
@@ -173,11 +231,15 @@ test('selecting a saved version replaces sheet values and KPIs with readonly sna
     createdAt: '2026-12-01T12:00:00Z', createdBy: 'planner@forus.cl', description: 'Revisión',
     months: value.rows.map((row, index) => ({ ...row, sales: 800, closing: 200, inventoryDays: (index + 1) * 10,
       previousYearSales: 400, variation: 100, coverageDays: 700 + index, gmroi: 2 + index, accountingMarginAmount: 80, accountingMarginPct: 10 })) };
+  saved.months[11].receiptCollectionDetails = [{ collection: 'INVIERNO', value: 809.547992, sources: ['MANUAL'] }];
   value.versions = { selectedId: saved.id, version: saved, versions: [saved], select: noop, refresh: noop };
   const grid = gridFor(value);
   assert.equal(grid.props.readOnly, true); assert.equal(grid.props.actions, false);
   assert.equal(grid.props.rows.find(row => row.id === 'sales').cells[1].value, 800);
   assert.equal(grid.props.rows.find(row => row.id === 'coverage-days').cells[0].value, 700);
+  const collection = grid.props.rows.find(row => row.id === 'receipts').breakdown[0];
+  assert.equal(collection.label, 'INVIERNO');
+  assert.equal(collection.cells[11].value, 809.547992);
   const tree = PlanificacionFlujoInventario(value);
   const kpis = tree.props.children[0].props.children;
   assert.equal(kpis[0].props.children[1].props.children[0].props.children, '9.600');

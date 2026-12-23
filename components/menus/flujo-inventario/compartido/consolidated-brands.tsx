@@ -21,6 +21,7 @@ import { scenarioYearMonths } from './scenario-year';
 import { LoadingStatus } from './loading-status';
 import { summarizePlan } from './planning-model';
 import { formatPlanningMargin, formatPlanningMoney } from './planning-number-format';
+import { receiptCollectionRows } from './receipt-collection-rows';
 import styles from './flujo-inventario.module.css';
 
 type CatalogItem = { brand: string; className: string; year: number };
@@ -44,6 +45,7 @@ export function ConsolidatedBrands({ brands, className, year, catalog, view = 'p
   const [comparisonYears, setComparisonYears] = useState<number[]>([]);
   const [showBudget, setShowBudget] = useState(false);
   const [showBudgetMargin, setShowBudgetMargin] = useState(false);
+  const [showReceiptCollections, setShowReceiptCollections] = useState(false);
   const [purchases, setPurchases] = useState<ConsolidatedPurchasesState>({ loading: true, error: null, responses: null });
   const [purchaseAttempt, setPurchaseAttempt] = useState(0);
   const receivePurchases = useCallback((state: ConsolidatedPurchasesState) => setPurchases(state), []);
@@ -148,7 +150,14 @@ export function ConsolidatedBrands({ brands, className, year, catalog, view = 'p
         }} />;
       })}
     </>;
+    const receiptSources = applicable.flatMap(brand => snapshots[brand].reportingInput?.receipts ? [snapshots[brand].reportingInput!.receipts!] : []);
     return { id, label, unit, kind: 'reference', semester, references,
+      ...(id === 'receipts' ? {
+        disclosure: { expanded: showReceiptCollections, onToggle: () => setShowReceiptCollections(current => !current), label: 'Desplegar ingresos por colección', text: 'Por colección' },
+        breakdown: showReceiptCollections ? receiptCollectionRows(receiptSources, year, months.map(point => point.month)) : undefined,
+        breakdownNote: !ready ? 'Detalle parcial: faltan marcas por cargar.'
+          : 'Detalle por colección de las fuentes de inventario y reporte acumulativo, solo lectura. Puede diferir del total si este usa compras o ajustes manuales.',
+      } : {}),
       cells: months.map(item => ({ kind: 'value', value: item[id], unit: id === 'margin' ? 'margin' : 'money',
         showEmptyLabel: true, emptyLabel: '—', provenance: item.sourceLabel ?? 'Consolidado de marcas' })),
       periodCells: { 1: period(1), 2: period(2), year: period('year') } };

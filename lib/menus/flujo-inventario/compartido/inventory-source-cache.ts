@@ -5,6 +5,8 @@ export const INVENTORY_SOURCES = {
   history: 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_PLAN_FLUJO_INVENTARIO',
   toolbox: 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_CONSOLIDADA_TOOLBOX_CL',
   purchases: 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_INGRESOS_COMPRAS_F_INV',
+  receiptReport: 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_REPORTE_ACUMULATIVO_E',
+  annual: 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_FLUJO_INVENTARIO_ANUAL',
 } as const;
 export type InventorySource = keyof typeof INVENTORY_SOURCES;
 export type InventoryVersions = Partial<Record<InventorySource, string>>;

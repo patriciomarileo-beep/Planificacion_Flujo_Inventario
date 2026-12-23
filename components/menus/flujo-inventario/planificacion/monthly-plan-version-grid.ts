@@ -35,6 +35,16 @@ export function monthlyPlanVersionGrid(version: AnnualPlanVersion): MonthlyGridR
       } : { rule: 'sum' as const, values: months.map(point => ({ month: point.month, value: point.businessDetails?.find(entry => entry.name === name)?.[field] ?? null })) },
     }));
   };
+  const receiptCollections = () => {
+    const names = [...new Set(months.flatMap(point => point.receiptCollectionDetails?.map(entry => entry.collection) ?? []))];
+    return names.map(name => ({ id: JSON.stringify(['receipt-collection', name]), label: name ?? 'Sin colección', hierarchy: true,
+      description: 'Ingresos por colección de la versión guardada; solo lectura.', months: months.map(point => point.month),
+      cells: months.map(point => ({ ...cell(point.receiptCollectionDetails?.find(entry => entry.collection === name)?.value ?? null, 'money'),
+        showEmptyLabel: true, emptyLabel: '—' })),
+      semester: { rule: 'sum' as const, values: months.map(point => ({ month: point.month,
+        value: point.receiptCollectionDetails?.find(entry => entry.collection === name)?.value ?? null })) },
+    }));
+  };
   const row = (field: 'sales' | 'variation' | 'margin' | 'opening' | 'receipts' | 'adjustments' | 'cost' | 'closing', label: string,
     unit: MonthlyValueCell['unit'], semester: SemesterRule): MonthlyGridRow => ({
     id: field, label, unit: unit === 'money' ? 'MM CLP' : '%', kind: 'reference', semester,
@@ -81,7 +91,7 @@ export function monthlyPlanVersionGrid(version: AnnualPlanVersion): MonthlyGridR
   }
   rows.push(
     { ...row('opening', 'Stock inicial', 'money', { rule: 'opening', values: series('opening') }), groupStart: 'inventory' },
-    row('receipts', 'Ingresos', 'money', { rule: 'sum', values: series('receipts') }),
+    { ...row('receipts', 'Ingresos', 'money', { rule: 'sum', values: series('receipts') }), breakdown: receiptCollections() },
     row('adjustments', 'Ajustes previstos', 'money', { rule: 'sum', values: series('adjustments') }),
     row('cost', 'Salidas a costo', 'money', { rule: 'sum', values: series('cost') }),
     { ...row('closing', 'Stock final proyectado', 'money', { rule: 'closing', values: series('closing') }), emphasis: 'closing' },

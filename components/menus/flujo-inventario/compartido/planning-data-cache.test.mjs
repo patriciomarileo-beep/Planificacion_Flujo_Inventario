@@ -23,10 +23,21 @@ test('purchase revisions invalidate receipts without discarding unrelated sales 
  const {cache,state}=fixture();state.versions.purchases='p1';const receipts='/api/inventory-receipts?marca=CATERPILLAR&clase=CALZADO';
  const collections='/api/inventory-collection-purchases?marca=CATERPILLAR&clase=CALZADO&anio=2027';
  assert.deepEqual(planningSources(collections),['purchases']);
- assert.deepEqual(planningSources(receipts),['history','purchases']);await cache.poll();
+ assert.deepEqual(planningSources(receipts),['history','purchases','receiptReport','annual']);await cache.poll();
  await cache.read(receipts);await cache.read(collections);await cache.read(sales);await cache.read(history);state.amount=20;state.versions.purchases='p2';await cache.poll();
  assert.equal((await cache.read(collections)).amount,20);
  assert.equal((await cache.read(receipts)).amount,20);assert.equal((await cache.read(sales)).amount,10);assert.equal((await cache.read(history)).amount,10);
+});
+
+test('report and saved-plan revisions refresh receipt fallbacks without invalidating sales', async () => {
+ const {cache,state}=fixture();
+ state.versions.purchases='p1'; state.versions.receiptReport='r1'; state.versions.annual='a1';
+ const receipts='/api/inventory-receipts?marca=BURTON&clase=ACCESORIOS';
+ await cache.poll(); await cache.read(receipts); await cache.read(sales);
+ state.amount=20; state.versions.receiptReport='r2'; await cache.poll();
+ assert.equal((await cache.read(receipts)).amount,20); assert.equal((await cache.read(sales)).amount,10);
+ state.amount=30; state.versions.annual='a2'; await cache.poll();
+ assert.equal((await cache.read(receipts)).amount,30); assert.equal((await cache.read(sales)).amount,10);
 });
 
 test('reselecting cached filters and reordered query parameters reuses data without an HTTP request', async () => {

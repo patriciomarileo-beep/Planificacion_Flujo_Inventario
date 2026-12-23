@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { BigQuery } from '@google-cloud/bigquery';
 import type { AnnualPlanFilters } from './inventory-annual-plan';
 import { ANNUAL_PLAN_NUMBERS, ANNUAL_PLAN_SCHEMA } from './inventory-annual-plan-store';
-import { ANNUAL_PLAN_VERSION_TABLE, confirmedAnnualVersion, parseAnnualVersionId, validateVersionDescription, validateVersionMonths } from './inventory-annual-plan-version';
+import { ANNUAL_PLAN_VERSION_TABLE, ANNUAL_VERSION_COLLECTION_TABLE, confirmedAnnualVersion, parseAnnualVersionId, validateVersionDescription, validateVersionMonths } from './inventory-annual-plan-version';
 import type { AnnualPlanVersion, AnnualPlanVersionSummary } from './inventory-annual-plan-version';
 
 export const ANNUAL_VERSION_NUMBERS = { ...ANNUAL_PLAN_NUMBERS,
@@ -19,6 +19,7 @@ export const ANNUAL_PLAN_VERSION_SCHEMA = [
   { name: 'DESCRIPCION', type: 'STRING', mode: 'REQUIRED' },
 ];
 const table = '`' + ANNUAL_PLAN_VERSION_TABLE + '`';
+const collectionTable = '`' + ANNUAL_VERSION_COLLECTION_TABLE + '`';
 const where = 'ANIO = @year AND MARCA = @brand AND CLASE = @className';
 const timestamp = (raw: unknown) => typeof raw === 'string' ? raw : (raw as { value?: string })?.value;
 function summary(row: Record<string, unknown>, filters: AnnualPlanFilters): AnnualPlanVersionSummary {
@@ -75,9 +76,9 @@ export function createAnnualPlanVersionStore(client: Pick<BigQuery, 'query'>, lo
     const rowsJson = JSON.stringify(months.map(({ year: _year, month, ...detail }) => ({ month, ...detail,
       detail: JSON.stringify({ phase: detail.phase, readOnly: detail.readOnly, sourceLabel: detail.sourceLabel,
         salesOrigin: detail.salesOrigin, receiptsOrigin: detail.receiptsOrigin, marginOrigin: detail.marginOrigin,
-        costOrigin: detail.costOrigin, businessDetails: detail.businessDetails, royalty: detail.royalty, royaltyOverride: detail.royaltyOverride, missing: detail.missing }),
+        costOrigin: detail.costOrigin, businessDetails: detail.businessDetails, receiptCollectionDetails: detail.receiptCollectionDetails, royalty: detail.royalty, royaltyOverride: detail.royaltyOverride, missing: detail.missing }),
     })));
-    // One INSERT commits all twelve months atomically and preserves every prior version.
+    // Both inserts and the audit share one transaction; every previous version remains intact.
     await client.query({ ...options, params: { ...filters, ...audit, rowsJson, id, createdAt, createdBy, description }, query: `
       BEGIN TRANSACTION;
       INSERT INTO ${table} (ANIO, MES, MARCA, CLASE, ${numbers.map(([, column]) => column).join(', ')},
@@ -86,8 +87,15 @@ export function createAnnualPlanVersionStore(client: Pick<BigQuery, 'query'>, lo
         ${numbers.map(([key]) => `CAST(JSON_VALUE(row, '$.${key}') AS FLOAT64)`).join(', ')},
         JSON_VALUE(row, '$.detail'), @id, TIMESTAMP(@createdAt), @createdBy, @description
       FROM UNNEST(JSON_QUERY_ARRAY(@rowsJson)) AS row;
+      INSERT INTO ${collectionTable} (ANIO, MES, MARCA, CLASE, COLECCION, INGRESO_MM_CLP, FUENTES, ID_VERSION, CREADO_EN, CREADO_POR)
+      SELECT @year, CAST(JSON_VALUE(row, '$.month') AS INT64), @brand, @className,
+        JSON_VALUE(collection, '$.collection'), CAST(JSON_VALUE(collection, '$.value') AS FLOAT64),
+        ARRAY(SELECT JSON_VALUE(source) FROM UNNEST(JSON_QUERY_ARRAY(collection, '$.sources')) AS source),
+        @id, TIMESTAMP(@createdAt), @createdBy
+      FROM UNNEST(JSON_QUERY_ARRAY(@rowsJson)) AS row,
+        UNNEST(IFNULL(JSON_QUERY_ARRAY(row, '$.receiptCollectionDetails'), [])) AS collection;
       ${saveAuditSql('GUARDAR_VERSION', 'FLUJO_INVENTARIO', '/api/inventory-annual-plan-versions', ANNUAL_PLAN_VERSION_TABLE,
-        'CAST(NULL AS JSON)', `TO_JSON(STRUCT(@year AS anio, @brand AS marca, @className AS clase, @description AS descripcion, PARSE_JSON(@rowsJson) AS meses))`)}
+        'CAST(NULL AS JSON)', `TO_JSON(STRUCT(@year AS anio, @brand AS marca, @className AS clase, @description AS descripcion, PARSE_JSON(@rowsJson, wide_number_mode => 'round') AS meses))`)}
       COMMIT TRANSACTION;
     ` });
     return { ...filters, id, createdAt, createdBy, description, months };

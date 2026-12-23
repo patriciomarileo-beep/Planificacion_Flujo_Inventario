@@ -3,6 +3,7 @@ import type { AnnualPlanFilters, AnnualPlanMonth } from './inventory-annual-plan
 import { TOTAL_BRAND_VALUE } from './inventory-brand-plan';
 
 export const ANNUAL_PLAN_VERSION_TABLE = 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_FLUJO_INVENTARIO_ANUAL_VERSION';
+export const ANNUAL_VERSION_COLLECTION_TABLE = 'forus-analitica-test-datalake.silver.ft_cl_planificacion_TB_FLUJO_INVENTARIO_ANUAL_VERSION_COLECCION';
 export const VERSION_DESCRIPTION_MAX_LENGTH = 2000;
 export interface AnnualPlanVersionMonth extends AnnualPlanMonth {
   accountingMarginAmount: number | null;

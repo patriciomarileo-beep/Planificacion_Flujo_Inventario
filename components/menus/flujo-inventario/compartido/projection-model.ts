@@ -239,7 +239,8 @@ export function simulateInventory(context: ProjectionContext, inputs: Simulation
       item.sales = recoverEmptySales ? 0 : saved.readOnly || (!business && monthlySale === undefined) ? saved.sales : sales;
       const editedMargin = business !== undefined || held !== undefined || inputs.monthlyMargins?.[key] !== undefined || inputs.manualMargin === true;
       item.margin = saved.readOnly || !editedMargin ? saved.margin : margin;
-      const replaceAutomaticReceipt = !inputs.restoredMonthKeys?.has(key) && sourcedReceipt !== undefined && !saved.receiptsOrigin.includes('Supuesto manual');
+      const replaceAutomaticReceipt = !inputs.restoredMonthKeys?.has(key) && sourcedReceipt !== undefined
+        && !saved.receiptsOrigin.includes('Supuesto manual') && !saved.receiptsOrigin.includes('REPORTE_ACUMULATIVO_E');
       item.receipts = receiptOverride !== undefined && !saved.readOnly ? receipts
         : replaceAutomaticReceipt ? sourcedReceiptValue : saved.receipts;
       item.adjustments = saved.readOnly || adjustmentOverride === undefined ? saved.adjustments : adjustments;

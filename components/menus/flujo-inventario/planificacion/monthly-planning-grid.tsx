@@ -57,7 +57,7 @@ export interface MonthlyGridRow {
   periodCells?: Partial<Record<PlanningPeriod, MonthlyValueCell>>;
   references?: ReactNode;
   breakdown?: MonthlyReferenceRow[];
-  disclosure?: { expanded: boolean; onToggle: () => void; label: string };
+  disclosure?: { expanded: boolean; onToggle: () => void; label: string; text?: string };
   breakdownNote?: ReactNode;
   attributes?: DataAttributes;
 }
@@ -243,7 +243,7 @@ export function MonthlyPlanningGrid(props: Props) {
             <th scope="row" title={row.description}>{row.label}
               {row.disclosure && <button type="button" className={styles.planRowDisclosure} aria-expanded={row.disclosure.expanded}
                 aria-label={row.disclosure.label} onClick={row.disclosure.onToggle}>
-                <ChevronDown size={13} aria-hidden="true" />Por negocio
+                <ChevronDown size={13} aria-hidden="true" />{row.disclosure.text ?? 'Por negocio'}
               </button>}{!row.hideUnit && <small>
               {row.kind === 'editable' && props.mode === 'class' ? <Pencil size={12} /> : <Calculator size={12} />} {row.unit}
             </small>}</th>
