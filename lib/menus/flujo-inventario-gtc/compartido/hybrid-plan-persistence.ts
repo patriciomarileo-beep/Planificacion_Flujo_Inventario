@@ -246,9 +246,9 @@ function projections(session: ScenarioReadonly<PlanningScenarioSession>, saved: 
 
 type IncomingArchive = { zipped:Buffer; bytes:number; sha256:string; encoding:ArchiveDescriptor['encoding'] };
 /** Validate one immutable input, then use its bytes directly for all three levels. */
-export function prepareHybridPlanFromGzip<T=undefined>(raw:Buffer,zipped:Buffer,saved:HybridSaveMetadata,
+export function prepareHybridPlanFromGzip<T=undefined>(raw:Buffer,zipped:Buffer|undefined,saved:HybridSaveMetadata,
   accept?:(plan:HybridPreparedPlan)=>T,validate?:(session:PlanningScenarioSession)=>void) {
-  scenarioAssert(raw.length<=HYBRID_PLAN_LIMITS.archiveBytes&&zipped.length<=HYBRID_PLAN_LIMITS.compressedBytes,'persistence-size','Archivo demasiado grande.');
+  scenarioAssert(raw.length<=HYBRID_PLAN_LIMITS.archiveBytes&&(!zipped||zipped.length<=HYBRID_PLAN_LIMITS.compressedBytes),'persistence-size','Archivo demasiado grande.');
   const checkpoint=freezeScenario(decodeFinancialArchiveJson(raw)) as PlanningScenarioSession;
   if(validate)validate(checkpoint);
   else recoverPlanningScenarioSession(checkpoint,checkpoint.applied.financial?.policies??EXPERIMENTAL_PLANNING_POLICIES);
@@ -257,11 +257,13 @@ export function prepareHybridPlanFromGzip<T=undefined>(raw:Buffer,zipped:Buffer,
     const plan=monthlyPlan(checkpoint,saved,{zipped:data,bytes:raw.length,sha256,encoding});
     return {checkpoint,plan,prepared:accept?.(plan)};
   };
-  try{return prepare(zipped,'gzip-base64-graph-v1');}
-  catch(error){
-    if(!error||typeof error!=='object'||!('code'in error)||!['bigquery-size','persistence-size'].includes(String(error.code)))throw error;
-    return prepare(brotliCompressSync(raw,{params:{[zlibConstants.BROTLI_PARAM_QUALITY]:5}}),'brotli-base64-graph-v1');
+  if(zipped){
+    try{return prepare(zipped,'gzip-base64-graph-v1');}
+    catch(error){
+      if(!error||typeof error!=='object'||!('code'in error)||!['bigquery-size','persistence-size'].includes(String(error.code)))throw error;
+    }
   }
+  return prepare(brotliCompressSync(raw,{params:{[zlibConstants.BROTLI_PARAM_QUALITY]:5}}),'brotli-base64-graph-v1');
 }
 export function prepareHybridPlanPersistence(session: PlanningScenarioSession, saved: HybridSaveMetadata): HybridPreparedPlan {
   return monthlyPlan(session,saved);

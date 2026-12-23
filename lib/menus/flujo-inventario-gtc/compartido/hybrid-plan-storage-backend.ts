@@ -136,19 +136,19 @@ export function createHybridPlanStorageBackend(options:HybridExecutionGate&{proj
     async submit(job,fingerprint){enabled();validateJob(job,fingerprint);
       try{
         // A single submission. A lost response is resolved through lookup; no automatic resubmission.
-        let created:StorageJob;
+        let created:StorageJob,existing=false;
         try{[created]=await options.client.createJob(job);}
         catch(error){
           if(!error||typeof error!=='object'||!('code'in error)||error.code!==409)throw error;
-          // Another process may have admitted this same ID after the initial lookup.
-          // Verify that existing job; never turn a conflicting fingerprint into success.
+          // A duplicate job keeps its own verified submission timestamp.
+          existing=true;
           created=options.client.job(job.jobReference.jobId,{location:'us-east4'});
         }
         const result=await completed(created,job.jobReference.jobId);
         saveAssert(result.fingerprint===fingerprint,409,'id-reused','El identificador pertenece a otro contenido.');
         saveAssert(!('pending'in result),409,'save-pending','El guardado sigue en curso. Consulta el mismo identificador.');
         const params=Object.fromEntries(job.configuration.query.queryParameters.map(p=>[p.name,p.parameterValue.value]));
-        saveAssert(result.receipt.id===params.saveId&&result.receipt.updatedBy===params.author&&result.receipt.updatedAt===params.savedAt
+        saveAssert(result.receipt.id===params.saveId&&result.receipt.updatedBy===params.author&&(existing||result.receipt.updatedAt===params.savedAt)
           &&Object.values(result.receipt.counts).reduce((a,b)=>a+b,0)===Number(params.rowCount),503,'storage-receipt-unconfirmed','El resultado no corresponde al escenario enviado.');
         return result.receipt;
       }catch(error){failure(error);}

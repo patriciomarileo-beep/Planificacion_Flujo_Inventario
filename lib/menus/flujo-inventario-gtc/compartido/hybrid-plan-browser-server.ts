@@ -15,7 +15,7 @@ import type { HybridSaveHeads } from './hybrid-plan-save-transport';
 import { prepareHybridSaveTransaction } from './hybrid-plan-save-transaction';
 import type { RecoveredHybridPlanning } from './hybrid-plan-recovery';
 const sha=(b:Uint8Array)=>createHash('sha256').update(b).digest('hex');
-export interface HybridTransportBase { id:string; hash:string; gzip:Buffer }
+export interface HybridTransportBase { id:string; hash:string; compressed:Buffer; brotli:boolean }
 export function hybridBrowserExpectedHeads(request:Request):HybridSaveHeads{
  const text=request.headers.get('x-hybrid-expected');saveAssert(text&&text.length<=8192,400,'heads','Falta la planificación esperada.');
  const expected=JSON.parse(Buffer.from(text,'base64').toString('utf8')) as HybridSaveHeads;
@@ -26,25 +26,29 @@ export async function decodeHybridBrowserSave(request:Request,metadata:HybridSav
  saveAssert(request.headers.get('content-type')===HYBRID_BROWSER_MEDIA,415,'encoding','Transporte no compatible.');
  const reader=request.body?.getReader();saveAssert(reader,400,'body','Falta el escenario aplicado.');const parts:Uint8Array[]=[];let size=0;
  try{for(;;){const p=await reader.read();if(p.done)break;size+=p.value.length;saveAssert(size<=8*1024*1024,413,'wire-size','Escenario demasiado grande.');parts.push(p.value);}}catch(e){await reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
- let zipped=Buffer.concat(parts);saveAssert(sha(zipped)===request.headers.get('x-hybrid-content-sha256'),400,'digest','El envío está incompleto o modificado.');
+ const zipped=Buffer.concat(parts);saveAssert(sha(zipped)===request.headers.get('x-hybrid-content-sha256'),400,'digest','El envío está incompleto o modificado.');
  const start=performance.now();
  let raw:Buffer;
  try{
   if(base){
    const options={maxOutputLength:MAX_DELTA_BYTES};
-   const previous=gunzipSync(base.gzip,options),patch=gunzipSync(zipped,options);
+   const previous=(base.brotli?brotliDecompressSync:gunzipSync)(base.compressed,options),patch=gunzipSync(zipped,options);
    try{
     if(sha(previous)!==base.hash)throw Error('Invalid transport base');
     const restored=restoreHybridArchive(previous,patch);
     raw=Buffer.from(restored.buffer,restored.byteOffset,restored.byteLength);
    }finally{releaseFinancialArchiveBytes(previous);releaseFinancialArchiveBytes(patch);}
    if(sha(raw)!==request.headers.get('x-hybrid-archive-sha256'))throw Error('Invalid archive digest');
-   zipped=gzipSync(raw,{level:6,maxOutputLength:HYBRID_PLAN_LIMITS.compressedBytes});
   }else raw=gunzipSync(zipped,{maxOutputLength:HYBRID_PLAN_LIMITS.archiveBytes});
  }
  catch(error){const code=(error as {code?:string})?.code;throw new HybridSaveError(code==='ERR_BUFFER_TOO_LARGE'?413:400,'invalid-packet','Archivo comprimido inválido o fuera de los límites.');}
- const transport={uploadBytes:size,fullGzipBytes:zipped.length,decodeMs:Math.round(performance.now()-start)};
- try{const result=prepareHybridPlanFromGzip(raw,zipped,metadata,jobOptions?plan=>prepareHybridSaveTransaction(plan,expected,jobOptions,raw):undefined,validate);return {transport,gzip:zipped,envelope:{version:1 as const,plan:result.plan,expected},checkpoint:result.checkpoint,prepared:result.prepared};}
+ const transport={uploadBytes:size,decodeMs:Math.round(performance.now()-start)};
+ try{
+  // Build the storage archive once, directly from the verified bytes.
+  const result=prepareHybridPlanFromGzip(raw,jobOptions||base?undefined:zipped,metadata,
+   jobOptions?plan=>prepareHybridSaveTransaction(plan,expected,jobOptions):undefined,validate);
+  return {transport,envelope:{version:1 as const,plan:result.plan,expected},checkpoint:result.checkpoint,prepared:result.prepared};
+ }
  catch(error){
   const e=error&&typeof error==='object'?error as {name?:unknown;message?:unknown}:{};
   if(e.name==='SyntaxError'||e.name==='PlanningScenarioError'||typeof e.message==='string'&&e.message.startsWith('Archivo financiero inválido:'))
@@ -68,7 +72,7 @@ export function hybridBrowserRecoveryResponse(value:RecoveredHybridPlanning,hold
  const plan={...original,tables,sizes:{...original.sizes,compressedBytes:gzip.length,jsonBytes:hybridPlanTablesBytes(tables),largestDetailBytes:Math.max(...Object.values(tables).flat().map(r=>Buffer.byteLength(r.DETALLE_JSON)))}};
  const packet={version:1,plan,expected:value.expected,recovery:{general:hybridReceiptGeneralPlan(original,{...value.archive.metadata,counts:Object.fromEntries(Object.entries(original.tables).map(([k,v])=>[k,v.length])) as HybridSaveReceipt['counts']}),metadata:value.archive.metadata,editable:value.editable,sourceState:value.sourceState,reasons:value.reasons,validity:value.validity??null,simulated:value.simulated!==false,...(value.originals?{originals:value.originals}:{})}};
  const body=gzipSync(Buffer.from(JSON.stringify(packet)));saveAssert(body.length<=8*1024*1024,413,'wire-size','Respuesta demasiado grande.');
- if(holder&&descriptor.bytes<=MAX_DELTA_BYTES)holder.transportBase={id:value.archive.metadata.id,hash:descriptor.sha256,gzip};
+ if(holder&&descriptor.bytes<=MAX_DELTA_BYTES)holder.transportBase={id:value.archive.metadata.id,hash:descriptor.sha256,compressed:old,brotli:manifest.archive.encoding==='brotli-base64-graph-v1'};
  return new Response(body,{headers:{'Content-Type':HYBRID_BROWSER_MEDIA,'X-Hybrid-Content-SHA256':sha(body),'Cache-Control':'private, no-store'}});
 }
 

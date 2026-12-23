@@ -1,7 +1,7 @@
 /** Optional browser transport only. Persisted archives remain self-contained. */
 export const MAX_DELTA_BYTES = 48 * 1024 * 1024;
 const BLOCK = 64;
-export interface HybridSaveDelta { baseHash: string; archiveHash: string }
+export interface HybridSaveDelta { baseHash: string; archiveHash: string; localGzip: Uint8Array }
 
 /** Index sparse blocks, then extend exact matches across shifted regions of the JSON graph.
  * Wire format: output length followed by literals (+length, bytes) or copies (-length, offset).

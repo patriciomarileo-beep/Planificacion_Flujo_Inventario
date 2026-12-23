@@ -1,6 +1,5 @@
-import { brotliCompressSync, constants } from 'node:zlib';
 import { hybridStorageRowSql, hybridStorageColumns, HYBRID_STORAGE_LEVELS as LEVELS } from './hybrid-plan-storage-identity';
-import { HYBRID_PLAN_LIMITS, HYBRID_PLAN_TABLES } from './hybrid-plan-persistence';
+import { HYBRID_PLAN_TABLES } from './hybrid-plan-persistence';
 import { ANNUAL_PLAN_NUMBERS } from '../../flujo-inventario/compartido/inventory-annual-plan-store';
 import { HYBRID_SAVE_LIMITS, saveAssert, saveDigest } from './hybrid-plan-save-transport';
 import type { HybridPreparedPlan, HybridPlanDetailV1, HybridMonthlyRecord } from './hybrid-plan-persistence';
@@ -67,7 +66,7 @@ export function expandCompactHybridPlan(compact: CompactHybridPlan): HybridPrepa
 const WHERE = 'ANIO = @year AND MARCA = @brand AND CLASE = @className';
 function transactionSql() {
   const restored = `JSON_SET(PARSE_JSON(JSON_QUERY(j, '$.detail')), '$.hybrid.manifest', PARSE_JSON(@manifest), `
-    + TEXT_PATHS.map((path, i) => `'$.${path}', JSON_VALUE_ARRAY(@texts)[OFFSET(CAST(JSON_VALUE(j, '$.texts[${i}]') AS INT64))]`).join(', ') + ')';
+    + TEXT_PATHS.map((path, i) => `'$.${path}', @texts[OFFSET(CAST(JSON_VALUE(j, '$.texts[${i}]') AS INT64))]`).join(', ') + ')';
   const existing = LEVELS.map(level => `SELECT '${level}' AS level, MES, ID_GUARDADO, ACTUALIZADO_EN, ACTUALIZADO_POR, DETALLE_JSON,
 ${level==='general'?'CAST(NULL AS STRING)':'GENERO'} AS GENERO, ${level==='type'?'TIPO':'CAST(NULL AS STRING)'} AS TIPO,
 LOWER(TO_HEX(SHA256(${hybridStorageRowSql(level)}))) AS row_hash
@@ -148,12 +147,14 @@ SELECT @saveId AS id, @savedAt AS updatedAt, @author AS updatedBy, saved_counts 
 export const HYBRID_SAVE_TRANSACTION_SQL = transactionSql();
 // Exact historical SQL identities only; existing jobs can still be followed without
 // retaining or submitting obsolete transaction generators in the runtime.
-export const HYBRID_PREVIOUS_SAVE_SQL_HASHES = ['ab88e5aed3c615d37ac0ec08c23d3e9786ae3e024ee0082d00427db26eebc930',
+export const HYBRID_PREVIOUS_SAVE_SQL_HASHES = ['54570c977ff7e91027c23ab21c9533ab2b1c3a7d883e61ef8f1b938913540dee',
+  'ab88e5aed3c615d37ac0ec08c23d3e9786ae3e024ee0082d00427db26eebc930',
   'ef8352067a372e91343e6776a50e421ad5d12b94da9a0681ea9317c962087823',
   '2f902066eefaef61e390671de66aa23b3e8be6a9438fe3bd1ff8861bd788808d',
   '33c069b7ee53518c3a77cef30a733e5018ef3c1c4360676b3445364d252416ad',
   '3a0d74102e71582c280e3e0606624908cc044e5ef05f78b18a0c6938cbacbdc4'] as const;
-interface Parameter { name: string; parameterType: { type: string }; parameterValue: { value: string } }
+interface Parameter { name: string; parameterType: { type: string; arrayType?: { type: string } };
+  parameterValue: { value?: string; arrayValues?: { value: string }[] } }
 export interface HybridSaveJob {
   jobReference: { projectId: string; location: 'us-east4'; jobId: string };
   labels: { hybrid_digest: string; hybrid_digest_tail: string; hybrid_receipt?: string; hybrid_receipt_tail?: string };
@@ -173,34 +174,20 @@ export function validateHybridSaveHeads(value: HybridSaveHeads) {
   }
 }
 export function prepareHybridSaveTransaction(plan: HybridPreparedPlan, expected: HybridSaveHeads,
-  options: { projectId: string; maximumBytesBilled: string }, raw?: Buffer) {
+  options: { projectId: string; maximumBytesBilled: string }) {
   validateHybridSaveHeads(expected);
   saveAssert(/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(options.projectId)
     && /^[1-9][0-9]{0,18}$/.test(options.maximumBytesBilled), 400, 'job-options', 'Faltan proyecto y l\u00edmite expl\u00edcito de procesamiento.');
   const compact = compactHybridPlan(plan), { context, save } = compact.manifest;
   const fingerprint = saveDigest(JSON.stringify({ archive: compact.manifest.archive, rows: compact.rows,
     texts: compact.texts, expected, context, id: save.id, author: save.updatedBy, identity: save.identity }));
-  // Keep the browser's gzip proof and idempotency key. Only the storage encoding may change.
-  let { manifest, archive } = compact;
-  const descriptor = manifest.archive;
-  if (raw && descriptor.encoding === 'gzip-base64-graph-v1') {
-    saveAssert(raw.length === descriptor.bytes && saveDigest(raw) === descriptor.sha256, 400, 'digest', 'Archivo de planificación incompatible.');
-    const packed = brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } });
-    const encoding = 'brotli-base64-graph-v1';
-    const extra = encoding.length - descriptor.encoding.length;
-    if (packed.length < archive.length && plan.sizes.jsonBytes + extra * compact.rows.length <= HYBRID_PLAN_LIMITS.packageBytes
-      && plan.sizes.largestDetailBytes + extra <= HYBRID_PLAN_LIMITS.detailBytes) {
-      archive = packed;
-      manifest = { ...manifest, archive: { ...descriptor, encoding, compressedBytes: archive.length,
-        compressedSha256: saveDigest(archive), chunks: Math.ceil(archive.length / CHUNK_BYTES) } };
-    }
-  }
+  const { manifest, archive } = compact;
   const jobId = 'hybrid_save_' + saveDigest(JSON.stringify([context, save.id]));
   const values: [string, string, string][] = [
     ['year','INT64',String(context.year)], ['brand','STRING',context.brand], ['className','STRING',context.className],
     ['saveId','STRING',save.id], ['savedAt','STRING',save.updatedAt], ['author','STRING',save.updatedBy],
     ['rowCount','INT64',String(compact.rows.length)], ['heads','STRING',JSON.stringify(expected)],
-    ['rows','STRING',JSON.stringify(compact.rows)], ['texts','STRING',JSON.stringify(compact.texts)],
+    ['rows','STRING',JSON.stringify(compact.rows)],
     ['manifest','STRING',JSON.stringify(manifest)], ['archive','BYTES',archive.toString('base64')],
   ];
   const receiptDigest = saveDigest(JSON.stringify([save.id,save.updatedAt,save.updatedBy,compact.rows.length]));
@@ -209,7 +196,11 @@ export function prepareHybridSaveTransaction(plan: HybridPreparedPlan, expected:
       hybrid_receipt: receiptDigest.slice(0,32), hybrid_receipt_tail: receiptDigest.slice(32) }, configuration: { query: {
       query: HYBRID_SAVE_TRANSACTION_SQL, useLegacySql: false, parameterMode: 'NAMED', useQueryCache: false,
       maximumBytesBilled: options.maximumBytesBilled,
-      queryParameters: values.map(([name, type, value]) => ({ name, parameterType: { type }, parameterValue: { value } })),
+      queryParameters: [
+        ...values.map(([name, type, value]) => ({ name, parameterType: { type }, parameterValue: { value } })),
+        { name: 'texts', parameterType: { type: 'ARRAY', arrayType: { type: 'STRING' } },
+          parameterValue: { arrayValues: compact.texts.map(value => ({ value })) } },
+      ],
     } } };
   const requestBytes = Buffer.byteLength(JSON.stringify(job));
   saveAssert(requestBytes <= HYBRID_SAVE_LIMITS.jobBytes, 413, 'bigquery-size', 'El escenario no cabe en una solicitud segura de BigQuery.');

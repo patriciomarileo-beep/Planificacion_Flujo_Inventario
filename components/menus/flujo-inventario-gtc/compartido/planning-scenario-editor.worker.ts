@@ -23,7 +23,7 @@ self.onmessage=async(e:MessageEvent<{id:number;binding?:string;now?:number;valid
     if(e.data.binding!==binding)throw Error('Evaluación de otro modelo, fuente o ámbito de permisos.');
     if(e.data.archive){const session=engine.getSession();if(session.original.inventory?.source.hybridFinancialPreparation?.identity.model!=='hybrid')throw Error('Sólo se admite el aplicado del Modelo híbrido.');if(session.applied.version!==e.data.archive.version||session.draft)throw Error('El aplicado cambió antes de preparar el guardado.');
       const {bytes,digest,delta}=await encodeHybridBrowserUpload(withHybridRoyaltyCheckpoint(session,e.data.archive.royalty),e.data.archive.base);
-      self.postMessage({id:e.data.id,binding,archive:bytes,digest,delta,appliedVersion:session.applied.version},{transfer:[bytes.buffer as ArrayBuffer]});return;}
+      self.postMessage({id:e.data.id,binding,archive:bytes,digest,delta,appliedVersion:session.applied.version},{transfer:delta?[bytes.buffer as ArrayBuffer,delta.localGzip.buffer as ArrayBuffer]:[bytes.buffer as ArrayBuffer]});return;}
     if(e.data.validity&&!['discard','cancel'].includes(e.data.message!.kind))engine.renewValidity(e.data.validity);
     const result=engine.run(e.data.message!);
     const original=engine.getSession().original;

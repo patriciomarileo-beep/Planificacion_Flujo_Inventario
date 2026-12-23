@@ -32,6 +32,12 @@ test.afterEach(()=>assert.equal(forbiddenCalls(),0));
 
 test('grouped SQL checks retain the complete input, compare-and-swap and post-write protections',()=>{
  assert.equal((sql.match(/ASSERT /g)||[]).length,1);
+ assert(!sql.includes('JSON_VALUE_ARRAY(@texts)'));
+ const {job,compact}=submission(plan(firstId));
+ const texts=job.configuration.query.queryParameters.find(p=>p.name==='texts');
+ assert.deepEqual(texts.parameterType,{type:'ARRAY',arrayType:{type:'STRING'}});
+ assert.deepEqual(texts.parameterValue.arrayValues.map(v=>v.value),compact.texts);
+ assert.equal((sql.match(/@texts\[OFFSET/g)||[]).length,21);
  for(const reason of ['HYBRID_SAVE_CONFLICT','HYBRID_SAVE_CONTENT_CONFLICT','HYBRID_LEGACY_PLAN_PROTECTED','HYBRID_SAVE_INCOMPATIBLE','HYBRID_SAVE_INCOMPLETE','HYBRID_SAVE_INVALID'])assert(sql.includes(reason));
  assert(!sql.includes('EXCEPT DISTINCT'));assert(!sql.includes('IF NOT reused'));
  assert.match(sql,/BEGIN TRANSACTION;[\s\S]*COMMIT TRANSACTION;/);assert.match(sql,/EXCEPTION WHEN ERROR THEN\nROLLBACK TRANSACTION;\nRAISE;/);

@@ -232,7 +232,9 @@ export function createHybridSaveHandler(deps: HybridSaveDependencies) {
           catch(error){if(!(error&&typeof error==='object'&&'code'in error&&error.code==='session-original-unavailable'))throw error;}
           saveAssert(base&&base.id===archivedId&&base.hash===baseHash,409,'delta-base-unavailable','Falta la base del envío incremental.');
         }
-        const prior=previousJob=await deps.backend.lookup('hybrid_save_'+saveDigest(JSON.stringify([context,id])));
+        // A verified incremental replacement goes straight to jobs.insert. The backend
+        // resolves an existing job ID against the same fingerprint on collision.
+        const prior=previousJob=base?null:await deps.backend.lookup('hybrid_save_'+saveDigest(JSON.stringify([context,id])));
         if(!prior&&archivedId&&deps.originalMode==='session-capture'){
           // The registered immutable original is already server-trusted. The unchanged
           // transaction checks current ID/date/count/content before replacing any row.
@@ -304,13 +306,16 @@ export function createHybridSaveHandler(deps: HybridSaveDependencies) {
         if('pending'in previousJob)return respond(progress,202);
         return respond({...summary,...previousJob.receipt,reused:true,plan:hybridReceiptGeneralPlan(plan,previousJob.receipt)},200);
       }
-      // Return the submitted monthly rows like V1. A pending receipt cannot install them.
-      const view=archivedId&&compact.manifest.archive.encoding==='gzip-base64-graph-v1'
-        ?gzipSync(JSON.stringify(plan),{level:1}).toString('base64'):undefined;
+      // Return only monthly data. The Worker already holds the submitted archive.
+      const view=archivedId?gzipSync(JSON.stringify(plan,(key,value)=>{
+        if(key!=='DETALLE_JSON'||!value.includes('"chunk"'))return value;
+        const detail=JSON.parse(value);delete detail.hybrid.chunk;return JSON.stringify(detail);
+      }),{level:1}).toString('base64'):undefined;
+      timings.viewBytes=view?.length??0;
       const result={...progress,view:view&&view.length<=HYBRID_SAVE_LIMITS.wireBytes?view:undefined};
       // A compression hint only. The browser can use this ID only after a confirmed receipt.
       if(decoded&&archivedId&&deps.originalMode==='session-capture'&&claimed.archive.bytes<=MAX_DELTA_BYTES)
-        trusted.transportBase={id,hash:claimed.archive.sha256,gzip:decoded.gzip};
+        trusted.transportBase={id,hash:claimed.archive.sha256,compressed:compact.archive,brotli:claimed.archive.encoding==='brotli-base64-graph-v1'};
       tracking=result;
       const submitting=performance.now();
       let receipt;

@@ -1,5 +1,6 @@
 // Synthetic ROCKFORD only. Network and real BigQuery calls are blocked by the shared fixture.
 import test from 'node:test';
+import {gunzipSync} from 'node:zlib';
 import assert from 'node:assert/strict';
 import {contexts,syntheticCompleteNormalSources,forbiddenCalls,sha} from './fixtures/hybrid-normal-sources.mjs';
 const load=name=>import('../lib/menus/flujo-inventario-gtc/compartido/'+name+'.ts');
@@ -53,7 +54,9 @@ function setup(writes=true){
    const request=new Request(new URL(address,origin),{...init,headers:{...init.headers,origin}});
    if(request.method==='POST'){
     if(corrupt)request.headers.set('X-Hybrid-Archive-SHA256','0'.repeat(64));
-    posts.push({url:request.url,delta:request.headers.has('x-hybrid-base-sha256'),key:request.headers.get('idempotency-key'),expected:JSON.parse(atob(request.headers.get('x-hybrid-expected')))});const response=await service.POST(request);if(lost){lost=false;throw Error('Synthetic lost response');}return response;}
+    posts.push({url:request.url,delta:request.headers.has('x-hybrid-base-sha256'),key:request.headers.get('idempotency-key'),expected:JSON.parse(atob(request.headers.get('x-hybrid-expected')))});const response=await service.POST(request);
+    if(response.ok)posts.at(-1).view=(await response.clone().json()).view;
+    if(lost){lost=false;throw Error('Synthetic lost response');}return response;}
    const params=new URL(request.url).searchParams;
    if(refreshFailed&&params.get('intent')==='browse'&&params.get('id')!==oldId)return Response.json({error:'Synthetic refresh unavailable'},{status:503});
    return service.GET(request);
@@ -119,12 +122,17 @@ test('three explicitly confirmed saves follow the recovered ID without changing 
   assert.equal(h.posts.length,step);assert.equal(b.archives,step+1);
   await b.controller.confirm('pilot');await refreshed(b);assert.equal(b.archives,step+1);
   const state=b.controller.state('pilot');assert.equal(state.error,null);assert.equal(h.simulation.local.calls,before+1);
-  if(step===2)assert(financialGraphEqual(restoreHybridPlanPersistence(b.entry.saved.packet.plan,{...context,identity}).checkpoint,applied));
+  const rows=JSON.parse(gunzipSync(Buffer.from(h.posts.at(-1).view,'base64'))).tables;
+  assert(rows.general.every(r=>!JSON.parse(r.DETALLE_JSON).hybrid.chunk));
+  if(step===2)for(const tables of [b.entry.saved.packet.plan.tables,h.simulation.local.state]){
+   assert(financialGraphEqual(restoreHybridPlanPersistence({...b.entry.saved.packet.plan,tables},{...context,identity}).checkpoint,applied));
+  }
   assert(financialGraphEqual(b.entry.session,applied));assert(hybridAppliedSaved(b.entry.session.applied,state.savedApplied));assert.notEqual(state.plan.id,ids.at(-1));
   assert.equal(b.entry.saved.packet.recovery.metadata.id,state.plan.id);assert.deepEqual([...new Set(Object.values(h.posts.at(-1).expected).map(p=>p.id))],[ids.at(-1)]);
   assert.equal(new URL(h.posts.at(-1).url).searchParams.get('id'),ids.at(-1));ids.push(state.plan.id);assert.equal(JSON.stringify(h.config),stable);
  }
  assert.deepEqual(h.posts.map(p=>p.delta),[true,true,true]);
+ assert.equal(h.simulation.calls.filter(c=>c.phase==='lookup').length,0);
  assert.equal(new Set(ids).size,4);assert.equal(h.simulation.calls.filter(c=>c.phase==='submit').length,3);assert.equal(h.simulation.calls.filter(c=>c.phase==='read').length,1);assert.equal(h.sources,0);b.controller.dispose();
 });
 

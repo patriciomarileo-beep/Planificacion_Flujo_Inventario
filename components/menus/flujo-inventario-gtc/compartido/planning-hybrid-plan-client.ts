@@ -3,7 +3,7 @@ import type { HybridOriginalRegistration } from './planning-hybrid-saved-identit
 import { scenarioCanonical } from './planning-scenario-model';
 import { validateHybridRoyalty } from './hybrid-royalty-snapshot';
 import { captureHybridRoyalty } from './hybrid-royalty-snapshot';
-import { HYBRID_BROWSER_MEDIA,HYBRID_BROWSER_PROTOCOL,decodeHybridBrowserRecovery,confirmedHybridPacket,fullHybridUpload } from '../../../../lib/menus/flujo-inventario-gtc/compartido/hybrid-plan-browser';
+import { HYBRID_BROWSER_MEDIA,HYBRID_BROWSER_PROTOCOL,decodeHybridBrowserRecovery,confirmedHybridPacket,browserArchiveHash } from '../../../../lib/menus/flujo-inventario-gtc/compartido/hybrid-plan-browser';
 import type { HybridSaveDelta } from '../../../../lib/menus/flujo-inventario-gtc/compartido/hybrid-plan-delta';
 import type { HybridSaveReceipt } from '../../../../lib/menus/flujo-inventario-gtc/compartido/hybrid-plan-save-coordinator';
 import { confirmedAnnualPlan } from '../../../../lib/menus/flujo-inventario/compartido/annual-plan-confirmation';
@@ -68,7 +68,7 @@ export function createHybridPlanClient(registry:PlanningRuntimeRegistry,fetcher:
   if(saved?.authorized&&job.view&&body.hashes&&plan&&registry.saved(key)===job.entry&&hybridAppliedSaved(job.entry.session.applied,job.applied)){
     const previous=saved.packet;
     try{
-      const packet=await confirmedHybridPacket(job.view,job.digest,body,{...previous.recovery,general:plan,originals:originals??previous.recovery.originals},job.entry.session,job.delta?.archiveHash);
+      const packet=await confirmedHybridPacket(job.view,job.digest,body,{...previous.recovery,general:plan,originals:originals??previous.recovery.originals},job.entry.session,job.delta?.localGzip??job.bytes,job.delta?.archiveHash);
       if(!disposed&&saved.authorized&&saved.packet===previous&&registry.saved(key)===job.entry&&hybridAppliedSaved(job.entry.session.applied,job.applied)){
         saved.packet=packet;verified.delete(key);installed=true;
         if(registry.savedSelected?.(key))registry.selectSaved(key,true);
@@ -114,9 +114,9 @@ export function createHybridPlanClient(registry:PlanningRuntimeRegistry,fetcher:
    try{response=await send(job.delta);}catch{await track(job);return;}
    // Only this explicit pre-submit refusal permits sending the full archive with the same key.
    if(job.delta&&response.status===409&&(await response.clone().json()).code==='delta-base-unavailable'&&!disposed){
-    const full=await fullHybridUpload(job.entry.saved!.packet.plan.tables.general,job.bytes,job.delta);
+    job.bytes=job.delta.localGzip;delete job.delta;
+    job.digest=await browserArchiveHash(job.bytes);
     if(disposed)return;
-    delete job.delta;job.bytes=full.bytes;job.digest=full.digest;
     try{response=await send();}catch{await track(job);return;}
    }
    let body;
