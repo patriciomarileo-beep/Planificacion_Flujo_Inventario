@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { receiptCollectionRows } from './receipt-collection-rows.ts';
+import { registerHooks } from 'node:module';
+registerHooks({ resolve(s,c,n) { if(s.startsWith('.')&&!/\.[a-z]+$/i.test(s)){try{return n(s+'.ts',c);}catch{}}return n(s,c); } });
+const { receiptCollectionRows } = await import('./receipt-collection-rows.ts');
 
 test('collection rows sum selected brands for the chosen year and retain missing months', () => {
   const response = (name, months) => ({ collections: [{ collection: name, months }] });
@@ -16,6 +18,16 @@ test('collection rows sum selected brands for the chosen year and retain missing
   assert.equal(winter.cells[2].showEmptyLabel, true);
   assert.match(winter.cells[0].provenance, /CTO_ACUM_INGRESO.*REPORTE_ACUMULATIVO_E/);
   assert.equal(rows.find(row => row.label === 'Sin colección').cells[0].value, -5);
+});
+
+test('combines known season and year variants across brands and months', () => {
+  const rows = receiptCollectionRows([
+    { collections: [{ collection: 'VERANO2026', months: [{ year: 2026, month: 1, value: 10 }] }] },
+    { collections: [{ collection: 'VERANO 2026', months: [{ year: 2026, month: 1, value: 20 }, { year: 2026, month: 2, value: 4 }] }] },
+  ], 2026, [1, 2]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].label, 'VERANO 2026');
+  assert.deepEqual(rows[0].cells.map(cell => cell.value), [30, 4]);
 });
 
 test('hides collections with only zero or missing monthly values after consolidating brands', () => {

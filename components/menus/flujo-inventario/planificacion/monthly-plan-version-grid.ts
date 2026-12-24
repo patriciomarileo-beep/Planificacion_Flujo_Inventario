@@ -5,6 +5,7 @@ import type { PlanningPeriod, SemesterRule } from '../compartido/semester-totals
 import type { MonthlyGridRow, MonthlyValueCell } from './monthly-planning-grid';
 import { planningActualOrigin } from '../compartido/planning-actuals';
 import { showRoyalty } from '@/lib/menus/flujo-inventario/planificacion/royalty-visibility';
+import { receiptCollectionName } from '../compartido/receipt-collection-name';
 
 const finite = (raw: number | null | undefined): raw is number => typeof raw === 'number' && Number.isFinite(raw);
 export function versionAccountingSource(version: AnnualPlanVersion) {
@@ -36,13 +37,17 @@ export function monthlyPlanVersionGrid(version: AnnualPlanVersion): MonthlyGridR
     }));
   };
   const receiptCollections = () => {
-    const names = [...new Set(months.flatMap(point => point.receiptCollectionDetails?.map(entry => entry.collection) ?? []))];
+    const names = [...new Set(months.flatMap(point => point.receiptCollectionDetails?.map(entry => receiptCollectionName(entry.collection)) ?? []))];
+    const collectionValue = (point: typeof months[number], name: string | null) => {
+      const entries = (point.receiptCollectionDetails ?? []).filter(entry => receiptCollectionName(entry.collection) === name);
+      return entries.length ? entries.reduce((sum, entry) => sum + entry.value, 0) : null;
+    };
     return names.map(name => ({ id: JSON.stringify(['receipt-collection', name]), label: name ?? 'Sin colección', hierarchy: true,
       description: 'Ingresos por colección de la versión guardada; solo lectura.', months: months.map(point => point.month),
-      cells: months.map(point => ({ ...cell(point.receiptCollectionDetails?.find(entry => entry.collection === name)?.value ?? null, 'money'),
+      cells: months.map(point => ({ ...cell(collectionValue(point, name), 'money'),
         showEmptyLabel: true, emptyLabel: '—' })),
       semester: { rule: 'sum' as const, values: months.map(point => ({ month: point.month,
-        value: point.receiptCollectionDetails?.find(entry => entry.collection === name)?.value ?? null })) },
+        value: collectionValue(point, name) })) },
     }));
   };
   const row = (field: 'sales' | 'variation' | 'margin' | 'opening' | 'receipts' | 'adjustments' | 'cost' | 'closing', label: string,
